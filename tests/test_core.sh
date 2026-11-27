@@ -162,6 +162,9 @@ $N search >/dev/null 2>&1; rc=$?
 ./cnotes --bogus >/dev/null 2>&1; rc=$?
 [ $rc -eq 2 ] && ok "unknown option" || bad "unknown option exit $rc"
 ./cnotes --help | grep -q "rename OLD NEW" && ok "help" || bad "help"
+v=$(./cnotes --version | cut -d' ' -f2)
+grep -q "\"cnotes $v\"" cnotes.1 && ok "man page version matches ($v)" || bad "man page version differs from $v"
+grep -q "^## \[$v\]" CHANGELOG.md && ok "CHANGELOG has $v" || bad "CHANGELOG lacks $v"
 E=$(./cnotes "$T/no such vault" 2>&1); rc=$?
 [ $rc -eq 2 ] && ok "missing vault folder exit" || bad "missing vault folder exit $rc"
 has "missing vault hint"  "$E" "mkdir -p '$T/no such vault' && cnotes '$T/no such vault'"
