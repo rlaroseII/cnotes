@@ -141,6 +141,27 @@ check("switcher offers create", "Enter creates it" in text())
 send(ENTER, 0.5)
 check("switcher created note", os.path.exists(os.path.join(vault, "Brand New Idea zz.md")))
 
+# delete: the prompt counts links, any key but y cancels, y moves to .trash
+import re
+def note_count():
+    m = re.search(r"Notes \((\d+)\)", text())
+    return int(m.group(1)) if m else -1
+send("o"); typ("home"); send(ENTER, 0.3)
+send("D")
+check("delete prompt counts links", "Delete 'Home'? 4 notes link to it." in status(), status())
+send("n")
+check("any other key cancels", "not deleted" in status() and os.path.exists(os.path.join(vault, "Home.md")))
+send("o"); typ("markdown"); send(ENTER, 0.3)
+before = note_count()
+send("D")
+check("delete prompt", "Delete 'Markdown'?  y: yes" in status(), status())
+send("y", 0.5)
+check("delete message", "moved Markdown to .trash/Markdown.md" in status(), status())
+check("file moved to .trash", os.path.exists(os.path.join(vault, ".trash", "Markdown.md"))
+      and not os.path.exists(os.path.join(vault, "Markdown.md")))
+check("one note fewer", note_count() == before - 1, (before, note_count()))
+check("next note selected", row(0)[37:].lstrip() != "" and "Markdown" not in row(0))
+
 # resize to a tiny terminal and back
 scr.resize(10, 40)                                      # resize the model first
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 10, 40, 0, 0))

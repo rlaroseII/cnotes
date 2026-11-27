@@ -38,6 +38,7 @@ static void usage(FILE *f)
           "  daily                     create today's daily note if needed, print path\n"
           "  new NAME [--template T]   create a note (or find it), print path\n"
           "  rename OLD NEW [--dry-run]  rename a note and rewrite links to it\n"
+          "  delete NOTE [--dry-run]   move a note to the vault's .trash folder\n"
           "  check                     broken links and orphan notes (exit 1 if broken)\n"
           "  config                    show the settings in effect\n"
           "  dump                      everything, for debugging\n"
@@ -382,6 +383,43 @@ static int cmd_rename(const Ctx *c, const Vault *v)
     return rc ? 1 : 0;
 }
 
+static int cmd_delete(const Ctx *c, const Vault *v)
+{
+    if (need_args(c, 1, "delete") != 0)
+        return 2;
+    long i = need_note(v, c->argv[0]);
+    if (i < 0)
+        return 1;
+    char err[400] = "";
+    DeleteReport rep;
+    char *rel = xstrdup(v->notes[i].rel);
+    int rc = ops_delete(v, c->set, (size_t)i, c->dry, &rep, err, sizeof err);
+    if (rc != 0) {
+        fprintf(stderr, "cnotes: %s\n", err);
+    } else if (c->json) {
+        putchar('{');
+        jkey("note", 1); jstr(rel);
+        jkey("trash", 0);
+        if (rep.permanent)
+            fputs("null", stdout);
+        else
+            jstr(rep.moved_to);
+        printf(",\"permanent\":%s,\"backlinks\":%zu,\"dry_run\":%s}\n",
+               rep.permanent ? "true" : "false", rep.backlinks, c->dry ? "true" : "false");
+    } else {
+        if (rep.permanent)
+            printf("%s: %s", c->dry ? "would delete" : "deleted", rel);
+        else
+            printf("%s: %s -> %s", c->dry ? "would move" : "moved", rel, rep.moved_to);
+        if (rep.backlinks)
+            printf(" (%zu note%s link%s to it)", rep.backlinks,
+                   rep.backlinks == 1 ? "" : "s", rep.backlinks == 1 ? "s" : "");
+        putchar('\n');
+    }
+    free(rel);
+    return rc ? 1 : 0;
+}
+
 static int in_template_folder(const Settings *s, const char *rel)
 {
     size_t fl = strlen(s->template_folder);
@@ -502,6 +540,7 @@ static int cmd_config(const Ctx *c)
         { "new_note_template", s->new_note_template },
         { "new_note_location", loc[s->new_location] },
         { "new_note_folder", s->new_folder },
+        { "delete_mode", s->delete_permanent ? "permanent" : "trash" },
     };
     size_t n = sizeof rows / sizeof rows[0];
     if (c->json)
@@ -542,6 +581,7 @@ static const struct {
     { "links", cmd_links },       { "backlinks", cmd_backlinks },
     { "tags", cmd_tags },         { "daily", cmd_daily },
     { "new", cmd_new },           { "rename", cmd_rename },
+    { "delete", cmd_delete },
     { "check", cmd_check },       { "dump", cmd_dump },
     { "config", NULL },
 };

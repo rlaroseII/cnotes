@@ -70,6 +70,15 @@ folders,
 and table-escaped
 .BR \e| .
 .TP
+.BI delete " note"
+Deletes a note. By default it moves to the hidden
+.I .trash
+folder inside the vault (keeping its folder path, with a numbered suffix if a
+deleted note of that name is already there), from where it can be moved back.
+With
+.B delete_mode = permanent
+it is removed for good. Prints how many notes linked to it.
+.TP
 .B check
 Lists broken links (with line numbers) and orphan notes. Exits 1 if any link
 is broken.
@@ -93,7 +102,9 @@ Machine-readable output (valid UTF-8 JSON).
 .TP
 .B \-\-dry\-run
 With
-.BR rename :
+.B rename
+or
+.BR delete :
 report what would change without touching any file.
 .TP
 .BI \-\-template " name"
@@ -132,8 +143,9 @@ Tag pane; Enter filters by the tag.
 .B Esc
 Clear the search or close the tag pane.
 .TP
-.B e n N d R r q
-Edit, new note, new note from a template, daily note, rename, reload, quit.
+.B e n N d R D r q
+Edit, new note, new note from a template, daily note, rename, delete (asks
+first), reload, quit.
 .SH LINKS
 .B [[Note]]
 matches a note's file name, ignoring case.
@@ -148,7 +160,10 @@ defaults (Obsidian's), the configuration file, then the vault's
 .IR .obsidian/daily\-notes.json ,
 .I templates.json
 and
-.IR app.json .
+.I app.json
+(including its "Deleted files" option: "none" means permanent; the system
+trash is treated as the vault's
+.IR .trash ).
 .PP
 The configuration file holds
 .I key = value
@@ -169,6 +184,7 @@ time_format       = HH:mm
 new_note_template = default
 new_note_location = folder        # root, folder or current
 new_note_folder   = inbox
+delete_mode       = trash         # or permanent
 .fi
 .RE
 .PP

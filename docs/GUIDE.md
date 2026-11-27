@@ -245,15 +245,22 @@ git so any change can be undone:
 cd ~/notes && git init && git add -A && git commit -m "notes"
 ```
 
-**Deleting.** cnotes has no delete key, on purpose: a note is just a file, and
-deleting a file belongs in the file manager or terminal, where you can see
-exactly what you remove. Delete it with your file manager, or:
+**Deleting.** Select the note and press `D` (capital). cnotes asks first, and
+tells you how many notes link to it. Press `y` to delete; any other key
+cancels.
+
+Deleting doesn't destroy the note: it moves it into a hidden `.trash` folder
+inside your vault, the same place Obsidian uses. To get a note back, move it
+out again:
 
 ```sh
-rm ~/notes/Groceries.md
+mv ~/notes/.trash/Groceries.md ~/notes/
 ```
 
-then press `r` in cnotes to reload. Links to the deleted note turn red.
+then press `r` in cnotes to reload. Links to a deleted note turn red, and come
+back to life when the note does. To empty the trash, delete the `.trash`
+folder. If you'd rather delete for good straight away, see
+[section 11](#11-settings).
 
 **Edits made elsewhere.** If you change notes outside cnotes, for example in
 another editor or with a sync tool, press `r` to reload.
@@ -279,6 +286,7 @@ template_folder   = templates
 new_note_template = Note             # every new note starts from templates/Note
 new_note_folder   = inbox            # new notes go here...
 new_note_location = folder           # ...with this line (default: root)
+delete_mode       = trash            # or: permanent (no .trash, no undo)
 ```
 
 Then check what cnotes understood:
@@ -304,6 +312,7 @@ cnotes backlinks Groceries       # which notes link here
 cnotes tags                      # every tag and how many notes have it
 cnotes check                     # broken links, and notes nothing links to
 cnotes rename Groceries "Shopping list"
+cnotes delete "Call the plumber" # moves it to .trash
 ```
 
 Add `--json` to any of them for output other programs can read, and
@@ -314,8 +323,8 @@ all.
 
 cnotes understands Obsidian vaults: point it at the same folder and both
 programs work on the same files. It reads Obsidian's own settings for daily
-notes, templates and where new notes go, so notes made by either program land
-in the same place. Those vault settings take priority over your cnotes settings
+notes, templates, where new notes go and what deleting does, so notes made or
+removed by either program end up in the same place. Those vault settings take priority over your cnotes settings
 file; `cnotes config` shows which applied.
 
 Two things Obsidian does that cnotes doesn't yet: links written as
@@ -371,6 +380,7 @@ what you expected, and what happened.
 | `t` | tag list |
 | `Esc` | clear the search, close the tag list |
 | `R` | rename, updating every link |
+| `D` | delete (moves the note to `.trash`) |
 | `PgUp` `PgDn` | scroll the note text |
 | `r` | reload from disk |
 | `?` | all keys |

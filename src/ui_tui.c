@@ -19,7 +19,7 @@
 
 enum { FOCUS_LIST, FOCUS_BACK, FOCUS_LINKS, FOCUS_COUNT };
 enum { MODE_NORMAL, MODE_SEARCH, MODE_NEW, MODE_RENAME, MODE_PICK, MODE_SWITCH,
-       MODE_HELP };
+       MODE_HELP, MODE_DELETE };
 enum { CP_LINK = 1, CP_MISSING, CP_HEAD, CP_CODE, CP_LIST, CP_HIT };
 enum { STYLE_PLAIN, STYLE_MISSING, STYLE_ATTACH };
 
@@ -49,7 +49,7 @@ typedef struct {
     int focus, mode;
     char query[256];        /* active search filter */
     char input[256];        /* text being typed in a prompt */
-    char msg[512];          /* one-shot status message */
+    char msg[1600];         /* one-shot status message */
 } App;
 
 typedef struct {
@@ -283,6 +283,57 @@ static void do_rename(App *a, const char *name)
     snprintf(a->msg, sizeof a->msg, "renamed; updated %zu link%s in %zu note%s",
              rep.links_changed, rep.links_changed == 1 ? "" : "s",
              rep.notes_changed, rep.notes_changed == 1 ? "" : "s");
+}
+
+/* Asks for confirmation; the question is kept in a->input while it shows. */
+static void ask_delete(App *a)
+{
+    const Note *n = current(a);
+    if (!n)
+        return;
+    IdxVec back = {0};
+    links_backlinks(&a->vault, a->view.items[a->sel], &back);
+    size_t nb = back.len;
+    iv_free(&back);
+    char links[80] = "";
+    if (nb)
+        snprintf(links, sizeof links, " %zu note%s link%s to it.", nb,
+                 nb == 1 ? "" : "s", nb == 1 ? "s" : "");
+    snprintf(a->input, sizeof a->input, "%s '%s'?%s  y: yes, any other key: no",
+             a->set->delete_permanent ? "Permanently delete" : "Delete",
+             n->dup_title ? n->rel : n->title, links);
+    a->mode = MODE_DELETE;
+}
+
+static void do_delete(App *a)
+{
+    if (!current(a))
+        return;
+    size_t keep = a->sel;
+    char *name = xstrdup(current(a)->title);
+    DeleteReport rep;
+    char err[400] = "";
+    if (ops_delete(&a->vault, a->set, a->view.items[a->sel], 0, &rep, err,
+                   sizeof err) != 0) {
+        snprintf(a->msg, sizeof a->msg, "delete failed: %s", err);
+        free(name);
+        return;
+    }
+    reload(a, NULL);
+    if (a->view.len) {              /* stay at the same row: the next note */
+        a->sel = keep < a->view.len ? keep : a->view.len - 1;
+        recompute(a);
+    }
+    char broken[96] = "";
+    if (rep.backlinks)
+        snprintf(broken, sizeof broken, "; %zu note%s linked to it",
+                 rep.backlinks, rep.backlinks == 1 ? "" : "s");
+    if (rep.permanent)
+        snprintf(a->msg, sizeof a->msg, "deleted %s%s", name, broken);
+    else
+        snprintf(a->msg, sizeof a->msg, "moved %s to %s%s (move it back to restore)",
+                 name, rep.moved_to, broken);
+    free(name);
 }
 
 static void open_daily(App *a)
@@ -723,6 +774,7 @@ static const char *const HELP[] = {
     "  n, N             new note, new note from a template",
     "  d                today's daily note",
     "  R                rename and update links to it",
+    "  D                delete (moves it to the vault's .trash folder)",
     "  r                reload from disk",
     "  q                quit",
     NULL
@@ -826,7 +878,7 @@ static void draw(App *a, int *cy, int *cx)
               n ? n->links.len : 0, a->lsel, a->focus == FOCUS_LINKS, label_link);
 
     /* status bar */
-    char bar[800];
+    char bar[1700];
     switch (a->mode) {
     case MODE_SEARCH:
         snprintf(bar, sizeof bar, " /%s", a->input);
@@ -845,6 +897,9 @@ static void draw(App *a, int *cy, int *cx)
         break;
     case MODE_SWITCH:
         snprintf(bar, sizeof bar, " Up/Down or Ctrl-N/Ctrl-P move  Enter open  Esc cancel");
+        break;
+    case MODE_DELETE:
+        snprintf(bar, sizeof bar, " %s", a->input);
         break;
     default:
         if (a->msg[0])
@@ -1099,6 +1154,9 @@ static int key_normal(App *a, int ch)
             a->mode = MODE_PICK;
         }
         break;
+    case 'D':
+        ask_delete(a);
+        break;
     case 'R':
         if (current(a)) {
             a->mode = MODE_RENAME;
@@ -1184,6 +1242,13 @@ int tui_run(const char *root, const Settings *set)
             continue;
         switch (a.mode) {
         case MODE_HELP:   a.mode = MODE_NORMAL; break;
+        case MODE_DELETE:
+            a.mode = MODE_NORMAL;
+            if (ch == 'y' || ch == 'Y')
+                do_delete(&a);
+            else
+                snprintf(a.msg, sizeof a.msg, "not deleted");
+            break;
         case MODE_PICK:   key_pick(&a, ch); break;
         case MODE_SWITCH: key_switch(&a, ch); break;
         case MODE_NORMAL: running = key_normal(&a, ch); break;

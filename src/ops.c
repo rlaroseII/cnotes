@@ -439,3 +439,66 @@ int ops_rename(const Vault *v, size_t idx, const char *raw, int dry_run,
     free(name);
     return rc;
 }
+
+/* ---------------------------------------------------------------- delete */
+
+int ops_delete(const Vault *v, const Settings *s, size_t idx, int dry_run,
+               DeleteReport *rep, char *err, size_t errlen)
+{
+    memset(rep, 0, sizeof *rep);
+    const Note *n = &v->notes[idx];
+    IdxVec back = {0};
+    links_backlinks(v, idx, &back);
+    rep->backlinks = back.len;
+    iv_free(&back);
+    rep->permanent = s->delete_permanent;
+
+    if (rep->permanent) {
+        if (!dry_run && unlink(n->path) != 0) {
+            seterr(err, errlen, "could not delete %s: %s", n->path, strerror(errno));
+            return -1;
+        }
+        return 0;
+    }
+
+    /* .trash/<rel>.md, or .trash/<rel> 2.md and so on if that is taken */
+    char rel[600];
+    if (strlen(n->rel) > 500) {         /* leaves room for ".trash/" and " 999" */
+        seterr(err, errlen, "path too long to move to .trash: %s", n->rel);
+        return -1;
+    }
+    char *dest = NULL;
+    for (int k = 1; k < 1000; k++) {
+        if (k == 1)
+            snprintf(rel, sizeof rel, ".trash/%s", n->rel);
+        else
+            snprintf(rel, sizeof rel, ".trash/%s %d", n->rel, k);
+        free(dest);
+        dest = ops_note_path(v->root, rel);
+        struct stat st;
+        if (lstat(dest, &st) != 0)
+            break;
+    }
+    snprintf(rep->moved_to, sizeof rep->moved_to, "%s.md", rel);
+    if (dry_run) {
+        free(dest);
+        return 0;
+    }
+    if (make_dirs(v->root, rel, err, errlen) != 0) {
+        free(dest);
+        return -1;
+    }
+    if (rename(n->path, dest) != 0) {
+        if (errno == EXDEV)
+            seterr(err, errlen, "could not move %s to .trash: it is on another "
+                   "filesystem (set delete_mode = permanent to delete instead)",
+                   n->path);
+        else
+            seterr(err, errlen, "could not move %s to .trash: %s", n->path,
+                   strerror(errno));
+        free(dest);
+        return -1;
+    }
+    free(dest);
+    return 0;
+}

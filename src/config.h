@@ -26,6 +26,7 @@ typedef struct {
     char new_note_template[256]; /* applied to every new note, "" = none */
     int  new_location;           /* NEW_ROOT, NEW_FOLDER or NEW_CURRENT */
     char new_folder[256];        /* used with NEW_FOLDER */
+    int  delete_permanent;       /* 0: deleting moves notes to <vault>/.trash */
     char config_path[1024];      /* config file that was read, "" if none */
     int  obsidian;               /* the vault has a .obsidian folder */
 } Settings;

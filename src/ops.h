@@ -65,4 +65,20 @@ typedef struct {
 int ops_rename(const Vault *v, size_t idx, const char *new_name, int dry_run,
                RenameReport *rep, char *err, size_t errlen);
 
+typedef struct {
+    size_t backlinks;       /* notes that link to it: those links will break */
+    int permanent;          /* removed for good rather than moved to .trash */
+    char moved_to[608];     /* path inside the vault, e.g. ".trash/Ideas.md" */
+} DeleteReport;
+
+/*
+ * Deletes notes[idx]. By default (delete_mode = trash) the file moves to
+ * <vault>/.trash/<same path>, getting a " 2", " 3"... suffix if a deleted
+ * note of that name is already there; `.trash` is hidden, so it disappears
+ * from the vault but can be moved back. With delete_mode = permanent it is
+ * removed. With dry_run nothing is touched. Reload the vault afterwards.
+ */
+int ops_delete(const Vault *v, const Settings *s, size_t idx, int dry_run,
+               DeleteReport *rep, char *err, size_t errlen);
+
 #endif

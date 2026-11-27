@@ -121,6 +121,15 @@ static int set_key(Settings *s, const char *k, const char *v)
     };
     if (!strcmp(k, "new_note_location"))
         return parse_location(v, &s->new_location) == 0 ? 0 : -2;
+    if (!strcmp(k, "delete_mode")) {
+        if (!strcmp(v, "trash"))
+            s->delete_permanent = 0;
+        else if (!strcmp(v, "permanent"))
+            s->delete_permanent = 1;
+        else
+            return -4;
+        return 0;
+    }
 
     for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) {
         if (strcmp(k, keys[i].name) != 0)
@@ -208,6 +217,9 @@ int settings_read_config(Settings *s, char *err, size_t errlen)
         } else if (r == -3) {
             snprintf(err, errlen, "%s:%d: value for '%s' is too long", path, line, k);
             rc = -1;
+        } else if (r == -4) {
+            snprintf(err, errlen, "%s:%d: %s must be trash or permanent", path, line, k);
+            rc = -1;
         } else if (r == -2) {
             snprintf(err, errlen, "%s:%d: %s must be root, folder or current",
                      path, line, k);
@@ -273,6 +285,11 @@ void settings_read_obsidian(Settings *s, const char *root)
         if (json_get_string(t, "newFileLocation", v, sizeof v) == 1)
             (void)parse_location(v, &s->new_location);
         take(t, "newFileFolderPath", s->new_folder, sizeof s->new_folder, 1, 0);
+        /* Obsidian's "Deleted files" option. "system" (the OS trash) is
+         * treated like "local": the vault's .trash folder, which works on
+         * every system and filesystem. */
+        if (json_get_string(t, "trashOption", v, sizeof v) == 1)
+            s->delete_permanent = strcmp(v, "none") == 0;
         free(t);
     }
 }

@@ -197,5 +197,37 @@ $N rename "archive/Ideas" Retired >/dev/null 2>&1
 [ -f "$V/archive/Retired.md" ] && ok "rename inside folder" || bad "folder rename"
 has "folder link rewritten" "$(cat "$V/Index.md")" "[[archive/Retired]]"
 
+# ------------------------------------------------------------------ delete
+cp -r sample-vault "$T/d"
+DV="./cnotes --vault $T/d"
+R=$($DV delete Ideas --dry-run)
+has "delete dry-run report" "$R" "would move: Ideas -> .trash/Ideas.md (3 notes link to it)"
+[ -f "$T/d/Ideas.md" ] && [ ! -d "$T/d/.trash" ] && ok "delete dry-run changes nothing" || bad "delete dry-run touched disk"
+json "delete --json" "$($DV delete Ideas --dry-run --json)"
+R=$($DV delete Ideas)
+has "delete report" "$R" "moved: Ideas -> .trash/Ideas.md"
+[ ! -f "$T/d/Ideas.md" ] && [ -f "$T/d/.trash/Ideas.md" ] && ok "note moved to .trash" || bad "note not in .trash"
+hasnt "trash hidden from list" "$($DV list)" ".trash"
+has "twin takes over [[Ideas]]" "$($DV backlinks archive/Ideas)" "Home"
+printf '# Ideas again\n' > "$T/d/Ideas.md"
+R=$($DV delete Ideas)
+has "second delete gets a suffix" "$R" "-> .trash/Ideas 2.md"
+[ -f "$T/d/.trash/Ideas 2.md" ] && [ -f "$T/d/.trash/Ideas.md" ] && ok "both deleted copies kept" || bad "trash copies"
+$DV delete "projects/C Notes" >/dev/null
+[ -f "$T/d/.trash/projects/C Notes.md" ] && ok "folder kept inside .trash" || bad "folder in .trash"
+$DV delete Nope >/dev/null 2>&1; rc=$?
+[ $rc -eq 1 ] && ok "delete missing note refused" || bad "delete missing note exit $rc"
+printf 'delete_mode = permanent\n' > "$T/perm.conf"
+R=$(CNOTES_CONFIG="$T/perm.conf" $DV delete Markdown)
+has "permanent delete report" "$R" "deleted: Markdown"
+[ ! -f "$T/d/Markdown.md" ] && [ ! -f "$T/d/.trash/Markdown.md" ] && ok "permanent delete removes file" || bad "permanent delete"
+printf '{"trashOption": "none"}' > "$T/d/.obsidian/app.json"
+has "Obsidian trashOption none" "$($DV config)" "delete_mode        permanent"
+printf '{"trashOption": "local"}' > "$T/d/.obsidian/app.json"
+has "Obsidian trashOption local" "$($DV config)" "delete_mode        trash"
+printf 'delete_mode = shred\n' > "$T/badd.conf"
+E=$(CNOTES_CONFIG="$T/badd.conf" $DV list 2>&1)
+has "bad delete_mode reported" "$E" "delete_mode must be trash or permanent"
+
 echo; [ $fail -eq 0 ] && echo "cli: all tests passed" || echo "cli: $fail test(s) failed"
 exit $fail

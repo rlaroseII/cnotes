@@ -51,6 +51,7 @@ program (needs pyte and Pillow).
     t             tag pane (Enter filters)     Esc              clear search / close tags
     e             edit                         n / N            new note / from template
     d             today's daily note           R                rename + update links
+    D             delete (to .trash; asks)
     r             reload                       q                quit
 In the quick switcher, Enter opens the top match, or creates the note if
 nothing matches. In prompts, Ctrl-U clears the line.
@@ -65,6 +66,7 @@ nothing matches. In prompts, Ctrl-U clears the line.
       daily                      create today's daily note if needed, print path
       new NAME [--template T]    create (or find) a note, print path
       rename OLD NEW [--dry-run] rename and rewrite links
+      delete NOTE [--dry-run]    move to the vault's .trash (delete_mode = permanent: remove)
       check                      broken links and orphans; exit 1 if any broken
       config                     settings in effect and where they came from
 NOTE can be a title, a path inside the vault, or an alias. `--json` output is
@@ -84,7 +86,8 @@ Read from the vault's `.obsidian` folder when present:
   `YYYY/MM-MMMM/YYYY-MM-DD dddd`), template
 - `templates.json`: template folder, `{{date}}` and `{{time}}` formats
 - `app.json`: where new notes go (vault root, a fixed folder, or the folder of
-  the current note)
+  the current note), and what deleting does (Obsidian's "Deleted files": the
+  vault's `.trash`, or permanently)
 
 Templates support `{{title}}`, `{{date}}`, `{{time}}`, `{{date:FORMAT}}` and
 `{{time:FORMAT}}`. Links to attachments (`![[image.png]]`, PDFs, canvases) are
@@ -109,6 +112,7 @@ named by `$CNOTES_CONFIG`). `key = value`, `#` comments:
     new_note_template = default         # applied to every new note
     new_note_location = folder          # root, folder or current
     new_note_folder   = inbox
+    delete_mode       = trash           # or permanent
 
 Order: built-in defaults, then this file, then the vault's `.obsidian`
 settings, key by key. A vault you configured in Obsidian keeps its settings;
@@ -138,6 +142,7 @@ keys are an error, so typos are caught.
 - Wide characters (CJK, emoji) take two columns and can misalign wrapping.
 - `.obsidian/app.json` "Excluded files" are not honoured yet.
 - Rename writes files one at a time; commit the vault to git first.
+- Obsidian's "Move to system trash" is treated as the vault's `.trash` folder.
 
 ## License
 MIT, © 2026 Richard Joseph Larose Jr. You may use, change and share it freely,

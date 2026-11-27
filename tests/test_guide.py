@@ -148,6 +148,9 @@ check("12", "cnotes backlinks Groceries", cli("backlinks", "Groceries").strip() 
 check("12", "cnotes tags", "home\t1" in cli("tags"))
 out = cli("new", "Call the plumber").strip()
 check("12", "cnotes new prints the path", out == os.path.join(vault, "Call the plumber.md"), out)
+out = cli("delete", "Call the plumber")
+check("12", "cnotes delete moves it to .trash", "-> .trash/Call the plumber.md" in out
+      and read(".trash/Call the plumber.md") is not None, out)
 
 # 8. Daily notes
 typing(("none", ""))
@@ -178,12 +181,26 @@ check("10", "message says links were updated", "renamed; updated 1 link in 1 not
 check("10", "file renamed", read("Shopping list.md") is not None and read("Groceries.md") is None)
 check("10", "link in Welcome updated", "[[Shopping list]]" in (read("Welcome.md") or ""))
 
-# 10. Deleting outside cnotes, then r: the link turns red
-os.remove(os.path.join(vault, "Shopping list.md"))
-keys("r")
+# 10. Deleting: D asks first and counts links; y moves the note to .trash
+keys("o")
+keys("shopping" + ENTER)
+keys("D")
+check("10", "delete asks, with the link count",
+      "Delete 'Shopping list'? 1 note links to it." in text())
+keys("x")
+check("10", "any other key cancels", read("Shopping list.md") is not None)
+keys("D")
+keys("y", 0.6)
+check("10", "note moved into .trash", read(".trash/Shopping list.md") is not None
+      and read("Shopping list.md") is None)
 keys("o")
 keys("welcome" + ENTER)
-check("10", "after r, link to deleted note is red", red_somewhere("Shopping list"))
+check("10", "link to the deleted note is red", red_somewhere("Shopping list"))
+os.rename(os.path.join(vault, ".trash", "Shopping list.md"),
+          os.path.join(vault, "Shopping list.md"))          # the guide's mv
+keys("r")
+check("10", "after moving it back and r, the link works again",
+      not red_somewhere("Shopping list"))
 
 keys("q", 0.6)
 _, st = os.waitpid(pid, 0)
@@ -207,6 +224,7 @@ out = subprocess.run(["./cnotes", "--vault", vault, "config"],
                      capture_output=True, text=True)
 check("11", "guide settings example is valid", out.returncode == 0, out.stderr)
 for want in ("daily_folder       daily", "new_note_location  folder", "new_note_folder    inbox",
+             "delete_mode        trash",
              "editor             nano", f"vault              {tmp}/notes"):
     check("11", "setting " + want.split()[0], want in out.stdout, out.stdout)
 
