@@ -15,6 +15,13 @@ OBJ  = $(SRC:.c=.o)
 cnotes: $(OBJ)
 	$(CC) $(LDFLAGS) -o $@ $(OBJ) $(LDLIBS)
 
+# Objects remember the flags that built them: switching between `make` and
+# `make debug` (sanitizers) rebuilds everything instead of mixing the two.
+BUILD_FLAGS = $(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS)
+.build-flags: FORCE
+	@echo '$(BUILD_FLAGS)' | cmp -s - $@ || echo '$(BUILD_FLAGS)' > $@
+$(OBJ): .build-flags
+
 # The UI needs the ncurses headers; say how to get them instead of failing
 # with a bare "ncurses.h: No such file or directory".
 src/ui_tui.o: | check-deps
@@ -51,8 +58,9 @@ uninstall:
 	rm -f "$(DESTDIR)$(BINDIR)/cnotes" "$(DESTDIR)$(MANDIR)/cnotes.1"
 
 clean:
-	rm -f $(OBJ) $(OBJ:.o=.d) cnotes tests/unit
+	rm -f $(OBJ) $(OBJ:.o=.d) cnotes tests/unit .build-flags
 
 -include $(OBJ:.o=.d)
 
-.PHONY: check-deps debug test install uninstall clean
+.PHONY: check-deps debug test install uninstall clean FORCE
+FORCE:

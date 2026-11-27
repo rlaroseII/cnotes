@@ -197,7 +197,9 @@ Configuration file to read instead of the default.
 .B CNOTES_EDITOR\fR, \fPVISUAL\fR, \fPEDITOR
 Editor command, in that order of preference (after the
 .B editor
-setting); the default is
+setting). With none of them set,
+.B nano
+is used if installed, else
 .BR vi .
 .SH FILES
 .TP
@@ -216,6 +218,10 @@ cnotes search TODO | fzf
 cnotes \-\-vault ~/notes check || echo "broken links"
 cnotes rename "Old name" "New name" \-\-dry\-run
 .fi
+.SH SEE ALSO
+The beginner's guide,
+.IR docs/GUIDE.md ,
+in the source repository: https://github.com/rlaroseII/cnotes
 .SH BUGS
 Markdown links of the form
 .B [text](Note.md)

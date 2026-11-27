@@ -1,0 +1,377 @@
+# cnotes: a beginner's guide
+
+This guide takes you from a fresh install to a working set of linked notes in
+about fifteen minutes. You only need to know how to open a terminal and type a
+command. For the complete reference, see `man cnotes`.
+
+- [The idea in one minute](#the-idea-in-one-minute)
+- [1. Install](#1-install)
+- [2. Create your vault](#2-create-your-vault)
+- [3. Pick an editor](#3-pick-an-editor)
+- [4. Your first note](#4-your-first-note)
+- [5. Link two notes](#5-link-two-notes)
+- [6. Tags](#6-tags)
+- [7. Finding things](#7-finding-things)
+- [8. Daily notes](#8-daily-notes)
+- [9. Templates](#9-templates)
+- [10. Folders, renaming and deleting](#10-folders-renaming-and-deleting)
+- [11. Settings](#11-settings)
+- [12. Using cnotes from scripts](#12-using-cnotes-from-scripts)
+- [13. Using it with Obsidian](#13-using-it-with-obsidian)
+- [Troubleshooting](#troubleshooting)
+- [Cheat sheet](#cheat-sheet)
+
+## The idea in one minute
+
+- A **vault** is just a folder. Every note is a plain text file in it ending in
+  `.md` (Markdown). There is no database and nothing to import or export.
+- Notes connect with **links**: writing `[[Groceries]]` inside a note links to
+  the note called `Groceries`.
+- Every note also shows its **backlinks**: the notes that link *to* it. That is
+  what makes a pile of notes into a web you can wander through.
+
+cnotes shows you that web in the terminal. When you want to write, it opens the
+note in your usual text editor, and when you save and close the editor you are
+back in cnotes.
+
+## 1. Install
+
+You need a C compiler, `make`, `git`, and the ncurses library:
+
+```sh
+sudo dnf install gcc make git ncurses-devel        # Fedora, RHEL
+sudo apt install gcc make git libncurses-dev       # Debian, Ubuntu
+```
+
+Then download, build and install:
+
+```sh
+git clone https://github.com/rlaroseII/cnotes.git
+cd cnotes
+make
+sudo make install
+```
+
+No `sudo` rights? Use `make install PREFIX=~/.local` instead, and make sure
+`~/.local/bin` is on your `PATH`.
+
+Check it worked:
+
+```sh
+cnotes --version
+```
+
+## 2. Create your vault
+
+Make a folder for your notes and open it:
+
+```sh
+mkdir -p ~/notes
+cnotes ~/notes
+```
+
+The screen is empty for now: *"No notes here. Press n to create one."* Press
+`q` to quit whenever you like; nothing is lost, because every change is saved in
+the files themselves.
+
+So that plain `cnotes` always opens this vault, add this line to the end of
+`~/.bashrc`, then open a new terminal:
+
+```sh
+export CNOTES_VAULT=~/notes
+```
+
+## 3. Pick an editor
+
+cnotes uses your terminal's text editor for writing. If you have never set one,
+it uses **nano**, which shows its keys along the bottom of the screen. The two
+you need: `Ctrl-O` then `Enter` saves, `Ctrl-X` closes.
+
+Prefer something else? Set it in `~/.bashrc` (for example `export EDITOR=vim`)
+or in the settings file described in [section 11](#11-settings).
+
+## 4. Your first note
+
+1. In cnotes, press `n`. A prompt appears at the bottom: `New note:`.
+2. Type `Welcome` and press `Enter`.
+3. Your editor opens a new file, `Welcome.md`, which already starts with the
+   heading `# Welcome`. Below it, write:
+
+   ```markdown
+   This is my first note.
+
+   Shopping: [[Groceries]] #home
+   ```
+
+4. Save and close the editor.
+
+You are back in cnotes, with `Welcome` in the list on the left and its text on
+the right. Here is the screen with a few more notes in it:
+
+![The cnotes screen](screenshots/main.png)
+
+| Area | What it shows |
+|---|---|
+| Left: **Notes** | every note in the vault; `j`/`k` or the arrow keys move |
+| Top right | the selected note: its name, its tags, then its text |
+| Bottom right: **Backlinks** | notes that link to this one |
+| Bottom right: **Links** | notes this one links to; red means "doesn't exist yet" |
+| Bottom line | the most useful keys, or messages |
+
+The preview colours Markdown so it is easy to scan: headings (`#`), `**bold**`,
+`*italic*`, `` `code` ``, lists and `[[links]]`. The symbols stay visible,
+because that is exactly what is in the file.
+
+## 5. Link two notes
+
+Your note links to `[[Groceries]]`, which doesn't exist yet, so it shows **red**
+in the Links pane. Following the link creates it:
+
+1. Press `Tab` twice. The highlight moves from the note list to **Backlinks**,
+   then to **Links**. (`Tab` cycles through the three panes; `Shift-Tab` goes
+   back.)
+2. `Groceries` is selected. Press `Enter`.
+3. cnotes creates `Groceries.md` and opens it in your editor. Add a line such
+   as `- milk`, then save and close.
+
+Now `Groceries` is selected, and its **Backlinks** pane lists `Welcome`. You
+never wrote anything in Groceries about Welcome; cnotes found the link the other
+way round. Press `Enter` on a backlink to jump to that note.
+
+Other ways to write a link:
+
+| You write | It links to | It reads as |
+|---|---|---|
+| `[[Groceries]]` | the note `Groceries` | Groceries |
+| `[[groceries]]` | the same note: case doesn't matter | groceries |
+| `[[Groceries\|shopping list]]` | `Groceries` | shopping list |
+| `[[Groceries#Monday]]` | the `## Monday` heading in `Groceries` | Groceries#Monday |
+| `[[recipes/Soup]]` | `Soup` in the `recipes` folder | recipes/Soup |
+
+Inside a Markdown table, write the `|` as `\|` so it doesn't end the table
+cell: `[[Groceries\|shopping list]]`. cnotes understands both forms.
+
+## 6. Tags
+
+A **tag** is a word starting with `#`, like the `#home` in your first note. Tags
+group notes that don't necessarily link to each other.
+
+- Press `t` to swap the note list for the tag list. Each tag shows how many
+  notes carry it. Press `Enter` on one to show only those notes.
+- Press `Esc` to go back to all notes.
+- Tags can be nested: `#work/meetings`. Searching for `#work` (see below) also
+  finds notes tagged `#work/meetings`.
+
+`#2026` (only digits) and `C#` (no space before the `#`) are not tags.
+
+## 7. Finding things
+
+**Jump to a note by name**: press `o` (or `Ctrl-P`). Type a few letters of its
+name, in order but not necessarily together: `gro` and `grcs` both find
+Groceries. Use the arrow keys to move, `Enter` to open. If nothing matches,
+`Enter` creates a note with the name you typed.
+
+![The quick switcher](screenshots/switcher.png)
+
+**Search inside notes**: press `/` and type. The note list narrows as you type,
+each note shows how many times the text occurs, and the matches are highlighted
+in the preview, which jumps to the first one. `Enter` keeps the search active
+while you look around; `Esc` clears it.
+
+![Search](screenshots/search.png)
+
+Search for `#home` to list every note with that tag. Searching ignores case.
+
+## 8. Daily notes
+
+Press `d` to open today's note, named after the date, for example
+`2026-11-27`. The first press each day creates it, and later presses open it
+again. It is a good place for a to-do list, or a log of what you worked on, with
+links to the notes involved.
+
+To keep daily notes in their own folder, see [section 11](#11-settings).
+
+## 9. Templates
+
+A **template** is a note that new notes start from. Templates live in the
+`templates` folder.
+
+1. Press `n`, type `templates/Meeting` and press `Enter`. (A `/` in the name
+   creates the folder too.)
+2. In the editor, replace everything with:
+
+   ```markdown
+   # {{title}}
+   Date: {{date}}
+
+   ## Attendees
+
+   ## Notes
+   ```
+
+3. Save and close.
+
+Now press `N` (capital): a list of your templates appears. Choose `Meeting` with
+`j`/`k` and `Enter`, type a name such as `Budget review`, and press `Enter`. The
+new note starts with `# Budget review` and today's date filled in.
+
+| Placeholder | Becomes |
+|---|---|
+| `{{title}}` | the new note's name |
+| `{{date}}` | today, like `2026-11-27` |
+| `{{time}}` | the current time, like `14:05` |
+| `{{date:dddd, MMMM Do}}` | your own format, like `Friday, November 27th` |
+
+Date formats use the same letters as Obsidian: `YYYY` year, `MM` month number,
+`MMMM` month name, `DD` day, `Do` day with "th", `dddd` weekday, `HH:mm` time.
+
+To make daily notes start from a template, see [section 11](#11-settings).
+
+## 10. Folders, renaming and deleting
+
+**Folders.** Type a path when creating a note, such as `recipes/Soup`, and the
+folder is made for you. Links to it can be `[[Soup]]` or `[[recipes/Soup]]`.
+If two notes share a name in different folders, the note list shows their
+folders so you can tell them apart.
+
+**Renaming.** Select the note and press `R` (capital). Edit the name and press
+`Enter`. cnotes renames the file **and updates every link to it** in every note,
+then tells you how many links it changed.
+
+Renaming changes many files at once. If your notes matter to you, keep them in
+git so any change can be undone:
+
+```sh
+cd ~/notes && git init && git add -A && git commit -m "notes"
+```
+
+**Deleting.** cnotes has no delete key, on purpose: a note is just a file, and
+deleting a file belongs in the file manager or terminal, where you can see
+exactly what you remove. Delete it with your file manager, or:
+
+```sh
+rm ~/notes/Groceries.md
+```
+
+then press `r` in cnotes to reload. Links to the deleted note turn red.
+
+**Edits made elsewhere.** If you change notes outside cnotes, for example in
+another editor or with a sync tool, press `r` to reload.
+
+## 11. Settings
+
+cnotes works without any settings. To change its behaviour, create the file
+`~/.config/cnotes/config`:
+
+```sh
+mkdir -p ~/.config/cnotes
+nano ~/.config/cnotes/config
+```
+
+Write only the lines you want; `#` starts a comment:
+
+```ini
+vault             = ~/notes          # open this when no folder is given
+editor            = nano             # your editor
+daily_folder      = daily            # put daily notes in ~/notes/daily
+daily_template    = templates/Daily  # start daily notes from this template
+template_folder   = templates
+new_note_template = Note             # every new note starts from templates/Note
+new_note_folder   = inbox            # new notes go here...
+new_note_location = folder           # ...with this line (default: root)
+```
+
+Then check what cnotes understood:
+
+```sh
+cnotes config
+```
+
+A misspelt setting is reported with its line number rather than silently
+ignored.
+
+## 12. Using cnotes from scripts
+
+Everything the screen does, the command line can do too, which makes cnotes
+easy to combine with other tools:
+
+```sh
+cnotes daily                     # create today's note, print its path
+nano "$(cnotes daily)"           # ...and open it straight away
+cnotes new "Call the plumber"    # make a note, print its path
+cnotes search milk               # Groceries:3:- milk  (note:line:text)
+cnotes backlinks Groceries       # which notes link here
+cnotes tags                      # every tag and how many notes have it
+cnotes check                     # broken links, and notes nothing links to
+cnotes rename Groceries "Shopping list"
+```
+
+Add `--json` to any of them for output other programs can read, and
+`--vault ~/other-notes` to use a different vault. `cnotes --help` lists them
+all.
+
+## 13. Using it with Obsidian
+
+cnotes understands Obsidian vaults: point it at the same folder and both
+programs work on the same files. It reads Obsidian's own settings for daily
+notes, templates and where new notes go, so notes made by either program land
+in the same place. Those vault settings take priority over your cnotes settings
+file; `cnotes config` shows which applied.
+
+Two things Obsidian does that cnotes doesn't yet: links written as
+`[text](Note.md)` instead of `[[Note]]`, and showing images. Image links such as
+`![[photo.png]]` are recognised and listed, just not displayed.
+
+## Troubleshooting
+
+**`ncurses.h: No such file or directory` when running `make`**
+Install the ncurses development package: see [step 1](#1-install).
+
+**`'notes' is not a command, and there is no folder by that name`**
+The folder doesn't exist yet. The message shows the `mkdir` command that
+creates it.
+
+**"Terminal too small"**
+cnotes needs at least 50 columns and 14 rows. Make the window bigger.
+
+**I'm stuck in an editor and can't get out**
+In vi or vim: press `Esc`, type `:q!` and press `Enter` to quit without saving
+(`:wq` saves and quits). Then set an editor you like: [section 3](#3-pick-an-editor).
+
+**A link is red but the note exists**
+Check the spelling between the brackets. `cnotes links "Note name"` shows what
+each link of a note resolves to. Remember that the name is the file name, not
+the heading inside the file.
+
+**Pane borders show as letters like `x` and `q`, or accents look wrong**
+Your terminal isn't using UTF-8. Run `locale`; if it doesn't mention `UTF-8`,
+add `export LANG=C.UTF-8` to `~/.bashrc`. If the borders are still letters, add
+`export NCURSES_NO_UTF8_ACS=1` as well.
+
+**Daily notes or new notes appear in an unexpected folder**
+Run `cnotes config`. If the vault has Obsidian settings, those apply.
+
+**Something else**
+Open an issue at https://github.com/rlaroseII/cnotes/issues with what you did,
+what you expected, and what happened.
+
+## Cheat sheet
+
+| Key | Does |
+|---|---|
+| `j` `k` or arrows | move |
+| `Tab`, `Shift-Tab` | next or previous pane: notes, backlinks, links |
+| `Enter` | notes: edit · backlinks: go there · links: follow or create |
+| `e` | edit the selected note |
+| `n` | new note (`folder/Name` makes the folder) |
+| `N` | new note from a template |
+| `d` | today's daily note |
+| `o` or `Ctrl-P` | jump to a note by name |
+| `/` | search text, or `#tag` |
+| `t` | tag list |
+| `Esc` | clear the search, close the tag list |
+| `R` | rename, updating every link |
+| `PgUp` `PgDn` | scroll the note text |
+| `r` | reload from disk |
+| `?` | all keys |
+| `q` | quit |

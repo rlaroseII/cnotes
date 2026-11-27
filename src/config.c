@@ -180,10 +180,26 @@ int settings_read_config(Settings *s, char *err, size_t errlen)
         }
         *eq = '\0';
         char *k = trim(l), *v = trim(eq + 1);
-        size_t vl = strlen(v);
-        if (vl >= 2 && (v[0] == '"' || v[0] == '\'') && v[vl - 1] == v[0]) {
-            v[vl - 1] = '\0';
+        if (v[0] == '"' || v[0] == '\'') {
+            /* quoted: the value may contain '#'; a comment may follow */
+            char *close = strchr(v + 1, v[0]);
+            char *rest = close ? trim(close + 1) : NULL;
+            if (!close || (*rest && *rest != '#')) {
+                snprintf(err, errlen, "%s:%d: unmatched quote or text after "
+                         "the closing quote", path, line);
+                rc = -1;
+                break;
+            }
+            *close = '\0';
             v++;
+        } else {
+            /* unquoted: '#' after a space or tab starts a comment */
+            for (char *c = v; *c; c++)
+                if (*c == '#' && c > v && (c[-1] == ' ' || c[-1] == '\t')) {
+                    *c = '\0';
+                    v = trim(v);
+                    break;
+                }
         }
         int r = set_key(s, k, v);
         if (r == -1) {

@@ -17,6 +17,9 @@ no other dependencies.
 <td align="center">Quick switcher (<code>o</code> or <code>Ctrl-P</code>) fuzzy-finds any note</td>
 </tr></table>
 
+**New to cnotes?** The [beginner's guide](docs/GUIDE.md) goes from install to a
+set of linked notes in about fifteen minutes.
+
 ## Install
     # dependencies
     sudo dnf install gcc make ncurses-devel        # Fedora / RHEL
@@ -35,7 +38,8 @@ it. `man cnotes` has the full reference.
     make debug                   # AddressSanitizer + UBSan build
     make test                    # unit tests + command-line tests
     python3 tests/drive_tui.py   # terminal UI tests through a pty (pip install pyte)
-CI runs all three on Ubuntu and Fedora for every push.
+    python3 tests/test_guide.py  # walks through docs/GUIDE.md and checks every step
+CI runs all four on Ubuntu and Fedora for every push.
 `python3 docs/make_screenshots.py` regenerates the screenshots from the real
 program (needs pyte and Pillow).
 
@@ -95,7 +99,7 @@ Defaults match Obsidian: daily notes in the vault root, named `YYYY-MM-DD`.
 named by `$CNOTES_CONFIG`). `key = value`, `#` comments:
 
     vault             = ~/notes
-    editor            = nvim            # else $VISUAL, then $EDITOR, then vi
+    editor            = nvim            # else $VISUAL, $EDITOR, nano, vi
     daily_folder      = journal
     daily_format      = YYYY-MM-DD
     daily_template    = templates/daily

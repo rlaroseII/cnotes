@@ -23,6 +23,8 @@ jobs:
         run: make test
       - name: Terminal UI tests (sanitizers on)
         run: make debug && python3 tests/drive_tui.py
+      - name: Beginner's guide walkthrough (sanitizers on)
+        run: python3 tests/test_guide.py
       - name: Install into a staging directory
         run: |
           make clean && make
@@ -48,3 +50,5 @@ jobs:
         run: make test
       - name: Terminal UI tests (sanitizers on)
         run: make debug && python3 tests/drive_tui.py
+      - name: Beginner's guide walkthrough (sanitizers on)
+        run: python3 tests/test_guide.py

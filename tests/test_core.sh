@@ -128,6 +128,20 @@ NP=$(CNOTES_CONFIG="$T/c.conf" ./cnotes --vault "$T/plain" new Weekly)
 has "config new_note_template" "$(cat "$NP")" "Attendees:"
 DL=$(CNOTES_CONFIG="$T/c.conf" $N daily)
 [ "$DL" = "$V/daily/$today.md" ] && ok ".obsidian beats config" || bad ".obsidian precedence ($DL)"
+cat > "$T/comments.conf" <<'CONF'
+daily_folder      = journal          # trailing comment
+daily_format      = "YYYY-MM-DD[#]"  # '#' inside quotes stays
+new_note_location = folder           # root, folder or current
+new_note_folder   = in#box
+CONF
+CF=$(CNOTES_CONFIG="$T/comments.conf" ./cnotes --vault "$T/plain" config)
+has "inline comment stripped"   "$CF" "daily_folder       journal"
+has "quoted # kept"             "$CF" "daily_format       YYYY-MM-DD[#]"
+has "comment after keyword"     "$CF" "new_note_location  folder"
+has "# without space is data"   "$CF" "new_note_folder    in#box"
+printf 'daily_format = "unclosed\n' > "$T/q.conf"
+E=$(CNOTES_CONFIG="$T/q.conf" $N list 2>&1)
+has "unmatched quote reported"  "$E" "q.conf:1: unmatched quote"
 printf 'colour = red\n' > "$T/bad.conf"
 E=$(CNOTES_CONFIG="$T/bad.conf" $N list 2>&1); rc=$?
 [ $rc -eq 2 ] && ok "bad config exits 2" || bad "bad config exit $rc"
@@ -148,6 +162,13 @@ $N search >/dev/null 2>&1; rc=$?
 ./cnotes --bogus >/dev/null 2>&1; rc=$?
 [ $rc -eq 2 ] && ok "unknown option" || bad "unknown option exit $rc"
 ./cnotes --help | grep -q "rename OLD NEW" && ok "help" || bad "help"
+E=$(./cnotes "$T/no such vault" 2>&1); rc=$?
+[ $rc -eq 2 ] && ok "missing vault folder exit" || bad "missing vault folder exit $rc"
+has "missing vault hint"  "$E" "mkdir -p '$T/no such vault' && cnotes '$T/no such vault'"
+E=$(./cnotes --vault "$T/nope" list 2>&1); rc=$?
+[ $rc -eq 1 ] && ok "missing --vault exit" || bad "missing --vault exit $rc"
+has "missing --vault hint" "$E" "To start a new vault there:  mkdir -p $T/nope"
+./cnotes --vault "$T/nope" config >/dev/null && ok "config works without a vault" || bad "config needs vault"
 
 # ------------------------------------------------------------------ rename
 R=$($N rename Ideas Thoughts --dry-run 2>&1)

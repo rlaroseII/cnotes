@@ -521,6 +521,17 @@ static int cmd_config(const Ctx *c)
 
 /* ------------------------------------------------------------------ main */
 
+/* Tells a first-time user how to start a vault at `path`. */
+static void missing_vault_hint(const char *path, int also_commands)
+{
+    int plain = path[strcspn(path, " '\"$`\\")] == '\0';
+    const char *q = plain ? "" : "'";
+    fprintf(stderr, "  To start a new vault there:  mkdir -p %s%s%s && cnotes %s%s%s\n",
+            q, path, q, q, path, q);
+    if (also_commands)
+        fprintf(stderr, "  To see the commands:         cnotes --help\n");
+}
+
 typedef int (*CmdFn)(const Ctx *c, const Vault *v);
 
 static const struct {
@@ -593,7 +604,15 @@ int main(int argc, char **argv)
     if (cmd < 0 && npos > 0) {
         /* `cnotes DIR` opens the UI on DIR; anything else is a typo. */
         struct stat st;
-        if (npos > 1 || stat(pos[0], &st) != 0 || !S_ISDIR(st.st_mode)) {
+        int exists = stat(pos[0], &st) == 0;
+        if (npos == 1 && !exists) {
+            fprintf(stderr, "cnotes: '%s' is not a command, and there is no folder "
+                            "by that name.\n", pos[0]);
+            missing_vault_hint(pos[0], 1);
+            free(pos);
+            return 2;
+        }
+        if (npos > 1 || !S_ISDIR(st.st_mode)) {
             fprintf(stderr, "cnotes: '%s' is not a command or a folder "
                             "(see cnotes --help)\n", pos[0]);
             free(pos);
@@ -616,6 +635,21 @@ int main(int argc, char **argv)
     if (!root || !*root)
         root = set.vault[0] ? set.vault : ".";
     settings_read_obsidian(&set, root);
+
+    struct stat vst;
+    if (cmd < 0 || COMMANDS[cmd].fn) {      /* `config` works without a vault */
+        if (stat(root, &vst) != 0) {
+            fprintf(stderr, "cnotes: the vault folder '%s' does not exist.\n", root);
+            missing_vault_hint(root, 0);
+            free(pos);
+            return 1;
+        }
+        if (!S_ISDIR(vst.st_mode)) {
+            fprintf(stderr, "cnotes: '%s' is a file, not a folder\n", root);
+            free(pos);
+            return 1;
+        }
+    }
 
     Ctx c = { root, &set, json, dry, tpl, cmd >= 0 ? npos - 1 : 0,
               cmd >= 0 ? pos + 1 : pos };

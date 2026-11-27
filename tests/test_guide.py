@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Walks through docs/GUIDE.md as a new user would and checks that every
+outcome it promises really happens. A fake editor plays the user's typing.
+From the project root, after `make` or `make debug`:  python3 tests/test_guide.py
+Needs: pip install pyte"""
+import fcntl, json, os, pty, select, shutil, stat, struct, subprocess, sys
+import tempfile, termios, time
+import pyte
+
+ROWS, COLS = 34, 112
+tmp = tempfile.mkdtemp()
+vault = os.path.join(tmp, "notes")
+os.mkdir(vault)                                     # guide step 2: mkdir -p ~/notes
+conf = os.path.join(tmp, "empty.conf")
+open(conf, "w").close()
+queue = os.path.join(tmp, "typing.json")
+editor = os.path.join(tmp, "fake-editor")
+with open(editor, "w") as f:                        # step 3: "your editor"
+    f.write(f"""#!{sys.executable}
+import json, sys
+q = json.load(open({queue!r}))
+mode, text = q.pop(0) if q else ("none", "")
+json.dump(q, open({queue!r}, "w"))
+if mode == "append":
+    open(sys.argv[1], "a").write(text)
+elif mode == "write":
+    open(sys.argv[1], "w").write(text)
+""")
+os.chmod(editor, os.stat(editor).st_mode | stat.S_IEXEC)
+
+def typing(*steps):
+    json.dump(list(steps), open(queue, "w"))
+
+env = dict(os.environ, TERM="linux", LANG="C.UTF-8", CNOTES_CONFIG=conf,
+           EDITOR=editor)
+for k in ("VISUAL", "CNOTES_EDITOR", "CNOTES_VAULT"):
+    env.pop(k, None)
+env.setdefault("ASAN_OPTIONS", "detect_leaks=1")
+
+def cli(*args):
+    r = subprocess.run(["./cnotes", "--vault", vault, *args], env=env,
+                       capture_output=True, text=True)
+    return r.stdout + r.stderr
+
+pid, fd = pty.fork()
+if pid == 0:
+    os.execve("./cnotes", ["./cnotes", vault], env)
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLS, 0, 0))
+scr = pyte.Screen(COLS, ROWS)
+stream = pyte.ByteStream(scr)
+raw = b""
+
+def drain(t=0.3):
+    global raw
+    while select.select([fd], [], [], t)[0]:
+        try:
+            d = os.read(fd, 65536)
+        except OSError:
+            return
+        if not d:
+            return
+        raw += d
+        stream.feed(d)
+
+def keys(s, t=0.25):
+    for ch in s:
+        os.write(fd, ch.encode())
+        drain(0.05)
+    drain(t)
+
+def text():
+    return "\n".join("".join(c.data for c in (scr.buffer[y][x] for x in range(COLS))).rstrip()
+                     for y in range(ROWS))
+
+def red_somewhere(word):
+    """True if some occurrence of `word` on screen is drawn in red (the Links
+    pane marks missing notes that way; the preview shows links in cyan)."""
+    for y, line in enumerate(text().split("\n")):
+        x = line.find(word)
+        while x >= 0:
+            if scr.buffer[y][x].fg == "red":
+                return True
+            x = line.find(word, x + 1)
+    return False
+
+def read(rel):
+    p = os.path.join(vault, rel)
+    return open(p).read() if os.path.exists(p) else None
+
+fails = 0
+def check(section, what, cond, detail=""):
+    global fails
+    print(("ok   " if cond else "FAIL ") + f"[{section}] {what}" + ("" if cond else "  " + str(detail)))
+    fails += 0 if cond else 1
+
+ENTER, TAB, ESC = "\r", "\t", "\x1b"
+today = time.strftime("%Y-%m-%d")
+drain(0.8)
+
+check("2", "empty vault message", "No notes here. Press n to create one." in text())
+
+# 4. Your first note
+typing(("append", "This is my first note.\n\nShopping: [[Groceries]] #home\n"))
+keys("n")
+check("4", "New note: prompt", "New note:" in text())
+keys("Welcome" + ENTER, 0.6)
+check("4", "file starts with the heading", (read("Welcome.md") or "").startswith("# Welcome"),
+      read("Welcome.md"))
+check("4", "note listed", "Welcome" in text())
+check("5", "missing link shown in red in Links", red_somewhere("Groceries"))
+
+# 5. Link two notes: Tab twice to Links, Enter follows and creates
+typing(("append", "- milk\n"))
+keys(TAB + TAB)
+keys(ENTER, 0.6)
+check("5", "Groceries.md created and edited", read("Groceries.md") == "# Groceries\n\n- milk\n",
+      read("Groceries.md"))
+check("5", "Groceries now selected", text().split("\n")[0][37:].lstrip().startswith("Groceries"))
+check("5", "its Backlinks list Welcome", "Backlinks (1)" in text() and "Welcome" in text())
+check("5", "link is no longer red",
+      all(scr.buffer[y][x].fg != "red" for y in range(ROWS) for x in range(COLS)))
+keys(TAB)                                           # back to the notes pane
+
+# 6. Tags
+keys("t")
+check("6", "tag pane shows #home (1)", "#home (1)" in text())
+keys(ENTER)
+check("6", "Enter filters to the tagged notes", "Notes (1)" in text() and "Welcome" in text())
+keys(ESC)
+check("6", "Esc shows all notes again", "Notes (2)" in text())
+
+# 7. Finding things
+keys("o")
+keys("grcs")
+check("7", "switcher finds Groceries from 'grcs'", "Groceries" in text())
+keys(ENTER)
+check("7", "Enter opens it", text().split("\n")[0][37:].lstrip().startswith("Groceries"))
+keys("/milk" + ENTER)
+check("7", "search shows hit count", "Groceries (1)" in text())
+keys(ESC)
+keys("/#home" + ENTER)
+check("7", "#tag search", "Notes (1)" in text() and "Welcome" in text())
+keys(ESC)
+
+# 12. Using cnotes from scripts (needs Groceries before the rename below)
+check("12", "cnotes search milk", "Groceries:3:- milk" in cli("search", "milk"), cli("search", "milk"))
+check("12", "cnotes backlinks Groceries", cli("backlinks", "Groceries").strip() == "Welcome")
+check("12", "cnotes tags", "home\t1" in cli("tags"))
+out = cli("new", "Call the plumber").strip()
+check("12", "cnotes new prints the path", out == os.path.join(vault, "Call the plumber.md"), out)
+
+# 8. Daily notes
+typing(("none", ""))
+keys("d", 0.6)
+check("8", "today's note created, named by date", read(today + ".md") is not None)
+
+# 9. Templates
+typing(("write", "# {{title}}\nDate: {{date}}\n\n## Attendees\n\n## Notes\n"))
+keys("n")
+keys("templates/Meeting" + ENTER, 0.6)
+check("9", "templates/Meeting.md created in a new folder", read("templates/Meeting.md") is not None)
+typing(("none", ""))
+keys("N")
+check("9", "template list shows Meeting", "Template" in text() and "Meeting" in text())
+keys(ENTER)
+keys("Budget review" + ENTER, 0.6)
+body = read("Budget review.md") or ""
+check("9", "note starts from the template", body.startswith(f"# Budget review\nDate: {today}"), body)
+
+# 10. Renaming: select Groceries, R, new name
+keys("o")
+keys("groceries" + ENTER)
+keys("R")
+check("10", "rename prompt prefilled", "Rename to: Groceries" in text())
+keys("\x15" + "Shopping list" + ENTER, 0.6)           # Ctrl-U clears, then type
+check("10", "message says links were updated", "renamed; updated 1 link in 1 note" in text(),
+      text().split("\n")[-1])
+check("10", "file renamed", read("Shopping list.md") is not None and read("Groceries.md") is None)
+check("10", "link in Welcome updated", "[[Shopping list]]" in (read("Welcome.md") or ""))
+
+# 10. Deleting outside cnotes, then r: the link turns red
+os.remove(os.path.join(vault, "Shopping list.md"))
+keys("r")
+keys("o")
+keys("welcome" + ENTER)
+check("10", "after r, link to deleted note is red", red_somewhere("Shopping list"))
+
+keys("q", 0.6)
+_, st = os.waitpid(pid, 0)
+check("-", "clean exit", os.WIFEXITED(st) and os.WEXITSTATUS(st) == 0)
+check("-", "no sanitizer output", b"ERROR: " not in raw and b"runtime error" not in raw)
+
+# Troubleshooting: the missing-folder message
+r = subprocess.run(["./cnotes", "notes-folder-that-does-not-exist"], env=env,
+                   capture_output=True, text=True, cwd=".")
+check("T", "missing folder message",
+      "is not a command, and there is no folder by that name" in r.stderr and "mkdir -p" in r.stderr,
+      r.stderr)
+
+# 11. The settings example in the guide parses, and means what it says
+guide = open("docs/GUIDE.md").read()
+example = guide.split("```ini\n", 1)[1].split("```", 1)[0]
+cfile = os.path.join(tmp, "guide.conf")
+open(cfile, "w").write(example)
+out = subprocess.run(["./cnotes", "--vault", vault, "config"],
+                     env=dict(env, CNOTES_CONFIG=cfile, HOME=tmp),
+                     capture_output=True, text=True)
+check("11", "guide settings example is valid", out.returncode == 0, out.stderr)
+for want in ("daily_folder       daily", "new_note_location  folder", "new_note_folder    inbox",
+             "editor             nano", f"vault              {tmp}/notes"):
+    check("11", "setting " + want.split()[0], want in out.stdout, out.stdout)
+
+shutil.rmtree(tmp)
+print("guide: all steps verified" if not fails else f"guide: {fails} step(s) failed")
+sys.exit(1 if fails else 0)

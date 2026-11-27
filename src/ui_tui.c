@@ -189,9 +189,13 @@ static void edit_note(App *a, const Note *n)
         if (a->set->editor[0])
             setenv("CNOTES_EDITOR", a->set->editor, 1);
         /* The path is passed as $1, never spliced into the command string;
-         * the editor variable is word-split on purpose ("code -w"). */
+         * the editor variable is word-split on purpose ("code -w"). With no
+         * editor configured, prefer nano: easier than vi for newcomers. */
         execlp("sh", "sh", "-c",
-               "${CNOTES_EDITOR:-${VISUAL:-${EDITOR:-vi}}} \"$1\"",
+               "e=${CNOTES_EDITOR:-${VISUAL:-$EDITOR}}; "
+               "if [ -z \"$e\" ]; then "
+               "command -v nano >/dev/null 2>&1 && e=nano || e=vi; fi; "
+               "exec $e \"$1\"",
                "sh", path, (char *)NULL);
         _exit(127);
     }
