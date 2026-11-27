@@ -7,6 +7,16 @@ backlinks, tags, frontmatter, daily notes and templates, reading the vault's
 own `.obsidian` settings. Editing is handed to your editor. Pure C, ncurses,
 no other dependencies.
 
+![cnotes showing a note with its tags, Markdown preview, backlinks and links](docs/screenshots/main.png)
+
+<table><tr>
+<td><img src="docs/screenshots/search.png" alt="Search: matching notes with hit counts, the match highlighted in the preview"></td>
+<td><img src="docs/screenshots/switcher.png" alt="Quick switcher: fuzzy-finding notes by title or folder"></td>
+</tr><tr>
+<td align="center">Search highlights matches and counts them per note</td>
+<td align="center">Quick switcher (<code>o</code> or <code>Ctrl-P</code>) fuzzy-finds any note</td>
+</tr></table>
+
 ## Install
     # dependencies
     sudo dnf install gcc make ncurses-devel        # Fedora / RHEL
@@ -26,6 +36,8 @@ it. `man cnotes` has the full reference.
     make test                    # unit tests + command-line tests
     python3 tests/drive_tui.py   # terminal UI tests through a pty (pip install pyte)
 CI runs all three on Ubuntu and Fedora for every push.
+`python3 docs/make_screenshots.py` regenerates the screenshots from the real
+program (needs pyte and Pillow).
 
 ## Terminal UI keys (press ? inside the app for this list)
     j/k, arrows   move in the focused pane     Tab / Shift-Tab  switch pane

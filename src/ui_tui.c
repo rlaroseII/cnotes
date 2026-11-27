@@ -850,8 +850,8 @@ static void draw(App *a, int *cy, int *cx)
                      a->query, a->view.len);
         else
             snprintf(bar, sizeof bar,
-                     " j/k move  Tab pane  Enter open  o switch  / search  t tags  "
-                     "n new  d daily  R rename  ? help  q quit");
+                     " Enter open  Tab pane  o find  / search  t tags  n new  "
+                     "d daily  ? more keys  q quit");
     }
     attron(A_REVERSE);
     mvprintw(rows - 1, 0, "%*s", cols, "");
