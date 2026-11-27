@@ -1,0 +1,380 @@
+#include "vault.h"
+
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+
+#include "links.h"
+#include "meta.h"
+
+/* ------------------------------------------------------------ name index */
+
+typedef struct {
+    char *key;       /* lowercase; NULL = empty slot */
+    size_t idx;
+} Slot;
+
+struct NameIndex {
+    Slot *slots;
+    size_t cap;      /* power of two, at least twice the entry count */
+};
+
+/* Is entry a a better answer than entry b for an ambiguous name? */
+typedef int (*BetterFn)(const void *ctx, size_t a, size_t b);
+
+static size_t hash_str(const char *s)
+{
+    size_t h = (size_t)1469598103934665603ULL;
+    for (; *s; s++) {
+        h ^= (unsigned char)*s;
+        h *= (size_t)1099511628211ULL;
+    }
+    return h;
+}
+
+static int depth(const char *rel)
+{
+    int d = 0;
+    for (; *rel; rel++)
+        d += *rel == '/';
+    return d;
+}
+
+/* Shallower path first, then shorter, then alphabetical: deterministic. */
+static int better_rel(const char *ra, const char *rb)
+{
+    int da = depth(ra), db = depth(rb);
+    if (da != db)
+        return da < db;
+    size_t la = strlen(ra), lb = strlen(rb);
+    if (la != lb)
+        return la < lb;
+    return strcmp(ra, rb) < 0;
+}
+
+static int better_note(const void *ctx, size_t a, size_t b)
+{
+    const Vault *v = ctx;
+    return better_rel(v->notes[a].rel, v->notes[b].rel);
+}
+
+static int better_att(const void *ctx, size_t a, size_t b)
+{
+    const StrVec *s = ctx;
+    return better_rel(s->items[a], s->items[b]);
+}
+
+static struct NameIndex *index_new(size_t entries)
+{
+    struct NameIndex *ix = xmalloc(sizeof *ix);
+    ix->cap = 16;
+    while (ix->cap < entries * 2)
+        ix->cap <<= 1;
+    ix->slots = xmalloc(ix->cap * sizeof *ix->slots);
+    memset(ix->slots, 0, ix->cap * sizeof *ix->slots);
+    return ix;
+}
+
+/* Takes ownership of `key`. With `better` NULL the first entry always stays;
+ * otherwise a better entry replaces it. */
+static void index_put(struct NameIndex *ix, char *key, size_t idx,
+                      BetterFn better, const void *ctx)
+{
+    size_t m = ix->cap - 1, h = hash_str(key) & m;
+    for (;;) {
+        Slot *s = &ix->slots[h];
+        if (!s->key) {
+            s->key = key;
+            s->idx = idx;
+            return;
+        }
+        if (strcmp(s->key, key) == 0) {
+            if (better && s->idx != idx && better(ctx, idx, s->idx))
+                s->idx = idx;
+            free(key);
+            return;
+        }
+        h = (h + 1) & m;
+    }
+}
+
+static long index_get(const struct NameIndex *ix, const char *key)
+{
+    if (!ix || !*key)
+        return -1;
+    size_t m = ix->cap - 1, h = hash_str(key) & m;
+    for (;;) {
+        const Slot *s = &ix->slots[h];
+        if (!s->key)
+            return -1;
+        if (strcmp(s->key, key) == 0)
+            return (long)s->idx;
+        h = (h + 1) & m;
+    }
+}
+
+static void index_free(struct NameIndex *ix)
+{
+    if (!ix)
+        return;
+    for (size_t i = 0; i < ix->cap; i++)
+        free(ix->slots[i].key);
+    free(ix->slots);
+    free(ix);
+}
+
+/* "a/b/C" becomes reachable as "a/b/c", "b/c" and "c". */
+static void put_suffixes(struct NameIndex *ix, const char *rel, size_t idx,
+                         BetterFn better, const void *ctx)
+{
+    char *low = str_lower(rel), *p = low;
+    while ((p = strchr(p, '/')) != NULL) {
+        p++;
+        index_put(ix, xstrdup(p), idx, better, ctx);
+    }
+    index_put(ix, low, idx, better, ctx);
+}
+
+static void build_indexes(Vault *v)
+{
+    size_t total = 0;
+    for (size_t i = 0; i < v->count; i++)
+        total += (size_t)depth(v->notes[i].rel) + 1 + v->notes[i].aliases.len;
+    v->index = index_new(total);
+    for (size_t i = 0; i < v->count; i++)
+        put_suffixes(v->index, v->notes[i].rel, i, better_note, v);
+    for (size_t i = 0; i < v->count; i++)      /* aliases never override */
+        for (size_t k = 0; k < v->notes[i].aliases.len; k++)
+            index_put(v->index, str_lower(v->notes[i].aliases.items[k]), i, NULL, NULL);
+
+    total = 0;
+    for (size_t i = 0; i < v->attachments.len; i++)
+        total += (size_t)depth(v->attachments.items[i]) + 1;
+    v->att_index = index_new(total);
+    for (size_t i = 0; i < v->attachments.len; i++)
+        put_suffixes(v->att_index, v->attachments.items[i], i, better_att,
+                     &v->attachments);
+}
+
+/* Lowercase lookup key: no leading "/" or "./", optionally no ".md". */
+static char *norm_key(const char *t, int strip_md)
+{
+    while (t[0] == '/' || (t[0] == '.' && t[1] == '/'))
+        t += t[0] == '/' ? 1 : 2;
+    char *k = str_lower(t);
+    size_t n = strlen(k);
+    if (strip_md && n > 3 && strcmp(k + n - 3, ".md") == 0)
+        k[n - 3] = '\0';
+    return k;
+}
+
+long vault_resolve(const Vault *v, const char *target)
+{
+    char *k = norm_key(target, 1);
+    long r = index_get(v->index, k);
+    free(k);
+    return r;
+}
+
+long vault_resolve_attachment(const Vault *v, const char *target)
+{
+    char *k = norm_key(target, 0);
+    long r = index_get(v->att_index, k);
+    free(k);
+    return r;
+}
+
+long vault_find_rel(const Vault *v, const char *rel)
+{
+    char *k = norm_key(rel, 1);
+    long r = -1;
+    for (size_t i = 0; i < v->count && r < 0; i++)
+        if (str_ieq(v->notes[i].rel, k))
+            r = (long)i;
+    free(k);
+    return r;
+}
+
+/* ------------------------------------------------------------------ scan */
+
+static int has_md_ext(const char *name)
+{
+    size_t n = strlen(name);
+    return n > 3 && strcmp(name + n - 3, ".md") == 0;
+}
+
+static char *join_path(const char *dir, const char *name)
+{
+    size_t dl = strlen(dir), nl = strlen(name);
+    int slash = dl > 0 && dir[dl - 1] != '/';
+    char *p = xmalloc(dl + nl + 2);
+    memcpy(p, dir, dl);
+    if (slash)
+        p[dl++] = '/';
+    memcpy(p + dl, name, nl + 1);
+    return p;
+}
+
+static const char *rel_of(const Vault *v, const char *path)
+{
+    const char *rel = path + strlen(v->root);
+    while (*rel == '/')
+        rel++;
+    return rel;
+}
+
+static void add_note(Vault *v, char *path, const char *filename)
+{
+    char *text = read_file(path);
+    if (!text) {
+        free(path);
+        return;
+    }
+    if (v->count == v->cap) {
+        v->cap = v->cap ? v->cap * 2 : 64;
+        v->notes = xrealloc(v->notes, v->cap * sizeof *v->notes);
+    }
+    Note *n = &v->notes[v->count++];
+    memset(n, 0, sizeof *n);
+
+    const char *rel = rel_of(v, path);
+    n->path = path;
+    n->rel = xstrndup(rel, strlen(rel) - 3);
+    n->title = xstrndup(filename, strlen(filename) - 3);
+    n->text = text;
+    meta_parse(n);
+    links_parse(text, &n->links);
+}
+
+static void scan_dir(Vault *v, const char *dir)
+{
+    DIR *d = opendir(dir);
+    if (!d)
+        return;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.')
+            continue;               /* ., .., .git, .obsidian, .trash, ... */
+        char *path = join_path(dir, e->d_name);
+        struct stat st;
+        /* lstat: symlinks are skipped, so symlink loops cannot hang us */
+        int ok = lstat(path, &st) == 0;
+        if (ok && S_ISDIR(st.st_mode)) {
+            scan_dir(v, path);
+            free(path);
+        } else if (ok && S_ISREG(st.st_mode) && has_md_ext(e->d_name)) {
+            add_note(v, path, e->d_name);   /* takes ownership of path */
+        } else {
+            if (ok && S_ISREG(st.st_mode))
+                sv_push(&v->attachments, xstrdup(rel_of(v, path)));
+            free(path);
+        }
+    }
+    closedir(d);
+}
+
+static int cmp_note(const void *a, const void *b)
+{
+    const Note *x = a, *y = b;
+    int c = strcasecmp(x->title, y->title);
+    return c ? c : strcmp(x->rel, y->rel);
+}
+
+int vault_load(Vault *v, const char *root)
+{
+    memset(v, 0, sizeof *v);
+    struct stat st;
+    if (stat(root, &st) != 0 || !S_ISDIR(st.st_mode))
+        return -1;
+    v->root = xstrdup(root);
+    scan_dir(v, root);
+    if (v->count > 1)
+        qsort(v->notes, v->count, sizeof *v->notes, cmp_note);
+
+    for (size_t i = 1; i < v->count; i++)
+        if (str_ieq(v->notes[i].title, v->notes[i - 1].title))
+            v->notes[i].dup_title = v->notes[i - 1].dup_title = 1;
+
+    build_indexes(v);
+    for (size_t i = 0; i < v->count; i++) {
+        Note *n = &v->notes[i];
+        n->link_idx = xmalloc((n->links.len + 1) * sizeof *n->link_idx);
+        for (size_t k = 0; k < n->links.len; k++) {
+            long r = vault_resolve(v, n->links.items[k]);
+            if (r < 0 && vault_resolve_attachment(v, n->links.items[k]) >= 0)
+                r = LINK_ATTACHMENT;
+            n->link_idx[k] = r < 0 && r != LINK_ATTACHMENT ? LINK_MISSING : r;
+        }
+    }
+    return 0;
+}
+
+void vault_free(Vault *v)
+{
+    for (size_t i = 0; i < v->count; i++) {
+        Note *n = &v->notes[i];
+        free(n->path);
+        free(n->rel);
+        free(n->title);
+        free(n->text);
+        free(n->link_idx);
+        sv_free(&n->links);
+        sv_free(&n->tags);
+        sv_free(&n->aliases);
+    }
+    index_free(v->index);
+    index_free(v->att_index);
+    sv_free(&v->attachments);
+    free(v->notes);
+    free(v->root);
+    memset(v, 0, sizeof *v);
+}
+
+/* ------------------------------------------------------------------ tags */
+
+typedef struct {
+    char *name;
+    size_t count;
+} TagCount;
+
+static int cmp_tag(const void *a, const void *b)
+{
+    return strcmp(((const TagCount *)a)->name, ((const TagCount *)b)->name);
+}
+
+void vault_tags(const Vault *v, StrVec *names, IdxVec *counts)
+{
+    TagCount *t = NULL;
+    size_t n = 0, cap = 0;
+
+    for (size_t i = 0; i < v->count; i++) {
+        const StrVec *tags = &v->notes[i].tags;
+        for (size_t k = 0; k < tags->len; k++) {
+            size_t j;
+            for (j = 0; j < n; j++)
+                if (strcmp(t[j].name, tags->items[k]) == 0)
+                    break;
+            if (j < n) {
+                t[j].count++;
+                continue;
+            }
+            if (n == cap) {
+                cap = cap ? cap * 2 : 32;
+                t = xrealloc(t, cap * sizeof *t);
+            }
+            t[n].name = xstrdup(tags->items[k]);
+            t[n].count = 1;
+            n++;
+        }
+    }
+    if (n > 1)
+        qsort(t, n, sizeof *t, cmp_tag);
+    for (size_t j = 0; j < n; j++) {
+        sv_push(names, t[j].name);          /* ownership moves to `names` */
+        iv_push(counts, t[j].count);
+    }
+    free(t);
+}

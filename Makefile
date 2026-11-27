@@ -1,0 +1,58 @@
+CC       ?= gcc
+CPPFLAGS += -D_POSIX_C_SOURCE=200809L -MMD -MP
+CFLAGS   ?= -std=c11 -Wall -Wextra -Wpedantic -O2 -g
+LDLIBS   += -lncursesw
+
+PREFIX   ?= /usr/local
+BINDIR   ?= $(PREFIX)/bin
+MANDIR   ?= $(PREFIX)/share/man/man1
+
+CORE = src/util.c src/vault.c src/links.c src/search.c src/meta.c src/ops.c \
+       src/json.c src/datefmt.c src/config.c
+SRC  = src/main.c $(CORE) src/ui_tui.c
+OBJ  = $(SRC:.c=.o)
+
+cnotes: $(OBJ)
+	$(CC) $(LDFLAGS) -o $@ $(OBJ) $(LDLIBS)
+
+# The UI needs the ncurses headers; say how to get them instead of failing
+# with a bare "ncurses.h: No such file or directory".
+src/ui_tui.o: | check-deps
+
+check-deps:
+	@printf '#include <ncurses.h>\nint main(void){return 0;}\n' | \
+	  $(CC) -x c -o /dev/null - $(LDFLAGS) $(LDLIBS) 2>/dev/null || { \
+	  echo "cnotes needs the ncurses development files:"; \
+	  echo "  Fedora/RHEL:   sudo dnf install ncurses-devel"; \
+	  echo "  Debian/Ubuntu: sudo apt install libncurses-dev"; \
+	  echo "  Arch:          sudo pacman -S ncurses"; \
+	  echo "  macOS:         brew install ncurses"; \
+	  exit 1; }
+
+# Debug build with sanitizers: make debug
+debug: CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -O0 -g -fsanitize=address,undefined
+debug: LDFLAGS += -fsanitize=address,undefined
+debug: clean cnotes
+
+# Unit tests (core only, sanitizers on) plus CLI tests: make test
+test:
+	$(CC) -std=c11 -Wall -Wextra -Wpedantic -O0 -g -fsanitize=address,undefined \
+	    -D_POSIX_C_SOURCE=200809L -Isrc -o tests/unit tests/unit.c $(CORE)
+	./tests/unit
+	sh tests/test_core.sh
+
+# make install [PREFIX=/usr/local] [DESTDIR=staging-dir]
+install: cnotes
+	install -d "$(DESTDIR)$(BINDIR)" "$(DESTDIR)$(MANDIR)"
+	install -m 755 cnotes "$(DESTDIR)$(BINDIR)/cnotes"
+	install -m 644 cnotes.1 "$(DESTDIR)$(MANDIR)/cnotes.1"
+
+uninstall:
+	rm -f "$(DESTDIR)$(BINDIR)/cnotes" "$(DESTDIR)$(MANDIR)/cnotes.1"
+
+clean:
+	rm -f $(OBJ) $(OBJ:.o=.d) cnotes tests/unit
+
+-include $(OBJ:.o=.d)
+
+.PHONY: check-deps debug test install uninstall clean

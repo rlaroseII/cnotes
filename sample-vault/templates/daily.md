@@ -1,0 +1,6 @@
+# {{date}}
+
+## Tasks
+- [ ]
+
+Created {{time}}

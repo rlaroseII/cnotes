@@ -1,0 +1,262 @@
+#include "config.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "json.h"
+#include "util.h"
+
+#define COPY(dst, src) snprintf((dst), sizeof(dst), "%s", (src))
+
+/* Copies src only if it fits whole: a cut-off folder name would be worse
+ * than ignoring the value. Returns 0 on success. */
+static int fit(char *dst, size_t cap, const char *src)
+{
+    size_t n = strlen(src);
+    if (n >= cap)
+        return -1;
+    memcpy(dst, src, n + 1);
+    return 0;
+}
+
+void settings_defaults(Settings *s)
+{
+    memset(s, 0, sizeof *s);
+    COPY(s->daily_format, "YYYY-MM-DD");
+    COPY(s->template_folder, "templates");
+    COPY(s->date_format, "YYYY-MM-DD");
+    COPY(s->time_format, "HH:mm");
+    s->new_location = NEW_ROOT;
+}
+
+void settings_norm_folder(char *f)
+{
+    char *p = f;
+    for (;;) {
+        if (*p == '/')
+            p++;
+        else if (p[0] == '.' && p[1] == '/')
+            p += 2;
+        else
+            break;
+    }
+    if (p[0] == '.' && p[1] == '\0')
+        p++;
+    memmove(f, p, strlen(p) + 1);
+    size_t n = strlen(f);
+    while (n && f[n - 1] == '/')
+        f[--n] = '\0';
+}
+
+static int parse_location(const char *v, int *out)
+{
+    if (!strcmp(v, "root"))
+        *out = NEW_ROOT;
+    else if (!strcmp(v, "folder"))
+        *out = NEW_FOLDER;
+    else if (!strcmp(v, "current"))
+        *out = NEW_CURRENT;
+    else
+        return -1;
+    return 0;
+}
+
+/* ------------------------------------------------------------ config file */
+
+static int config_path(char *out, size_t n, int *named)
+{
+    const char *e = getenv("CNOTES_CONFIG");
+    *named = 0;
+    if (e && *e) {
+        *named = 1;
+        snprintf(out, n, "%s", e);
+        return 1;
+    }
+    const char *x = getenv("XDG_CONFIG_HOME");
+    if (x && *x) {
+        snprintf(out, n, "%s/cnotes/config", x);
+        return 1;
+    }
+    const char *h = getenv("HOME");
+    if (h && *h) {
+        snprintf(out, n, "%s/.config/cnotes/config", h);
+        return 1;
+    }
+    return 0;
+}
+
+static char *trim(char *s)
+{
+    while (isspace((unsigned char)*s))
+        s++;
+    size_t n = strlen(s);
+    while (n && isspace((unsigned char)s[n - 1]))
+        s[--n] = '\0';
+    return s;
+}
+
+typedef struct {
+    const char *name;
+    char *dst;
+    size_t cap;
+    int folder;
+} Key;
+
+static int set_key(Settings *s, const char *k, const char *v)
+{
+    Key keys[] = {
+        { "vault",             s->vault,             sizeof s->vault, 0 },
+        { "editor",            s->editor,            sizeof s->editor, 0 },
+        { "daily_folder",      s->daily_folder,      sizeof s->daily_folder, 1 },
+        { "daily_format",      s->daily_format,      sizeof s->daily_format, 0 },
+        { "daily_template",    s->daily_template,    sizeof s->daily_template, 1 },
+        { "template_folder",   s->template_folder,   sizeof s->template_folder, 1 },
+        { "date_format",       s->date_format,       sizeof s->date_format, 0 },
+        { "time_format",       s->time_format,       sizeof s->time_format, 0 },
+        { "new_note_template", s->new_note_template, sizeof s->new_note_template, 1 },
+        { "new_note_folder",   s->new_folder,        sizeof s->new_folder, 1 },
+    };
+    if (!strcmp(k, "new_note_location"))
+        return parse_location(v, &s->new_location) == 0 ? 0 : -2;
+
+    for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+        if (strcmp(k, keys[i].name) != 0)
+            continue;
+        const char *home = getenv("HOME");
+        int r;
+        if (!strcmp(k, "vault") && v[0] == '~' && (v[1] == '/' || !v[1]) && home) {
+            Buf b = {0};
+            buf_adds(&b, home);
+            buf_adds(&b, v + 1);
+            r = fit(keys[i].dst, keys[i].cap, b.s);
+            buf_free(&b);
+        } else {
+            r = fit(keys[i].dst, keys[i].cap, v);
+        }
+        if (r != 0)
+            return -3;
+        if (keys[i].folder)
+            settings_norm_folder(keys[i].dst);
+        return 0;
+    }
+    return -1;
+}
+
+int settings_read_config(Settings *s, char *err, size_t errlen)
+{
+    char path[1024];
+    int named;
+    if (!config_path(path, sizeof path, &named))
+        return 0;
+    char *text = read_file(path);
+    if (!text) {
+        if (named) {
+            snprintf(err, errlen, "cannot read config file %s", path);
+            return -1;
+        }
+        return 0;
+    }
+    COPY(s->config_path, path);
+
+    int line = 0, rc = 0;
+    for (char *p = text; *p && rc == 0; ) {
+        char *eol = strchr(p, '\n');
+        if (eol)
+            *eol = '\0';
+        line++;
+        char *l = trim(p);
+        p = eol ? eol + 1 : p + strlen(p);
+        if (!*l || *l == '#')
+            continue;
+
+        char *eq = strchr(l, '=');
+        if (!eq) {
+            snprintf(err, errlen, "%s:%d: expected key = value", path, line);
+            rc = -1;
+            break;
+        }
+        *eq = '\0';
+        char *k = trim(l), *v = trim(eq + 1);
+        size_t vl = strlen(v);
+        if (vl >= 2 && (v[0] == '"' || v[0] == '\'') && v[vl - 1] == v[0]) {
+            v[vl - 1] = '\0';
+            v++;
+        }
+        int r = set_key(s, k, v);
+        if (r == -1) {
+            snprintf(err, errlen, "%s:%d: unknown key '%s'", path, line, k);
+            rc = -1;
+        } else if (r == -3) {
+            snprintf(err, errlen, "%s:%d: value for '%s' is too long", path, line, k);
+            rc = -1;
+        } else if (r == -2) {
+            snprintf(err, errlen, "%s:%d: %s must be root, folder or current",
+                     path, line, k);
+            rc = -1;
+        }
+    }
+    free(text);
+    return rc;
+}
+
+/* ------------------------------------------------------------- .obsidian */
+
+static char *read_obsidian_file(const char *root, const char *name)
+{
+    size_t n = strlen(root) + strlen(name) + 16;
+    char *path = xmalloc(n);
+    snprintf(path, n, "%s/.obsidian/%s", root, name);
+    char *text = read_file(path);
+    free(path);
+    return text;
+}
+
+/* Copies a string key if present. Formats are only taken when non-empty,
+ * because Obsidian treats an empty format as "use the default". */
+static void take(const char *json, const char *key, char *dst, size_t cap,
+                 int folder, int nonempty)
+{
+    char v[512];
+    if (json_get_string(json, key, v, sizeof v) != 1 || (nonempty && !v[0]))
+        return;
+    if (fit(dst, cap, v) != 0)
+        return;
+    if (folder)
+        settings_norm_folder(dst);
+}
+
+void settings_read_obsidian(Settings *s, const char *root)
+{
+    size_t n = strlen(root) + 16;
+    char *dir = xmalloc(n);
+    snprintf(dir, n, "%s/.obsidian", root);
+    struct stat st;
+    s->obsidian = stat(dir, &st) == 0 && S_ISDIR(st.st_mode);
+    free(dir);
+    if (!s->obsidian)
+        return;
+
+    char *t;
+    if ((t = read_obsidian_file(root, "daily-notes.json")) != NULL) {
+        take(t, "folder", s->daily_folder, sizeof s->daily_folder, 1, 0);
+        take(t, "format", s->daily_format, sizeof s->daily_format, 0, 1);
+        take(t, "template", s->daily_template, sizeof s->daily_template, 1, 0);
+        free(t);
+    }
+    if ((t = read_obsidian_file(root, "templates.json")) != NULL) {
+        take(t, "folder", s->template_folder, sizeof s->template_folder, 1, 0);
+        take(t, "dateFormat", s->date_format, sizeof s->date_format, 0, 1);
+        take(t, "timeFormat", s->time_format, sizeof s->time_format, 0, 1);
+        free(t);
+    }
+    if ((t = read_obsidian_file(root, "app.json")) != NULL) {
+        char v[64];
+        if (json_get_string(t, "newFileLocation", v, sizeof v) == 1)
+            (void)parse_location(v, &s->new_location);
+        take(t, "newFileFolderPath", s->new_folder, sizeof s->new_folder, 1, 0);
+        free(t);
+    }
+}

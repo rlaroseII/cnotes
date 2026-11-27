@@ -1,0 +1,180 @@
+#!/bin/sh
+# CLI tests: no terminal needed. From the project root: sh tests/test_core.sh
+# Builds the sanitizer binary and exercises every command on copies of
+# sample-vault. Your own config file is never read (CNOTES_CONFIG is set).
+set -u
+cd "$(dirname "$0")/.." || exit 1
+make debug >/dev/null 2>&1 || { echo "build failed"; exit 1; }
+export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=1}"
+unset CNOTES_VAULT
+
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+: > "$T/empty.conf"
+export CNOTES_CONFIG="$T/empty.conf"
+cp -r sample-vault "$T/v"
+V="$T/v"
+N="./cnotes --vault $V"
+fail=0
+ok()    { echo "ok   $1"; }
+bad()   { echo "FAIL $1"; fail=$((fail + 1)); }
+has()   { printf '%s' "$2" | grep -qF -- "$3" && ok "$1" || bad "$1 (missing: $3)"; }
+hasnt() { printf '%s' "$2" | grep -qF -- "$3" && bad "$1 (unexpected: $3)" || ok "$1"; }
+json()  { printf '%s' "$2" | python3 -c 'import json,sys; json.load(sys.stdin)' 2>/dev/null \
+            && ok "$1" || bad "$1 (invalid JSON)"; }
+today=$(date +%F)
+
+# ---------------------------------------------------------------- parsing
+D=$($N dump 2>&1)
+has   "frontmatter tags"            "$D" "tags: #demo #work/project #inline"
+has   "frontmatter aliases"         "$D" "aliases: FM Front Matter"
+hasnt "no tag from code"            "$D" "#not-a-tag"
+hasnt "no tag #2024"                "$D" "#2024"
+hasnt "no tag from issue#42"        "$D" "#42"
+has   "alias links resolve"         "$D" "links: FM Front Matter ideas archive/Ideas diagram.png(attachment) missing.png(missing)"
+hasnt "link in code ignored"        "$D" "Code Link"
+has   "twin titles by path"         "$D" "Ideas  ($V/archive/Ideas.md)"
+
+# --------------------------------------------------------------- commands
+L=$($N list)
+has   "list shows folders"   "$L" "projects/C Notes"
+hasnt "list skips .obsidian" "$L" ".obsidian"
+json  "list --json"          "$($N list --json)"
+
+S=$($N search Later)
+has  "search line context"     "$S" "Home:3:Also [[ideas#Later]]"
+json "search --json"           "$($N search later --json)"
+S=$($N search '#demo')
+has  "search #tag"             "$S" "Frontmatter"
+has  "search #tag (inline)"    "$S" "Index"
+S=$($N search '#work')
+has  "search nested tag"       "$S" "Frontmatter"
+S=$($N search FM)
+has  "search matches alias"    "$S" "Frontmatter"
+
+LK=$($N links Index)
+has  "links resolved"     "$LK" "ideas	Ideas"
+has  "links attachment"   "$LK" "diagram.png	(attachment)"
+has  "links missing"      "$LK" "missing.png	(missing)"
+json "links --json"       "$($N links Index --json)"
+has  "NOTE by alias"      "$($N backlinks FM)" "Index"
+$N links Nope >/dev/null 2>&1 && bad "missing note accepted" || ok "missing note refused"
+
+B=$($N backlinks Ideas)
+has  "backlinks"          "$B" "Home"
+has  "backlinks 2"        "$B" "projects/C Notes"
+hasnt "twin not counted"  "$B" "archive/Ideas"
+json "backlinks --json"   "$($N backlinks Ideas --json)"
+
+TG=$($N tags)
+has  "tag counts"   "$TG" "demo	2"
+json "tags --json"  "$($N tags --json)"
+
+C=$($N check 2>&1); rc=$?
+[ $rc -eq 1 ] && ok "check exits 1 on broken links" || bad "check exit code $rc"
+has   "check broken with line"  "$C" "broken: Home:3: [[Missing Note]]"
+has   "check missing attachment" "$C" "broken: Index:4: [[missing.png]]"
+hasnt "check ignores code link" "$C" "Code Link"
+hasnt "check skips templates"   "$C" "orphan: templates/"
+has   "check orphans"           "$C" "orphan: Markdown"
+json  "check --json"            "$($N check --json 2>/dev/null)"
+
+CF=$($N config)
+has  "config sees .obsidian"   "$CF" "obsidian           yes"
+has  "config daily folder"     "$CF" "daily_folder       daily"
+json "config --json"           "$($N config --json)"
+
+# ------------------------------------------------- daily notes (.obsidian)
+DL=$($N daily)
+[ "$DL" = "$V/daily/$today.md" ] && ok "daily uses daily-notes.json" || bad "daily path ($DL)"
+grep -q "^# $today" "$DL" && ok "daily template from json" || bad "daily template"
+grep -q "{{" "$DL" && bad "unexpanded variables" || ok "no leftover variables"
+before=$(cat "$DL")
+J=$($N daily --json)
+has  "daily second run not created" "$J" '"created":false'
+[ "$before" = "$(cat "$DL")" ] && ok "daily idempotent" || bad "daily changed"
+
+# --------------------------------------------------- new notes, templates
+NP=$($N new Standup --template meeting)
+[ "$NP" = "$V/Standup.md" ] && ok "new note path" || bad "new path ($NP)"
+has  "template title"        "$(cat "$NP")" "# Standup"
+has  "template {{date:dddd}}" "$(cat "$NP")" "($(LC_ALL=C date +%A))"
+J=$($N new Standup --json)
+has  "new on existing finds it" "$J" '"created":false'
+$N new X --template nope >/dev/null 2>&1 && bad "missing template accepted" || ok "missing template refused"
+NP=$($N new "deep/er/Note")
+[ -f "$V/deep/er/Note.md" ] && ok "new with folders" || bad "new with folders"
+$N new "../escape" >/dev/null 2>&1 && bad "path escape allowed" || ok "path escape refused"
+$N new ".hidden" >/dev/null 2>&1 && bad "hidden name allowed" || ok "hidden name refused"
+
+# app.json new-file location
+cp -r sample-vault "$T/w"
+printf '{"newFileLocation":"folder","newFileFolderPath":"inbox/"}' > "$T/w/.obsidian/app.json"
+NP=$(./cnotes --vault "$T/w" new Captured)
+[ "$NP" = "$T/w/inbox/Captured.md" ] && ok "app.json new-file folder" || bad "new-file folder ($NP)"
+
+# ------------------------------------------- config file and its precedence
+cp -r sample-vault "$T/plain"; rm -rf "$T/plain/.obsidian"
+cat > "$T/c.conf" <<'CONF'
+# comment
+daily_folder = journal/
+daily_format = "YYYY/MM/[Day] DD"
+new_note_template = meeting
+CONF
+DL=$(CNOTES_CONFIG="$T/c.conf" ./cnotes --vault "$T/plain" daily)
+want="$T/plain/journal/$(date +%Y)/$(date +%m)/Day $(date +%d).md"
+[ "$DL" = "$want" ] && ok "config daily folder + format" || bad "config daily ($DL)"
+NP=$(CNOTES_CONFIG="$T/c.conf" ./cnotes --vault "$T/plain" new Weekly)
+has "config new_note_template" "$(cat "$NP")" "Attendees:"
+DL=$(CNOTES_CONFIG="$T/c.conf" $N daily)
+[ "$DL" = "$V/daily/$today.md" ] && ok ".obsidian beats config" || bad ".obsidian precedence ($DL)"
+printf 'colour = red\n' > "$T/bad.conf"
+E=$(CNOTES_CONFIG="$T/bad.conf" $N list 2>&1); rc=$?
+[ $rc -eq 2 ] && ok "bad config exits 2" || bad "bad config exit $rc"
+has "bad config message" "$E" "bad.conf:1: unknown key 'colour'"
+E=$(CNOTES_CONFIG="$T/none.conf" $N list 2>&1)
+has "named missing config" "$E" "cannot read config file"
+printf 'vault = %s\n' "$V" > "$T/vault.conf"
+L=$(CNOTES_CONFIG="$T/vault.conf" ./cnotes list)
+has "vault from config" "$L" "Frontmatter"
+L=$(CNOTES_VAULT="$V" ./cnotes list)
+has "vault from CNOTES_VAULT" "$L" "Frontmatter"
+
+# ------------------------------------------------------------ argument errors
+./cnotes serach x >/dev/null 2>&1; rc=$?
+[ $rc -eq 2 ] && ok "unknown command" || bad "unknown command exit $rc"
+$N search >/dev/null 2>&1; rc=$?
+[ $rc -eq 2 ] && ok "missing argument" || bad "missing argument exit $rc"
+./cnotes --bogus >/dev/null 2>&1; rc=$?
+[ $rc -eq 2 ] && ok "unknown option" || bad "unknown option exit $rc"
+./cnotes --help | grep -q "rename OLD NEW" && ok "help" || bad "help"
+
+# ------------------------------------------------------------------ rename
+R=$($N rename Ideas Thoughts --dry-run 2>&1)
+has "dry-run report" "$R" "would rename: Ideas -> Thoughts (4 links in 3 notes)"
+[ -f "$V/Ideas.md" ] && [ ! -f "$V/Thoughts.md" ] && ok "dry-run changes nothing" || bad "dry-run touched disk"
+json "rename --json" "$($N rename Ideas Thoughts --dry-run --json)"
+
+printf '```\n[[Ideas]]\n```\n`[[Ideas]]` [[Ideas]]\n| [[Ideas\\|table alias]] |\n' > "$V/Code.md"
+has "escaped pipe resolves" "$($N backlinks Ideas)" "Code"
+R=$($N rename Ideas Thoughts 2>&1)
+has "rename report" "$R" "renamed: Ideas -> Thoughts (6 links in 4 notes)"
+[ ! -f "$V/Ideas.md" ] && [ -f "$V/Thoughts.md" ] && ok "file renamed" || bad "file not renamed"
+has   "plain link"           "$(cat "$V/Home.md")" "[[Thoughts]]"
+has   "heading link"         "$(cat "$V/Home.md")" "[[Thoughts#Later]]"
+has   "path link kept"       "$(cat "$V/Home.md")" "[[projects/C Notes|my project]]"
+has   "C Notes link"         "$(cat "$V/projects/C Notes.md")" "[[Thoughts]]"
+has   "twin untouched"       "$(cat "$V/Index.md")" "[[archive/Ideas]]"
+has   "alias untouched"      "$(cat "$V/Index.md")" "[[FM]]"
+has   "code fence untouched" "$(cat "$V/Code.md")" "$(printf '```\n[[Ideas]]\n```')"
+has   "inline code untouched" "$(cat "$V/Code.md")" '`[[Ideas]]` [[Thoughts]]'
+has   "escaped pipe kept"    "$(cat "$V/Code.md")" '| [[Thoughts\|table alias]] |'
+
+$N rename Home Thoughts >/dev/null 2>&1 && bad "collision allowed" || ok "collision refused"
+$N rename Home "a/b" >/dev/null 2>&1 && bad "slash allowed" || ok "slash refused"
+$N rename "archive/Ideas" Retired >/dev/null 2>&1
+[ -f "$V/archive/Retired.md" ] && ok "rename inside folder" || bad "folder rename"
+has "folder link rewritten" "$(cat "$V/Index.md")" "[[archive/Retired]]"
+
+echo; [ $fail -eq 0 ] && echo "cli: all tests passed" || echo "cli: $fail test(s) failed"
+exit $fail

@@ -1,0 +1,128 @@
+# cnotes — a terminal note browser for Markdown vaults
+
+[![CI](https://github.com/rlaroseII/cnotes/actions/workflows/ci.yml/badge.svg)](https://github.com/rlaroseII/cnotes/actions/workflows/ci.yml)
+
+Works on an existing Obsidian vault as is: plain `.md` files, `[[wikilinks]]`,
+backlinks, tags, frontmatter, daily notes and templates, reading the vault's
+own `.obsidian` settings. Editing is handed to your editor. Pure C, ncurses,
+no other dependencies.
+
+## Install
+    # dependencies
+    sudo dnf install gcc make ncurses-devel        # Fedora / RHEL
+    sudo apt install gcc make libncurses-dev       # Debian / Ubuntu
+
+    git clone https://github.com/rlaroseII/cnotes.git
+    cd cnotes
+    make
+    sudo make install            # /usr/local/bin/cnotes and its man page
+    cnotes ~/notes               # open a vault (any folder of .md files)
+
+`make install PREFIX=~/.local` installs without root; `make uninstall` removes
+it. `man cnotes` has the full reference.
+
+## Develop
+    make debug                   # AddressSanitizer + UBSan build
+    make test                    # unit tests + command-line tests
+    python3 tests/drive_tui.py   # terminal UI tests through a pty (pip install pyte)
+CI runs all three on Ubuntu and Fedora for every push.
+
+## Terminal UI keys (press ? inside the app for this list)
+    j/k, arrows   move in the focused pane     Tab / Shift-Tab  switch pane
+    o, Ctrl-P     quick switcher (fuzzy)       PgUp / PgDn      scroll preview
+    Enter         notes: edit  backlinks: jump  links: follow (creates it if missing)
+    /             search text or #tag; matches highlighted, preview jumps to the first
+    t             tag pane (Enter filters)     Esc              clear search / close tags
+    e             edit                         n / N            new note / from template
+    d             today's daily note           R                rename + update links
+    r             reload                       q                quit
+In the quick switcher, Enter opens the top match, or creates the note if
+nothing matches. In prompts, Ctrl-U clears the line.
+
+## Command line
+    cnotes [--vault DIR] COMMAND [args] [--json]
+      list                       every note (path inside the vault)
+      search QUERY               text matches as note:line:text, or #tag
+      links NOTE                 outgoing links: note, (missing) or (attachment)
+      backlinks NOTE             notes linking to NOTE
+      tags                       tag<TAB>count
+      daily                      create today's daily note if needed, print path
+      new NAME [--template T]    create (or find) a note, print path
+      rename OLD NEW [--dry-run] rename and rewrite links
+      check                      broken links and orphans; exit 1 if any broken
+      config                     settings in effect and where they came from
+NOTE can be a title, a path inside the vault, or an alias. `--json` output is
+always valid UTF-8 JSON. Handy combinations:
+
+    $EDITOR "$(cnotes daily)"
+    cnotes search TODO | fzf
+    cnotes check || echo "fix your links"        # e.g. in a git pre-commit hook
+
+The vault is `--vault`, else `$CNOTES_VAULT`, else `vault =` in the config file,
+else the current directory. `cnotes DIR` opens the UI on DIR, so a vault folder
+named like a command (say `list`) needs `--vault list`.
+
+## Obsidian compatibility
+Read from the vault's `.obsidian` folder when present:
+- `daily-notes.json`: folder, date format (moment.js syntax, e.g.
+  `YYYY/MM-MMMM/YYYY-MM-DD dddd`), template
+- `templates.json`: template folder, `{{date}}` and `{{time}}` formats
+- `app.json`: where new notes go (vault root, a fixed folder, or the folder of
+  the current note)
+
+Templates support `{{title}}`, `{{date}}`, `{{time}}`, `{{date:FORMAT}}` and
+`{{time:FORMAT}}`. Links to attachments (`![[image.png]]`, PDFs, canvases) are
+recognised and never turned into notes. `[[links]]` inside code blocks and
+`inline code` are ignored, as in Obsidian. Hidden folders (`.obsidian`, `.git`,
+`.trash`) are skipped.
+
+Defaults match Obsidian: daily notes in the vault root, named `YYYY-MM-DD`.
+
+## Config file
+`~/.config/cnotes/config` (or `$XDG_CONFIG_HOME/cnotes/config`, or the file
+named by `$CNOTES_CONFIG`). `key = value`, `#` comments:
+
+    vault             = ~/notes
+    editor            = nvim            # else $VISUAL, then $EDITOR, then vi
+    daily_folder      = journal
+    daily_format      = YYYY-MM-DD
+    daily_template    = templates/daily
+    template_folder   = templates
+    date_format       = YYYY-MM-DD
+    time_format       = HH:mm
+    new_note_template = default         # applied to every new note
+    new_note_location = folder          # root, folder or current
+    new_note_folder   = inbox
+
+Order: built-in defaults, then this file, then the vault's `.obsidian`
+settings, key by key. A vault you configured in Obsidian keeps its settings;
+the file covers vaults without them. `cnotes config` shows the result. Unknown
+keys are an error, so typos are caught.
+
+## Layout
+    src/util.*     vectors, string builder, file helpers       } no UI code in
+    src/vault.*    scan folder, notes, attachments, name index } these files, so
+    src/links.*    code-aware [[wikilink]] scanner, backlinks  } a GUI can reuse
+    src/meta.*     frontmatter, tags, aliases                  } them as is
+    src/search.*   text and #tag search, hit offsets, fuzzy    }
+    src/ops.*      create, templates, daily notes, rename      }
+    src/config.*   config file and .obsidian settings          }
+    src/json.*     small JSON reader and string writer         }
+    src/datefmt.*  moment.js date formatting                   }
+    src/ui_tui.*   ncurses interface (the only file that knows about ncurses)
+    src/main.c     command line
+    cnotes.1       man page
+    tests/         unit.c, test_core.sh (CLI), drive_tui.py (TUI via a pty)
+
+## Known limits
+- Markdown links `[text](Note.md)` are not followed or rewritten on rename;
+  only `[[wikilinks]]` are. Vaults set to "Use [[Wikilinks]]: off" will show
+  few links.
+- Case-insensitive matching is ASCII only (`[[café]]` will not match `Café.md`).
+- Wide characters (CJK, emoji) take two columns and can misalign wrapping.
+- `.obsidian/app.json` "Excluded files" are not honoured yet.
+- Rename writes files one at a time; commit the vault to git first.
+
+## License
+MIT, © 2026 Richard Joseph Larose Jr. You may use, change and share it freely,
+as long as the copyright notice and license stay with it. See `LICENSE`.

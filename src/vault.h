@@ -1,0 +1,60 @@
+#ifndef VAULT_H
+#define VAULT_H
+
+#include <stddef.h>
+
+#include "util.h"
+
+struct NameIndex;
+
+/* Values of Note.link_idx that are not note indices. */
+#define LINK_MISSING    (-1L)   /* nothing by that name: shown in red */
+#define LINK_ATTACHMENT (-2L)   /* a non-markdown file in the vault */
+
+typedef struct {
+    char *path;      /* "vault/projects/Ideas.md" */
+    char *rel;       /* "projects/Ideas": location inside the vault, no ".md" */
+    char *title;     /* file name without ".md": "Ideas" */
+    char *text;      /* full file contents */
+    size_t body_off; /* offset where the text starts, after any frontmatter */
+    StrVec links;    /* distinct [[link]] targets as written (folder kept) */
+    long *link_idx;  /* parallel to links: note index or LINK_* */
+    StrVec tags;     /* lowercase, no '#': frontmatter and inline tags */
+    StrVec aliases;  /* from frontmatter */
+    int dup_title;   /* another note has the same title */
+} Note;
+
+typedef struct {
+    char *root;
+    Note *notes;     /* sorted by title, then path */
+    size_t count, cap;
+    StrVec attachments;          /* vault-relative paths of other files */
+    struct NameIndex *index;     /* titles, path suffixes, aliases -> note */
+    struct NameIndex *att_index; /* file names, path suffixes -> attachment */
+} Vault;
+
+/* Recursively loads every .md file under `root`, skipping hidden entries
+ * (.obsidian, .git, .trash) and symlinks. Returns 0 on success. */
+int vault_load(Vault *v, const char *root);
+void vault_free(Vault *v);
+
+/*
+ * Resolves a link target to a note index, or -1.
+ *   "Ideas"           matches by title, ignoring case
+ *   "projects/Ideas"  matches the end of the note's path
+ *   an alias          matches only if no title or path matches
+ * With several candidates the shortest path wins (as in Obsidian).
+ */
+long vault_resolve(const Vault *v, const char *target);
+
+/* Resolves "image.png" or "assets/image.png" to an attachment index, or -1. */
+long vault_resolve_attachment(const Vault *v, const char *target);
+
+/* Finds the note whose vault-relative path is exactly `rel` (case-
+ * insensitive, ".md" optional). Returns -1 if there is none. */
+long vault_find_rel(const Vault *v, const char *rel);
+
+/* Distinct tags with the number of notes carrying each, sorted by name. */
+void vault_tags(const Vault *v, StrVec *names, IdxVec *counts);
+
+#endif

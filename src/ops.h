@@ -1,0 +1,68 @@
+#ifndef OPS_H
+#define OPS_H
+
+#include <stddef.h>
+#include <time.h>
+
+#include "config.h"
+#include "vault.h"
+
+/*
+ * Vault operations. None of them touch the UI; reload the vault afterwards.
+ * Functions returning int give 0 on success, -1 on failure with a message in
+ * err. A success can still leave a warning in err (clear it before calling).
+ */
+
+/* Full path of a note: root/rel.md. Caller frees. */
+char *ops_note_path(const char *root, const char *rel);
+
+/* Creates root/rel.md, making folders as needed. `content` NULL means
+ * "# <title>". Refuses to overwrite and rejects hidden or ".." path parts. */
+int ops_create_note(const char *root, const char *rel, const char *content,
+                    char *err, size_t errlen);
+
+/* Expands {{title}}, {{date}}, {{time}}, {{date:FORMAT}} and
+ * {{time:FORMAT}} (moment.js patterns) as Obsidian's Templates plugin does. */
+char *ops_template_expand(const char *tpl, const char *title, time_t now,
+                          const Settings *s);
+
+/* Template names (paths inside the template folder) appended to `out`. */
+void ops_template_names(const Vault *v, const Settings *s, StrVec *out);
+
+/*
+ * Vault-relative name for a new note called `name`. A name containing '/' is
+ * taken as a path from the vault root; otherwise the new-note location
+ * setting decides (root, a fixed folder, or the folder of `current_rel`).
+ */
+void ops_new_note_rel(const Settings *s, const char *current_rel,
+                      const char *name, char *out, size_t outlen);
+
+/* Creates `rel` from template `tpl_name` (NULL: the new_note_template
+ * setting, if any). A template that does not exist is an error. */
+int ops_new_note(const Vault *v, const Settings *s, const char *rel,
+                 const char *tpl_name, char *err, size_t errlen);
+
+/* Today's daily note per the settings (folder, format, template). Puts its
+ * vault-relative name in rel_out and sets *created when it was made now. */
+int ops_daily_note(const Vault *v, const Settings *s, time_t now,
+                   char *rel_out, size_t rel_len, int *created,
+                   char *err, size_t errlen);
+
+typedef struct {
+    size_t notes_changed;   /* notes whose text was (or would be) rewritten */
+    size_t links_changed;
+    int dry_run;
+    char new_rel[512];      /* vault-relative name after the rename */
+} RenameReport;
+
+/*
+ * Renames notes[idx] to `new_name` (a bare title, same folder) and rewrites
+ * every [[link]] that points at it, keeping folders, |aliases and #headings.
+ * Links inside code and links that reach the note through an alias are left
+ * alone. Files are written atomically one by one. With dry_run nothing is
+ * touched.
+ */
+int ops_rename(const Vault *v, size_t idx, const char *new_name, int dry_run,
+               RenameReport *rep, char *err, size_t errlen);
+
+#endif

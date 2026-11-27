@@ -1,0 +1,1202 @@
+#include "ui.h"
+
+#include <ctype.h>
+#include <locale.h>
+#include <ncurses.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "links.h"
+#include "meta.h"
+#include "ops.h"
+#include "search.h"
+#include "util.h"
+#include "vault.h"
+
+enum { FOCUS_LIST, FOCUS_BACK, FOCUS_LINKS, FOCUS_COUNT };
+enum { MODE_NORMAL, MODE_SEARCH, MODE_NEW, MODE_RENAME, MODE_PICK, MODE_SWITCH,
+       MODE_HELP };
+enum { CP_LINK = 1, CP_MISSING, CP_HEAD, CP_CODE, CP_LIST, CP_HIT };
+enum { STYLE_PLAIN, STYLE_MISSING, STYLE_ATTACH };
+
+#define CTRL(c) ((c) & 0x1f)
+
+typedef struct {
+    char *root;             /* vault directory */
+    const Settings *set;
+    Vault vault;
+    IdxVec view;            /* vault indices currently shown in the list */
+    IdxVec viewhits;        /* text query: match count per row of `view` */
+    size_t sel;             /* selected row in `view` */
+    IdxVec back;            /* notes linking to the current note */
+    size_t bsel, lsel;      /* selection in backlinks / links panes */
+    size_t pscroll;         /* preview scroll, in wrapped rows */
+    IdxVec hits;            /* text query: match offsets in the current note */
+    int scroll_to_hit;      /* scroll the preview to the first hit when drawn */
+    StrVec tagnames;        /* tag pane contents */
+    IdxVec tagcounts;
+    size_t tsel;
+    int tagview;            /* left pane shows tags instead of notes */
+    StrVec picks;           /* template names in the picker */
+    size_t psel;
+    char tpl[256];          /* template chosen for the note being created */
+    IdxVec sw;              /* quick switcher results */
+    size_t swsel;
+    int focus, mode;
+    char query[256];        /* active search filter */
+    char input[256];        /* text being typed in a prompt */
+    char msg[512];          /* one-shot status message */
+} App;
+
+typedef struct {
+    int lw;                 /* left pane width */
+    int rx, rw;             /* right side: x and width */
+    int bh;                 /* backlinks/links height */
+    int pv_h, pv_w;         /* preview text area */
+} Layout;
+
+static int g_hit_attr = A_REVERSE;
+
+static void layout(int rows, int cols, Layout *l)
+{
+    l->lw = cols / 3;
+    if (l->lw < 20) l->lw = 20;
+    if (l->lw > 36) l->lw = 36;
+    l->rx = l->lw + 1;
+    l->rw = cols - l->rx;
+    l->bh = (rows - 1) / 3;
+    if (l->bh < 5) l->bh = 5;
+    if (l->bh > 9) l->bh = 9;
+    l->pv_h = rows - 3 - l->bh;
+    l->pv_w = l->rw - 2;
+}
+
+/* ------------------------------------------------------------------ state */
+
+static const Note *current(const App *a)
+{
+    if (a->view.len == 0)
+        return NULL;
+    return &a->vault.notes[a->view.items[a->sel]];
+}
+
+static int text_query(const App *a)
+{
+    return a->query[0] && !search_is_tag(a->query);
+}
+
+static void refilter(App *a)
+{
+    a->view.len = 0;
+    a->viewhits.len = 0;
+    search_notes(&a->vault, a->query, &a->view);
+    if (text_query(a)) {
+        IdxVec h = {0};
+        for (size_t i = 0; i < a->view.len; i++) {
+            h.len = 0;
+            search_hits(a->vault.notes[a->view.items[i]].text, a->query, &h);
+            iv_push(&a->viewhits, h.len);
+        }
+        iv_free(&h);
+    }
+    if (a->sel >= a->view.len)
+        a->sel = a->view.len ? a->view.len - 1 : 0;
+}
+
+/* Recomputes everything that depends on which note is selected. */
+static void recompute(App *a)
+{
+    a->back.len = 0;
+    a->hits.len = 0;
+    a->bsel = a->lsel = a->pscroll = 0;
+    a->scroll_to_hit = 0;
+    const Note *n = current(a);
+    if (!n)
+        return;
+    links_backlinks(&a->vault, a->view.items[a->sel], &a->back);
+    if (text_query(a)) {
+        search_hits(n->text, a->query, &a->hits);
+        a->scroll_to_hit = a->hits.len > 0;
+    }
+}
+
+static long find_in_view(const App *a, size_t note_idx)
+{
+    for (size_t i = 0; i < a->view.len; i++)
+        if (a->view.items[i] == note_idx)
+            return (long)i;
+    return -1;
+}
+
+static void select_note(App *a, size_t note_idx)
+{
+    long pos = find_in_view(a, note_idx);
+    if (pos < 0) {                  /* hidden by the filter: drop the filter */
+        a->query[0] = '\0';
+        refilter(a);
+        pos = find_in_view(a, note_idx);
+    }
+    a->sel = pos < 0 ? 0 : (size_t)pos;
+    recompute(a);
+}
+
+/* Re-reads the vault and tries to keep `keep` (a path in the vault, or a
+ * name) selected. */
+static void reload(App *a, const char *keep)
+{
+    char *want = keep ? xstrdup(keep) : NULL;
+
+    vault_free(&a->vault);
+    if (vault_load(&a->vault, a->root) != 0)
+        snprintf(a->msg, sizeof a->msg, "cannot reopen vault '%s'", a->root);
+
+    sv_free(&a->tagnames);
+    iv_free(&a->tagcounts);
+    vault_tags(&a->vault, &a->tagnames, &a->tagcounts);
+    if (a->tsel >= a->tagnames.len)
+        a->tsel = a->tagnames.len ? a->tagnames.len - 1 : 0;
+
+    a->sel = 0;
+    refilter(a);
+    long idx = -1;
+    if (want) {
+        idx = vault_find_rel(&a->vault, want);
+        if (idx < 0)
+            idx = vault_resolve(&a->vault, want);
+    }
+    if (idx >= 0)
+        select_note(a, (size_t)idx);
+    else
+        recompute(a);
+    free(want);
+}
+
+/* ---------------------------------------------------------------- actions */
+
+static void edit_note(App *a, const Note *n)
+{
+    char *path = xstrdup(n->path);
+    char *rel = xstrdup(n->rel);
+
+    def_prog_mode();
+    endwin();
+    pid_t pid = fork();
+    if (pid == 0) {
+        if (a->set->editor[0])
+            setenv("CNOTES_EDITOR", a->set->editor, 1);
+        /* The path is passed as $1, never spliced into the command string;
+         * the editor variable is word-split on purpose ("code -w"). */
+        execlp("sh", "sh", "-c",
+               "${CNOTES_EDITOR:-${VISUAL:-${EDITOR:-vi}}} \"$1\"",
+               "sh", path, (char *)NULL);
+        _exit(127);
+    }
+    if (pid > 0) {
+        int status;
+        waitpid(pid, &status, 0);
+    }
+    reset_prog_mode();
+    clearok(stdscr, TRUE);
+    refresh();
+
+    reload(a, rel);
+    free(path);
+    free(rel);
+}
+
+/* Selects the note called `raw` (a title, path or alias), creating it per
+ * the new-note settings if nothing matches. Returns 1 if a note is selected. */
+static int open_or_create(App *a, const char *raw)
+{
+    while (*raw == ' ')
+        raw++;
+    size_t len = strlen(raw);
+    while (len > 0 && raw[len - 1] == ' ')
+        len--;
+    if (len == 0) {
+        snprintf(a->msg, sizeof a->msg, "invalid note name");
+        return 0;
+    }
+    char *name = xstrndup(raw, len);
+    char rel[512], err[400] = "";
+    const Note *cur = current(a);
+    ops_new_note_rel(a->set, cur ? cur->rel : NULL, name, rel, sizeof rel);
+
+    long idx = vault_find_rel(&a->vault, rel);
+    if (idx < 0 && !strchr(name, '/'))
+        idx = vault_resolve(&a->vault, name);
+    if (idx < 0 &&
+        ops_new_note(&a->vault, a->set, rel, a->tpl[0] ? a->tpl : NULL,
+                     err, sizeof err) != 0) {
+        snprintf(a->msg, sizeof a->msg, "%s", err);
+        free(name);
+        return 0;
+    }
+    a->query[0] = '\0';
+    a->tagview = 0;
+    reload(a, idx >= 0 ? a->vault.notes[idx].rel : rel);
+    free(name);
+    return 1;
+}
+
+static void follow_link(App *a)
+{
+    const Note *n = current(a);
+    if (!n || a->lsel >= n->links.len)
+        return;
+    long target = n->link_idx[a->lsel];
+    char *name = xstrdup(n->links.items[a->lsel]);   /* n dies on reload */
+
+    if (target >= 0) {
+        select_note(a, (size_t)target);
+    } else if (target == LINK_ATTACHMENT) {
+        snprintf(a->msg, sizeof a->msg, "%s is an attachment, not a note", name);
+    } else if (links_is_attachment_name(name)) {
+        snprintf(a->msg, sizeof a->msg, "missing attachment: %s", name);
+    } else if (open_or_create(a, name) && current(a)) {
+        edit_note(a, current(a));
+    }
+    free(name);
+}
+
+static void do_rename(App *a, const char *name)
+{
+    if (!current(a))
+        return;
+    RenameReport rep;
+    char err[400] = "";
+    if (ops_rename(&a->vault, a->view.items[a->sel], name, 0, &rep, err, sizeof err) != 0) {
+        snprintf(a->msg, sizeof a->msg, "rename failed: %s", err);
+        return;
+    }
+    char newrel[sizeof rep.new_rel];
+    snprintf(newrel, sizeof newrel, "%s", rep.new_rel);
+    reload(a, newrel);
+    snprintf(a->msg, sizeof a->msg, "renamed; updated %zu link%s in %zu note%s",
+             rep.links_changed, rep.links_changed == 1 ? "" : "s",
+             rep.notes_changed, rep.notes_changed == 1 ? "" : "s");
+}
+
+static void open_daily(App *a)
+{
+    char rel[512], err[400] = "";
+    int created;
+    if (ops_daily_note(&a->vault, a->set, time(NULL), rel, sizeof rel, &created,
+                       err, sizeof err) != 0) {
+        snprintf(a->msg, sizeof a->msg, "daily note: %s", err);
+        return;
+    }
+    a->tagview = 0;
+    a->query[0] = '\0';
+    reload(a, rel);
+    if (current(a))
+        edit_note(a, current(a));
+    if (err[0])
+        snprintf(a->msg, sizeof a->msg, "warning: %s", err);
+}
+
+static void switch_refresh(App *a)
+{
+    a->sw.len = 0;
+    search_fuzzy(&a->vault, a->input, &a->sw);
+    if (a->swsel >= a->sw.len)
+        a->swsel = a->sw.len ? a->sw.len - 1 : 0;
+}
+
+/* ---------------------------------------------------------------- drawing */
+
+static size_t utf8_len(const char *s)
+{
+    unsigned char c = (unsigned char)*s;
+    size_t l = c < 0x80 ? 1 : c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+    for (size_t k = 1; k < l; k++)
+        if (!s[k])
+            return k;
+    return l;
+}
+
+/* Prints at most `w` characters of `s`, never splitting a UTF-8 sequence. */
+static void put(int y, int x, int w, const char *s)
+{
+    if (w <= 0)
+        return;
+    size_t bytes = 0;
+    int cols = 0;
+    while (s[bytes] && cols < w) {
+        bytes += utf8_len(s + bytes);
+        cols++;
+    }
+    mvaddnstr(y, x, s, (int)bytes);
+}
+
+static int ulen(const char *s)
+{
+    int n = 0;
+    for (; *s; s += utf8_len(s))
+        n++;
+    return n;
+}
+
+/*
+ * Wrapped row of `stop` in text starting at `s` (preview width `w`), or with
+ * stop NULL the total number of rows. Uses exactly the wrapping rules of
+ * pv_put(), so scroll limits and jump-to-match agree with what is drawn.
+ */
+static size_t wrap_row(const char *s, int w, const char *stop)
+{
+    size_t row = 0;
+    int col = 0;
+    for (const char *p = s; *p; p += utf8_len(p)) {
+        if (*p == '\r')
+            continue;
+        if (*p == '\n') {
+            if (p == stop)
+                return row;
+            row++;
+            col = 0;
+            continue;
+        }
+        if (col >= w) {
+            row++;
+            col = 0;
+        }
+        if (p == stop)
+            return row;
+        col++;
+    }
+    return stop ? row : row + 1;
+}
+
+/* True if `tok` occurs later on the same line as `p`. */
+static int line_has(const char *p, const char *tok)
+{
+    size_t tl = strlen(tok);
+    for (; *p && *p != '\n'; p++)
+        if (strncmp(p, tok, tl) == 0)
+            return 1;
+    return 0;
+}
+
+/* True if a closing single '*' follows on the line: one that is not preceded
+ * by a space and is not part of "**". `p` points just past the opening '*'. */
+static int ital_closer(const char *p)
+{
+    for (const char *q = p + 1; *q && *q != '\n'; q++)
+        if (*q == '*' && q[-1] != ' ' && q[-1] != '*' && q[1] != '*')
+            return 1;
+    return 0;
+}
+
+typedef struct {
+    int y0, x0, w, h;
+    size_t scroll, row;
+    int col;
+} PV;
+
+static void pv_put(PV *pv, const char *p, size_t len, int attr)
+{
+    if (pv->col >= pv->w) {
+        pv->row++;
+        pv->col = 0;
+    }
+    if (pv->row >= pv->scroll && pv->row < pv->scroll + (size_t)pv->h) {
+        int y = pv->y0 + (int)(pv->row - pv->scroll);
+        attrset(attr);
+        if (*p == '\t')
+            mvaddch(y, pv->x0 + pv->col, ' ');
+        else
+            mvaddnstr(y, pv->x0 + pv->col, p, (int)len);
+    }
+    pv->col++;
+}
+
+/* Markdown preview. Markers (#, **, *, `, list bullets) stay visible and are
+ * only styled, so wrapped row counts never depend on the styling. Search
+ * matches (`hits`, offsets into n->text, each `qlen` bytes) are highlighted. */
+static void draw_preview(const Note *n, const IdxVec *hits, size_t qlen,
+                         int y0, int x0, int w, int h, size_t scroll)
+{
+    PV pv = { y0, x0, w, h, scroll, 0, 0 };
+    const char *start = n->text + n->body_off;
+    int line_start = 1, heading = 0, quote = 0, fence = 0, fence_line = 0;
+    int bold = 0, ital = 0, code = 0, link = 0;
+    const char *mark_lo = NULL, *mark_hi = NULL;
+    size_t hi = 0;
+
+    for (const char *p = start; *p; ) {
+        if (pv.row >= scroll + (size_t)h)
+            break;
+        if (*p == '\r') {
+            p++;
+            continue;
+        }
+        if (*p == '\n') {
+            pv.row++;
+            pv.col = 0;
+            line_start = 1;
+            heading = quote = fence_line = 0;
+            bold = ital = code = link = 0;      /* inline styles end with the line */
+            mark_lo = mark_hi = NULL;
+            p++;
+            continue;
+        }
+
+        if (line_start) {
+            line_start = 0;
+            const char *q = p;
+            while (*q == ' ' || *q == '\t')
+                q++;
+            if (strncmp(q, "```", 3) == 0 || strncmp(q, "~~~", 3) == 0) {
+                fence = !fence;
+                fence_line = 1;
+            } else if (!fence) {
+                const char *r = q;
+                while (*r == '#')
+                    r++;
+                if (r > q && r - q <= 6 && *r == ' ')
+                    heading = 1;
+                else if (*q == '>')
+                    quote = 1;
+                else if ((*q == '-' || *q == '*' || *q == '+') && q[1] == ' ') {
+                    mark_lo = q;
+                    mark_hi = q + 1;
+                } else {
+                    while (isdigit((unsigned char)*r))
+                        r++;
+                    if (r > q && (*r == '.' || *r == ')') && r[1] == ' ') {
+                        mark_lo = q;
+                        mark_hi = r + 1;
+                    }
+                }
+            }
+        }
+
+        /* inline tokens: how many chars to style as one unit, and whether
+         * this token closes the style after it is drawn */
+        size_t toklen = 1;
+        int closes = 0, in_marker = mark_lo && p >= mark_lo && p < mark_hi;
+
+        if (!fence && !fence_line && !in_marker) {
+            if (code) {
+                if (*p == '`')
+                    closes = 1;
+            } else if (*p == '`') {
+                if (line_has(p + 1, "`"))
+                    code = 1;
+            } else if (p[0] == '[' && p[1] == '[' && !link) {
+                link = 1;
+            } else if (p[0] == '*' && p[1] == '*') {
+                toklen = 2;
+                if (bold)
+                    closes = 1;
+                else if (line_has(p + 2, "**"))
+                    bold = 1;
+                else
+                    toklen = 1;
+            } else if (*p == '*') {
+                if (ital)
+                    closes = 1;
+                else if (p[1] != ' ' && p[1] != '\0' && ital_closer(p + 1))
+                    ital = 1;
+            }
+        }
+
+        int attr = A_NORMAL;
+        if (fence || fence_line) {
+            attr = COLOR_PAIR(CP_CODE);
+        } else {
+            if (heading)
+                attr |= A_BOLD | COLOR_PAIR(CP_HEAD);
+            if (quote)
+                attr |= A_DIM;
+            if (bold)
+                attr |= A_BOLD;
+            if (ital)
+                attr |= A_UNDERLINE;
+            if (code)
+                attr |= COLOR_PAIR(CP_CODE);
+            if (link)
+                attr |= COLOR_PAIR(CP_LINK);
+            if (in_marker)
+                attr |= A_BOLD | COLOR_PAIR(CP_LIST);
+        }
+
+        for (size_t k = 0; k < toklen; k++) {
+            size_t l = utf8_len(p), off = (size_t)(p - n->text);
+            int ca = attr;
+            while (hi < hits->len && hits->items[hi] + qlen <= off)
+                hi++;
+            if (hi < hits->len && hits->items[hi] <= off)
+                ca = g_hit_attr;
+            pv_put(&pv, p, l, ca);
+            p += l;
+        }
+
+        if (closes) {
+            if (code) code = 0;
+            else if (toklen == 2) bold = 0;
+            else ital = 0;
+        }
+        if (link && p[-1] == ']' && p - 2 >= start && p[-2] == ']')
+            link = 0;
+    }
+    attrset(A_NORMAL);
+}
+
+typedef const char *(*LabelFn)(const App *a, size_t i, int *style);
+
+static const char *note_label(const Note *n)
+{
+    return n->dup_title ? n->rel : n->title;    /* folder tells twins apart */
+}
+
+static const char *label_list(const App *a, size_t i, int *style)
+{
+    static char buf[600];
+    (void)style;
+    const char *t = note_label(&a->vault.notes[a->view.items[i]]);
+    if (a->viewhits.len == a->view.len && a->viewhits.items[i]) {
+        snprintf(buf, sizeof buf, "%s (%zu)", t, a->viewhits.items[i]);
+        return buf;
+    }
+    return t;
+}
+
+static const char *label_back(const App *a, size_t i, int *style)
+{
+    (void)style;
+    return note_label(&a->vault.notes[a->back.items[i]]);
+}
+
+static const char *label_link(const App *a, size_t i, int *style)
+{
+    const Note *n = current(a);
+    *style = n->link_idx[i] == LINK_MISSING ? STYLE_MISSING
+           : n->link_idx[i] == LINK_ATTACHMENT ? STYLE_ATTACH : STYLE_PLAIN;
+    return n->links.items[i];
+}
+
+static const char *label_tag(const App *a, size_t i, int *style)
+{
+    static char buf[320];
+    (void)style;
+    snprintf(buf, sizeof buf, "#%s (%zu)", a->tagnames.items[i], a->tagcounts.items[i]);
+    return buf;
+}
+
+static void draw_pane(const App *a, int y, int x, int w, int h, const char *title,
+                      size_t count, size_t sel, int focused, LabelFn label)
+{
+    char head[96];
+    snprintf(head, sizeof head, " %s (%zu)", title, count);
+    int hattr = A_BOLD | (focused ? A_REVERSE : 0);
+    attron(hattr);
+    mvprintw(y, x, "%*s", w, "");
+    put(y, x, w, head);
+    attroff(hattr);
+
+    int rows = h - 1;
+    if (rows <= 0)
+        return;
+    size_t first = sel >= (size_t)rows ? sel - (size_t)rows + 1 : 0;
+    for (int r = 0; r < rows && first + (size_t)r < count; r++) {
+        size_t i = first + (size_t)r;
+        int style = STYLE_PLAIN;
+        const char *text = label(a, i, &style);
+        int attr = 0;
+        if (i == sel)
+            attr |= focused ? A_REVERSE : A_UNDERLINE;
+        if (style == STYLE_MISSING)
+            attr |= COLOR_PAIR(CP_MISSING) | A_DIM;
+        else if (style == STYLE_ATTACH)
+            attr |= A_DIM;
+        attron(attr);
+        mvprintw(y + 1 + r, x, "%*s", w, "");
+        put(y + 1 + r, x + 1, w - 1, text);
+        attroff(attr);
+    }
+}
+
+/* Clears a rectangle and draws a frame with a title on the top edge. */
+static void draw_box(int y, int x, int h, int w, const char *title)
+{
+    for (int r = 0; r < h; r++)
+        mvprintw(y + r, x, "%*s", w, "");
+    mvhline(y, x + 1, ACS_HLINE, w - 2);
+    mvhline(y + h - 1, x + 1, ACS_HLINE, w - 2);
+    mvvline(y + 1, x, ACS_VLINE, h - 2);
+    mvvline(y + 1, x + w - 1, ACS_VLINE, h - 2);
+    mvaddch(y, x, ACS_ULCORNER);
+    mvaddch(y, x + w - 1, ACS_URCORNER);
+    mvaddch(y + h - 1, x, ACS_LLCORNER);
+    mvaddch(y + h - 1, x + w - 1, ACS_LRCORNER);
+    attron(A_BOLD);
+    put(y, x + 2, w - 4, title);
+    attroff(A_BOLD);
+}
+
+static void draw_pick(const App *a, int rows, int cols)
+{
+    int w = cols - 4 < 44 ? cols - 4 : 44;
+    int shown = (int)a->picks.len;
+    if (shown > rows - 8)
+        shown = rows - 8;
+    if (shown < 1)
+        return;
+    int h = shown + 2, y = (rows - h) / 2, x = (cols - w) / 2;
+    draw_box(y, x, h, w, " Template ");
+    size_t first = a->psel >= (size_t)shown ? a->psel - (size_t)shown + 1 : 0;
+    for (int r = 0; r < shown && first + (size_t)r < a->picks.len; r++) {
+        size_t i = first + (size_t)r;
+        int attr = i == a->psel ? A_REVERSE : A_NORMAL;
+        attron(attr);
+        mvprintw(y + 1 + r, x + 1, "%*s", w - 2, "");
+        put(y + 1 + r, x + 2, w - 4, a->picks.items[i]);
+        attroff(attr);
+    }
+}
+
+/* Quick switcher: prompt line, then ranked notes. Sets the cursor spot. */
+static void draw_switch(const App *a, int rows, int cols, int *cy, int *cx)
+{
+    int w = cols - 4 < 72 ? cols - 4 : 72;
+    int h = rows - 4 < 18 ? rows - 4 : 18;
+    int y = 1, x = (cols - w) / 2;
+    draw_box(y, x, h, w, " Open note ");
+
+    char line[300];
+    snprintf(line, sizeof line, "> %s", a->input);
+    put(y + 1, x + 2, w - 4, line);
+    int c = ulen(line);
+    *cy = y + 1;
+    *cx = x + 2 + (c < w - 5 ? c : w - 5);
+    mvhline(y + 2, x + 1, ACS_HLINE, w - 2);
+
+    int shown = h - 4;
+    if (a->sw.len == 0) {
+        attron(A_DIM);
+        put(y + 3, x + 2, w - 4, a->input[0] ? "no match: Enter creates it" : "empty vault");
+        attroff(A_DIM);
+        return;
+    }
+    size_t first = a->swsel >= (size_t)shown ? a->swsel - (size_t)shown + 1 : 0;
+    for (int r = 0; r < shown && first + (size_t)r < a->sw.len; r++) {
+        size_t i = first + (size_t)r;
+        const Note *n = &a->vault.notes[a->sw.items[i]];
+        int ry = y + 3 + r, sel = i == a->swsel;
+        if (sel)
+            attron(A_REVERSE);
+        mvprintw(ry, x + 1, "%*s", w - 2, "");
+        put(ry, x + 2, w - 4, n->title);
+        int tw = ulen(n->title);
+        if (strcmp(n->rel, n->title) != 0 && tw + 4 < w - 4) {
+            attron(A_DIM);
+            put(ry, x + 4 + tw, w - 6 - tw, n->rel);
+            attroff(A_DIM);
+        }
+        if (sel)
+            attroff(A_REVERSE);
+    }
+}
+
+static const char *const HELP[] = {
+    "Move",
+    "  j/k, arrows      move in the focused pane",
+    "  Tab, Shift-Tab   switch pane: notes, backlinks, links",
+    "  PgUp, PgDn       scroll the preview",
+    "  o, Ctrl-P        quick switcher: type to fuzzy-find a note",
+    "  Enter            notes: edit   backlinks: jump   links: follow",
+    "Find",
+    "  /                search text, or #tag; matches are highlighted",
+    "  t                tag pane; Enter filters by the tag",
+    "  Esc              clear the search, close the tag pane",
+    "Change",
+    "  e                edit in your editor",
+    "  n, N             new note, new note from a template",
+    "  d                today's daily note",
+    "  R                rename and update links to it",
+    "  r                reload from disk",
+    "  q                quit",
+    NULL
+};
+
+static void draw_help(int rows, int cols)
+{
+    int n = 0;
+    while (HELP[n])
+        n++;
+    int w = 4;
+    for (int i = 0; i < n; i++)             /* widest line, plus the frame */
+        if (ulen(HELP[i]) + 4 > w)
+            w = ulen(HELP[i]) + 4;
+    if (w > cols - 4)
+        w = cols - 4;
+    int h = n + 2 < rows - 2 ? n + 2 : rows - 2;
+    int y = (rows - h) / 2, x = (cols - w) / 2;
+    draw_box(y, x, h, w, " Keys  (any key closes) ");
+    for (int i = 0; i < n && i < h - 2; i++) {
+        int sect = HELP[i][0] != ' ';
+        if (sect)
+            attron(A_BOLD);
+        put(y + 1 + i, x + 2, w - 4, HELP[i]);
+        if (sect)
+            attroff(A_BOLD);
+    }
+}
+
+/* Draws the screen and reports the cursor spot (cy, cx), or -1 to hide it. */
+static void draw(App *a, int *cy, int *cx)
+{
+    int rows, cols;
+    getmaxyx(stdscr, rows, cols);
+    erase();
+    *cy = *cx = -1;
+
+    if (rows < 14 || cols < 50) {
+        mvaddstr(0, 0, "Terminal too small");
+        return;
+    }
+    Layout L;
+    layout(rows, cols, &L);
+    const Note *n = current(a);
+
+    if (a->tagview)
+        draw_pane(a, 0, 0, L.lw, rows - 1, "Tags", a->tagnames.len, a->tsel,
+                  a->focus == FOCUS_LIST, label_tag);
+    else
+        draw_pane(a, 0, 0, L.lw, rows - 1, "Notes", a->view.len, a->sel,
+                  a->focus == FOCUS_LIST, label_list);
+    mvvline(0, L.lw, ACS_VLINE, rows - 1);
+
+    /* title row: name, then this note's tags */
+    const char *ttl = n ? note_label(n) : "(no notes)";
+    attron(A_BOLD);
+    put(0, L.rx + 1, L.rw - 2, ttl);
+    attroff(A_BOLD);
+    if (n && n->tags.len) {
+        Buf tg = {0};
+        for (size_t k = 0; k < n->tags.len; k++) {
+            buf_adds(&tg, " #");
+            buf_adds(&tg, n->tags.items[k]);
+        }
+        int tx = L.rx + 1 + ulen(ttl) + 1;
+        if (tx < L.rx + L.rw - 4) {
+            attron(A_DIM | COLOR_PAIR(CP_LINK));
+            put(0, tx, L.rx + L.rw - 1 - tx, tg.s);
+            attroff(A_DIM | COLOR_PAIR(CP_LINK));
+        }
+        buf_free(&tg);
+    }
+
+    if (n) {
+        const char *body = n->text + n->body_off;
+        if (a->scroll_to_hit) {         /* first match at least 2 rows down */
+            a->scroll_to_hit = 0;
+            size_t k = 0;
+            while (k < a->hits.len && a->hits.items[k] < n->body_off)
+                k++;
+            if (k < a->hits.len) {
+                size_t total = wrap_row(body, L.pv_w, NULL);
+                size_t max = total > (size_t)L.pv_h ? total - (size_t)L.pv_h : 0;
+                size_t row = wrap_row(body, L.pv_w, n->text + a->hits.items[k]);
+                size_t want = row > 2 ? row - 2 : 0;
+                a->pscroll = want < max ? want : max;
+            }
+        }
+        draw_preview(n, &a->hits, strlen(a->query), 1, L.rx + 1, L.pv_w, L.pv_h,
+                     a->pscroll);
+    } else {
+        put(2, L.rx + 1, L.pv_w, "No notes here. Press n to create one.");
+    }
+    mvhline(1 + L.pv_h, L.rx, ACS_HLINE, L.rw);
+
+    int by = 2 + L.pv_h, half = L.rw / 2;
+    draw_pane(a, by, L.rx, half, L.bh, "Backlinks", a->back.len, a->bsel,
+              a->focus == FOCUS_BACK, label_back);
+    mvvline(by, L.rx + half, ACS_VLINE, L.bh);
+    draw_pane(a, by, L.rx + half + 1, L.rw - half - 1, L.bh, "Links",
+              n ? n->links.len : 0, a->lsel, a->focus == FOCUS_LINKS, label_link);
+
+    /* status bar */
+    char bar[800];
+    switch (a->mode) {
+    case MODE_SEARCH:
+        snprintf(bar, sizeof bar, " /%s", a->input);
+        break;
+    case MODE_NEW:
+        if (a->tpl[0])
+            snprintf(bar, sizeof bar, " New note (%s): %s", a->tpl, a->input);
+        else
+            snprintf(bar, sizeof bar, " New note: %s", a->input);
+        break;
+    case MODE_RENAME:
+        snprintf(bar, sizeof bar, " Rename to: %s", a->input);
+        break;
+    case MODE_PICK:
+        snprintf(bar, sizeof bar, " Template: j/k move  Enter choose  Esc cancel");
+        break;
+    case MODE_SWITCH:
+        snprintf(bar, sizeof bar, " Up/Down or Ctrl-N/Ctrl-P move  Enter open  Esc cancel");
+        break;
+    default:
+        if (a->msg[0])
+            snprintf(bar, sizeof bar, " %s", a->msg);
+        else if (a->query[0])
+            snprintf(bar, sizeof bar, " filter: %s  (%zu)  Esc clears  / edit  ? help",
+                     a->query, a->view.len);
+        else
+            snprintf(bar, sizeof bar,
+                     " j/k move  Tab pane  Enter open  o switch  / search  t tags  "
+                     "n new  d daily  R rename  ? help  q quit");
+    }
+    attron(A_REVERSE);
+    mvprintw(rows - 1, 0, "%*s", cols, "");
+    put(rows - 1, 0, cols, bar);
+    attroff(A_REVERSE);
+
+    if (a->mode == MODE_SEARCH || a->mode == MODE_NEW || a->mode == MODE_RENAME) {
+        int c = ulen(bar);
+        *cy = rows - 1;
+        *cx = c < cols - 1 ? c : cols - 1;
+    } else if (a->mode == MODE_PICK) {
+        draw_pick(a, rows, cols);
+    } else if (a->mode == MODE_SWITCH) {
+        draw_switch(a, rows, cols, cy, cx);
+    } else if (a->mode == MODE_HELP) {
+        draw_help(rows, cols);
+    }
+}
+
+/* ------------------------------------------------------------------ input */
+
+/* Edits `buf` with one key. Returns 1 on Enter, -1 on Esc, 0 otherwise. */
+static int prompt_key(char *buf, size_t cap, int ch)
+{
+    size_t len = strlen(buf);
+    if (ch == '\n' || ch == KEY_ENTER)
+        return 1;
+    if (ch == 27)
+        return -1;
+    if (ch == KEY_BACKSPACE || ch == 127 || ch == '\b') {
+        while (len > 0 && ((unsigned char)buf[len - 1] & 0xC0) == 0x80)
+            len--;                          /* drop UTF-8 continuation bytes */
+        if (len > 0)
+            len--;
+        buf[len] = '\0';
+    } else if (ch == CTRL('u')) {
+        buf[0] = '\0';
+    } else if (ch >= 32 && ch <= 255 && len + 1 < cap) {
+        buf[len] = (char)ch;
+        buf[len + 1] = '\0';
+    }
+    return 0;
+}
+
+static void move_selection(App *a, int delta)
+{
+    size_t *sel, count;
+    switch (a->focus) {
+    case FOCUS_BACK:  sel = &a->bsel; count = a->back.len; break;
+    case FOCUS_LINKS: sel = &a->lsel; count = current(a) ? current(a)->links.len : 0; break;
+    default:
+        if (a->tagview) {
+            sel = &a->tsel;
+            count = a->tagnames.len;
+        } else {
+            sel = &a->sel;
+            count = a->view.len;
+        }
+        break;
+    }
+    if (count == 0)
+        return;
+    if (delta < 0)
+        *sel = *sel >= (size_t)-delta ? *sel - (size_t)-delta : 0;
+    else
+        *sel = *sel + (size_t)delta < count ? *sel + (size_t)delta : count - 1;
+    if (a->focus == FOCUS_LIST && !a->tagview)
+        recompute(a);
+}
+
+static void scroll_preview(App *a, int dir)
+{
+    const Note *n = current(a);
+    if (!n)
+        return;
+    int rows, cols;
+    getmaxyx(stdscr, rows, cols);
+    Layout L;
+    layout(rows, cols, &L);
+    if (L.pv_w < 1 || L.pv_h < 1)
+        return;
+    size_t total = wrap_row(n->text + n->body_off, L.pv_w, NULL);
+    size_t max = total > (size_t)L.pv_h ? total - (size_t)L.pv_h : 0;
+    size_t step = L.pv_h > 2 ? (size_t)L.pv_h - 1 : 1;
+    if (dir > 0)
+        a->pscroll = a->pscroll + step < max ? a->pscroll + step : max;
+    else
+        a->pscroll = a->pscroll > step ? a->pscroll - step : 0;
+}
+
+static void activate(App *a)
+{
+    const Note *n = current(a);
+    switch (a->focus) {
+    case FOCUS_LIST:
+        if (a->tagview) {                   /* Enter on a tag filters by it */
+            if (a->tsel < a->tagnames.len) {
+                snprintf(a->query, sizeof a->query, "#%s", a->tagnames.items[a->tsel]);
+                a->tagview = 0;
+                a->sel = 0;
+                refilter(a);
+                recompute(a);
+            }
+        } else if (n) {
+            edit_note(a, n);
+        }
+        break;
+    case FOCUS_BACK:
+        if (a->bsel < a->back.len)
+            select_note(a, a->back.items[a->bsel]);
+        break;
+    case FOCUS_LINKS:
+        follow_link(a);
+        break;
+    }
+}
+
+static void key_switch(App *a, int ch)
+{
+    if (ch == KEY_DOWN || ch == CTRL('n')) {
+        if (a->swsel + 1 < a->sw.len)
+            a->swsel++;
+        return;
+    }
+    if (ch == KEY_UP || ch == CTRL('p')) {
+        if (a->swsel > 0)
+            a->swsel--;
+        return;
+    }
+    char before[sizeof a->input];
+    memcpy(before, a->input, sizeof before);
+    int r = prompt_key(a->input, sizeof a->input, ch);
+    if (r == -1) {
+        a->mode = MODE_NORMAL;
+    } else if (r == 1) {
+        a->mode = MODE_NORMAL;
+        if (a->swsel < a->sw.len) {
+            size_t idx = a->sw.items[a->swsel];
+            a->tagview = 0;
+            a->query[0] = '\0';
+            refilter(a);
+            select_note(a, idx);
+        } else if (a->input[0]) {
+            a->tpl[0] = '\0';
+            if (open_or_create(a, a->input) && current(a))
+                edit_note(a, current(a));
+        }
+    } else if (strcmp(before, a->input) != 0) {
+        a->swsel = 0;
+        switch_refresh(a);
+    }
+}
+
+static void key_pick(App *a, int ch)
+{
+    if ((ch == 'j' || ch == KEY_DOWN) && a->psel + 1 < a->picks.len) {
+        a->psel++;
+    } else if ((ch == 'k' || ch == KEY_UP) && a->psel > 0) {
+        a->psel--;
+    } else if (ch == '\n' || ch == KEY_ENTER) {
+        snprintf(a->tpl, sizeof a->tpl, "%s", a->picks.items[a->psel]);
+        a->mode = MODE_NEW;
+        a->input[0] = '\0';
+    } else if (ch == 27) {
+        a->mode = MODE_NORMAL;
+    }
+}
+
+static void key_prompt(App *a, int ch)
+{
+    int r = prompt_key(a->input, sizeof a->input, ch);
+    if (a->mode == MODE_SEARCH) {
+        if (r == -1)
+            a->input[0] = '\0';
+        memcpy(a->query, a->input, sizeof a->query);
+        a->sel = 0;
+        refilter(a);
+        recompute(a);
+    }
+    if (r == 0)
+        return;
+    int m = a->mode;
+    a->mode = MODE_NORMAL;
+    if (m == MODE_NEW) {
+        if (r == 1 && open_or_create(a, a->input) && current(a))
+            edit_note(a, current(a));
+        a->tpl[0] = '\0';
+    } else if (m == MODE_RENAME && r == 1) {
+        do_rename(a, a->input);
+    }
+}
+
+/* Handles a key in normal mode. Returns 0 to quit. */
+static int key_normal(App *a, int ch)
+{
+    a->msg[0] = '\0';
+    switch (ch) {
+    case 'q':
+        return 0;
+    case '\t':
+        a->focus = (a->focus + 1) % FOCUS_COUNT;
+        break;
+    case KEY_BTAB:
+        a->focus = (a->focus + FOCUS_COUNT - 1) % FOCUS_COUNT;
+        break;
+    case 'j': case KEY_DOWN:   move_selection(a, 1); break;
+    case 'k': case KEY_UP:     move_selection(a, -1); break;
+    case KEY_NPAGE:            scroll_preview(a, 1); break;
+    case KEY_PPAGE:            scroll_preview(a, -1); break;
+    case '\n': case KEY_ENTER: activate(a); break;
+    case 'e':
+        if (current(a))
+            edit_note(a, current(a));
+        break;
+    case '/':
+        a->mode = MODE_SEARCH;
+        memcpy(a->input, a->query, sizeof a->input);
+        break;
+    case 'o': case CTRL('p'):
+        a->mode = MODE_SWITCH;
+        a->input[0] = '\0';
+        a->swsel = 0;
+        switch_refresh(a);
+        break;
+    case '?':
+        a->mode = MODE_HELP;
+        break;
+    case 'n':
+        a->mode = MODE_NEW;
+        a->input[0] = '\0';
+        a->tpl[0] = '\0';
+        break;
+    case 'N':
+        sv_free(&a->picks);
+        ops_template_names(&a->vault, a->set, &a->picks);
+        if (a->picks.len == 0) {
+            snprintf(a->msg, sizeof a->msg, "no templates in '%s/'",
+                     a->set->template_folder[0] ? a->set->template_folder : "(unset)");
+        } else {
+            a->psel = 0;
+            a->mode = MODE_PICK;
+        }
+        break;
+    case 'R':
+        if (current(a)) {
+            a->mode = MODE_RENAME;
+            snprintf(a->input, sizeof a->input, "%s", current(a)->title);
+        }
+        break;
+    case 't':
+        a->tagview = !a->tagview;
+        a->focus = FOCUS_LIST;
+        break;
+    case 'd':
+        open_daily(a);
+        break;
+    case 'r':
+        reload(a, current(a) ? current(a)->rel : NULL);
+        snprintf(a->msg, sizeof a->msg, "reloaded %zu notes", a->vault.count);
+        break;
+    case 27:                    /* Esc: leave tag pane, else clear the filter */
+        if (a->tagview) {
+            a->tagview = 0;
+        } else if (a->query[0]) {
+            const Note *n = current(a);
+            size_t keep = n ? a->view.items[a->sel] : 0;
+            a->query[0] = '\0';
+            refilter(a);
+            if (n)
+                select_note(a, keep);
+            else
+                recompute(a);
+        }
+        break;
+    }
+    return 1;
+}
+
+int tui_run(const char *root, const Settings *set)
+{
+    setlocale(LC_ALL, "");
+
+    App a;
+    memset(&a, 0, sizeof a);
+    a.root = xstrdup(root);
+    a.set = set;
+    if (vault_load(&a.vault, root) != 0) {
+        fprintf(stderr, "cnotes: cannot open vault '%s'\n", root);
+        free(a.root);
+        return 1;
+    }
+    vault_tags(&a.vault, &a.tagnames, &a.tagcounts);
+    refilter(&a);
+    recompute(&a);
+
+    initscr();
+    cbreak();
+    noecho();
+    keypad(stdscr, TRUE);
+    set_escdelay(25);
+    if (has_colors()) {
+        start_color();
+        use_default_colors();
+        init_pair(CP_LINK, COLOR_CYAN, -1);
+        init_pair(CP_MISSING, COLOR_RED, -1);
+        init_pair(CP_HEAD, COLOR_YELLOW, -1);
+        init_pair(CP_CODE, COLOR_GREEN, -1);
+        init_pair(CP_LIST, COLOR_MAGENTA, -1);
+        init_pair(CP_HIT, COLOR_BLACK, COLOR_YELLOW);
+        g_hit_attr = COLOR_PAIR(CP_HIT) | A_BOLD;
+    }
+
+    for (int running = 1; running; ) {
+        int cy, cx;
+        draw(&a, &cy, &cx);
+        if (cy >= 0) {
+            curs_set(1);
+            move(cy, cx);
+        } else {
+            curs_set(0);
+        }
+        refresh();
+
+        int ch = getch();
+        if (ch == KEY_RESIZE || ch == ERR)
+            continue;
+        switch (a.mode) {
+        case MODE_HELP:   a.mode = MODE_NORMAL; break;
+        case MODE_PICK:   key_pick(&a, ch); break;
+        case MODE_SWITCH: key_switch(&a, ch); break;
+        case MODE_NORMAL: running = key_normal(&a, ch); break;
+        default:          key_prompt(&a, ch); break;
+        }
+    }
+
+    endwin();
+    vault_free(&a.vault);
+    iv_free(&a.view);
+    iv_free(&a.viewhits);
+    iv_free(&a.back);
+    iv_free(&a.hits);
+    iv_free(&a.sw);
+    sv_free(&a.tagnames);
+    iv_free(&a.tagcounts);
+    sv_free(&a.picks);
+    free(a.root);
+    return 0;
+}

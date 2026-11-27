@@ -1,0 +1,638 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+
+#include "config.h"
+#include "json.h"
+#include "links.h"
+#include "ops.h"
+#include "search.h"
+#include "ui.h"
+#include "vault.h"
+
+#define VERSION "0.5.0"
+
+typedef struct {
+    const char *root;
+    Settings *set;
+    int json, dry;
+    const char *tpl;
+    int argc;               /* arguments after the command name */
+    char **argv;
+} Ctx;
+
+static void usage(FILE *f)
+{
+    fputs("usage: cnotes [options] [vault-directory]     open the terminal UI\n"
+          "       cnotes [options] COMMAND [args]\n"
+          "\n"
+          "commands:\n"
+          "  list                      every note (path inside the vault)\n"
+          "  search QUERY              notes matching text, or #tag; text matches\n"
+          "                            print as note:line:text\n"
+          "  links NOTE                outgoing links and what they resolve to\n"
+          "  backlinks NOTE            notes that link to NOTE\n"
+          "  tags                      tags with note counts\n"
+          "  daily                     create today's daily note if needed, print path\n"
+          "  new NAME [--template T]   create a note (or find it), print path\n"
+          "  rename OLD NEW [--dry-run]  rename a note and rewrite links to it\n"
+          "  check                     broken links and orphan notes (exit 1 if broken)\n"
+          "  config                    show the settings in effect\n"
+          "  dump                      everything, for debugging\n"
+          "\n"
+          "options:\n"
+          "  -V, --vault DIR   vault to use (default: $CNOTES_VAULT, the config\n"
+          "                    file's vault, then the current directory)\n"
+          "  --json            machine-readable output\n"
+          "  -h, --help        this help        --version  print the version\n"
+          "\n"
+          "NOTE may be a title, a path inside the vault, or an alias.\n"
+          "Config file: $CNOTES_CONFIG, else ~/.config/cnotes/config.\n"
+          "Manual: man cnotes\n", f);
+}
+
+/* ---------------------------------------------------------------- output */
+
+static void jstr(const char *s)
+{
+    json_put_str(stdout, s);
+}
+
+static void jkey(const char *k, int first)
+{
+    if (!first)
+        putchar(',');
+    jstr(k);
+    putchar(':');
+}
+
+static void jstrv(const StrVec *v)
+{
+    putchar('[');
+    for (size_t i = 0; i < v->len; i++) {
+        if (i)
+            putchar(',');
+        jstr(v->items[i]);
+    }
+    putchar(']');
+}
+
+/* ------------------------------------------------------------------ util */
+
+static int open_vault(Vault *v, const char *root)
+{
+    if (vault_load(v, root) != 0) {
+        fprintf(stderr, "cnotes: cannot open vault '%s'\n", root);
+        return -1;
+    }
+    return 0;
+}
+
+static long find_note(const Vault *v, const char *name)
+{
+    long i = vault_find_rel(v, name);
+    return i >= 0 ? i : vault_resolve(v, name);
+}
+
+static long need_note(const Vault *v, const char *name)
+{
+    long i = find_note(v, name);
+    if (i < 0)
+        fprintf(stderr, "cnotes: no note named '%s'\n", name);
+    return i;
+}
+
+static int need_args(const Ctx *c, int n, const char *cmd)
+{
+    if (c->argc == n)
+        return 0;
+    fprintf(stderr, "cnotes: '%s' takes %d argument%s (see cnotes --help)\n",
+            cmd, n, n == 1 ? "" : "s");
+    return -1;
+}
+
+/* Copy of the line containing text[off], without the newline. */
+static char *line_at(const char *text, size_t off)
+{
+    const char *s = text + off, *e = s;
+    while (s > text && s[-1] != '\n')
+        s--;
+    while (*e && *e != '\n')
+        e++;
+    if (e > s && e[-1] == '\r')
+        e--;
+    return xstrndup(s, (size_t)(e - s));
+}
+
+/* -------------------------------------------------------------- commands */
+
+static int cmd_list(const Ctx *c, const Vault *v)
+{
+    if (c->json)
+        putchar('[');
+    for (size_t i = 0; i < v->count; i++) {
+        const Note *n = &v->notes[i];
+        if (!c->json) {
+            puts(n->rel);
+            continue;
+        }
+        if (i)
+            putchar(',');
+        putchar('{');
+        jkey("title", 1); jstr(n->title);
+        jkey("rel", 0);   jstr(n->rel);
+        jkey("path", 0);  jstr(n->path);
+        jkey("tags", 0);  jstrv(&n->tags);
+        jkey("aliases", 0); jstrv(&n->aliases);
+        putchar('}');
+    }
+    if (c->json)
+        puts("]");
+    return 0;
+}
+
+static int cmd_search(const Ctx *c, const Vault *v)
+{
+    if (need_args(c, 1, "search") != 0)
+        return 2;
+    const char *q = c->argv[0];
+    int tag = search_is_tag(q);
+    IdxVec res = {0}, hits = {0};
+    search_notes(v, q, &res);
+
+    if (c->json)
+        putchar('[');
+    for (size_t r = 0; r < res.len; r++) {
+        const Note *n = &v->notes[res.items[r]];
+        hits.len = 0;
+        if (!tag)
+            search_hits(n->text, q, &hits);
+
+        if (c->json) {
+            if (r)
+                putchar(',');
+            putchar('{');
+            jkey("note", 1); jstr(n->rel);
+            jkey("path", 0); jstr(n->path);
+            jkey("matches", 0);
+            putchar('[');
+        } else if (hits.len == 0) {
+            puts(n->rel);           /* matched by title, alias or tag */
+        }
+
+        size_t line = 1, scanned = 0, last_line = 0, shown = 0;
+        for (size_t h = 0; h < hits.len; h++) {
+            for (; scanned < hits.items[h]; scanned++)
+                line += n->text[scanned] == '\n';
+            if (line == last_line)
+                continue;           /* one entry per line */
+            last_line = line;
+            char *txt = line_at(n->text, hits.items[h]);
+            if (c->json) {
+                if (shown)
+                    putchar(',');
+                printf("{\"line\":%zu,\"text\":", line);
+                jstr(txt);
+                putchar('}');
+            } else {
+                printf("%s:%zu:%s\n", n->rel, line, txt);
+            }
+            shown++;
+            free(txt);
+        }
+        if (c->json)
+            fputs("]}", stdout);
+    }
+    if (c->json)
+        puts("]");
+    iv_free(&res);
+    iv_free(&hits);
+    return 0;
+}
+
+static int cmd_links(const Ctx *c, const Vault *v)
+{
+    if (need_args(c, 1, "links") != 0)
+        return 2;
+    long i = need_note(v, c->argv[0]);
+    if (i < 0)
+        return 1;
+    const Note *n = &v->notes[i];
+    if (c->json)
+        putchar('[');
+    for (size_t k = 0; k < n->links.len; k++) {
+        long t = n->link_idx[k];
+        if (c->json) {
+            if (k)
+                putchar(',');
+            putchar('{');
+            jkey("target", 1); jstr(n->links.items[k]);
+            jkey("resolved", 0);
+            if (t >= 0)
+                jstr(v->notes[t].rel);
+            else
+                fputs("null", stdout);
+            jkey("attachment", 0);
+            fputs(t == LINK_ATTACHMENT ? "true" : "false", stdout);
+            putchar('}');
+        } else {
+            printf("%s\t%s\n", n->links.items[k],
+                   t >= 0 ? v->notes[t].rel
+                          : t == LINK_ATTACHMENT ? "(attachment)" : "(missing)");
+        }
+    }
+    if (c->json)
+        puts("]");
+    return 0;
+}
+
+static int cmd_backlinks(const Ctx *c, const Vault *v)
+{
+    if (need_args(c, 1, "backlinks") != 0)
+        return 2;
+    long i = need_note(v, c->argv[0]);
+    if (i < 0)
+        return 1;
+    IdxVec back = {0};
+    links_backlinks(v, (size_t)i, &back);
+    if (c->json)
+        putchar('[');
+    for (size_t k = 0; k < back.len; k++) {
+        const Note *n = &v->notes[back.items[k]];
+        if (c->json) {
+            if (k)
+                putchar(',');
+            putchar('{');
+            jkey("note", 1); jstr(n->rel);
+            jkey("path", 0); jstr(n->path);
+            putchar('}');
+        } else {
+            puts(n->rel);
+        }
+    }
+    if (c->json)
+        puts("]");
+    iv_free(&back);
+    return 0;
+}
+
+static int cmd_tags(const Ctx *c, const Vault *v)
+{
+    StrVec names = {0};
+    IdxVec counts = {0};
+    vault_tags(v, &names, &counts);
+    if (c->json)
+        putchar('[');
+    for (size_t i = 0; i < names.len; i++) {
+        if (c->json) {
+            if (i)
+                putchar(',');
+            putchar('{');
+            jkey("tag", 1); jstr(names.items[i]);
+            printf(",\"count\":%zu}", counts.items[i]);
+        } else {
+            printf("%s\t%zu\n", names.items[i], counts.items[i]);
+        }
+    }
+    if (c->json)
+        puts("]");
+    sv_free(&names);
+    iv_free(&counts);
+    return 0;
+}
+
+static void print_path_result(const Ctx *c, const Vault *v, const char *rel, int created)
+{
+    char *path = ops_note_path(v->root, rel);
+    if (c->json) {
+        putchar('{');
+        jkey("path", 1); jstr(path);
+        jkey("rel", 0);  jstr(rel);
+        printf(",\"created\":%s}\n", created ? "true" : "false");
+    } else {
+        puts(path);
+    }
+    free(path);
+}
+
+static int cmd_daily(const Ctx *c, const Vault *v)
+{
+    if (need_args(c, 0, "daily") != 0)
+        return 2;
+    char rel[512], err[400] = "";
+    int created;
+    if (ops_daily_note(v, c->set, time(NULL), rel, sizeof rel, &created,
+                       err, sizeof err) != 0) {
+        fprintf(stderr, "cnotes: %s\n", err);
+        return 1;
+    }
+    if (err[0])
+        fprintf(stderr, "cnotes: warning: %s\n", err);
+    print_path_result(c, v, rel, created);
+    return 0;
+}
+
+static int cmd_new(const Ctx *c, const Vault *v)
+{
+    if (need_args(c, 1, "new") != 0)
+        return 2;
+    char rel[512], err[400] = "";
+    ops_new_note_rel(c->set, NULL, c->argv[0], rel, sizeof rel);
+    if (vault_find_rel(v, rel) >= 0) {
+        long i = vault_find_rel(v, rel);
+        print_path_result(c, v, v->notes[i].rel, 0);
+        return 0;
+    }
+    if (ops_new_note(v, c->set, rel, c->tpl, err, sizeof err) != 0) {
+        fprintf(stderr, "cnotes: %s\n", err);
+        return 1;
+    }
+    print_path_result(c, v, rel, 1);
+    return 0;
+}
+
+static int cmd_rename(const Ctx *c, const Vault *v)
+{
+    if (need_args(c, 2, "rename") != 0)
+        return 2;
+    long i = need_note(v, c->argv[0]);
+    if (i < 0)
+        return 1;
+    char err[400] = "";
+    RenameReport rep;
+    char *from = xstrdup(v->notes[i].rel);
+    int rc = ops_rename(v, (size_t)i, c->argv[1], c->dry, &rep, err, sizeof err);
+    if (rc != 0) {
+        fprintf(stderr, "cnotes: %s\n", err);
+    } else if (c->json) {
+        putchar('{');
+        jkey("from", 1); jstr(from);
+        jkey("to", 0);   jstr(rep.new_rel);
+        printf(",\"links_changed\":%zu,\"notes_changed\":%zu,\"dry_run\":%s}\n",
+               rep.links_changed, rep.notes_changed, c->dry ? "true" : "false");
+    } else {
+        printf("%s: %s -> %s (%zu link%s in %zu note%s)\n",
+               c->dry ? "would rename" : "renamed", from, rep.new_rel,
+               rep.links_changed, rep.links_changed == 1 ? "" : "s",
+               rep.notes_changed, rep.notes_changed == 1 ? "" : "s");
+    }
+    free(from);
+    return rc ? 1 : 0;
+}
+
+static int in_template_folder(const Settings *s, const char *rel)
+{
+    size_t fl = strlen(s->template_folder);
+    return fl && strncmp(rel, s->template_folder, fl) == 0 && rel[fl] == '/';
+}
+
+static int cmd_check(const Ctx *c, const Vault *v)
+{
+    if (need_args(c, 0, "check") != 0)
+        return 2;
+    size_t broken = 0, orphans = 0;
+    char *incoming = xmalloc(v->count + 1);
+    memset(incoming, 0, v->count + 1);
+    for (size_t i = 0; i < v->count; i++)
+        for (size_t k = 0; k < v->notes[i].links.len; k++) {
+            long t = v->notes[i].link_idx[k];
+            if (t >= 0 && (size_t)t != i)
+                incoming[t] = 1;
+        }
+
+    if (c->json)
+        fputs("{\"broken\":[", stdout);
+    for (size_t i = 0; i < v->count; i++) {
+        const Note *n = &v->notes[i];
+        LinkScan sc;
+        LinkSpan sp;
+        size_t line = 1;
+        const char *counted = n->text;
+        links_scan_init(&sc, n->text);
+        while (links_scan_next(&sc, &sp)) {
+            char *t = links_clean_target(sp.inner, (size_t)(sp.inner_end - sp.inner));
+            if (!t)
+                continue;
+            if (vault_resolve(v, t) < 0 && vault_resolve_attachment(v, t) < 0) {
+                for (; counted < sp.open; counted++)
+                    line += *counted == '\n';
+                if (c->json) {
+                    if (broken)
+                        putchar(',');
+                    putchar('{');
+                    jkey("note", 1); jstr(n->rel);
+                    printf(",\"line\":%zu", line);
+                    jkey("target", 0); jstr(t);
+                    putchar('}');
+                } else {
+                    printf("broken: %s:%zu: [[%s]]\n", n->rel, line, t);
+                }
+                broken++;
+            }
+            free(t);
+        }
+    }
+    if (c->json)
+        fputs("],\"orphans\":[", stdout);
+    for (size_t i = 0; i < v->count; i++) {
+        if (incoming[i] || in_template_folder(c->set, v->notes[i].rel))
+            continue;
+        if (c->json) {
+            if (orphans)
+                putchar(',');
+            jstr(v->notes[i].rel);
+        } else {
+            printf("orphan: %s\n", v->notes[i].rel);
+        }
+        orphans++;
+    }
+    if (c->json)
+        puts("]}");
+    else
+        fprintf(stderr, "%zu broken link%s, %zu orphan%s\n", broken,
+                broken == 1 ? "" : "s", orphans, orphans == 1 ? "" : "s");
+    free(incoming);
+    return broken ? 1 : 0;
+}
+
+static int cmd_dump(const Ctx *c, const Vault *v)
+{
+    (void)c;
+    for (size_t i = 0; i < v->count; i++) {
+        const Note *n = &v->notes[i];
+        printf("%s  (%s)\n  links:", n->title, n->path);
+        for (size_t k = 0; k < n->links.len; k++)
+            printf(" %s%s", n->links.items[k],
+                   n->link_idx[k] == LINK_MISSING ? "(missing)"
+                   : n->link_idx[k] == LINK_ATTACHMENT ? "(attachment)" : "");
+        printf("\n  backlinks:");
+        IdxVec back = {0};
+        links_backlinks(v, i, &back);
+        for (size_t k = 0; k < back.len; k++)
+            printf(" %s", v->notes[back.items[k]].rel);
+        iv_free(&back);
+        printf("\n  tags:");
+        for (size_t k = 0; k < n->tags.len; k++)
+            printf(" #%s", n->tags.items[k]);
+        printf("\n  aliases:");
+        for (size_t k = 0; k < n->aliases.len; k++)
+            printf(" %s", n->aliases.items[k]);
+        printf("\n");
+    }
+    return 0;
+}
+
+static int cmd_config(const Ctx *c)
+{
+    static const char *const loc[] = { "root", "folder", "current" };
+    const Settings *s = c->set;
+    struct { const char *k, *v; } rows[] = {
+        { "config_file", s->config_path[0] ? s->config_path : "(none)" },
+        { "vault", c->root },
+        { "obsidian", s->obsidian ? "yes" : "no" },
+        { "editor", s->editor[0] ? s->editor : "($VISUAL / $EDITOR)" },
+        { "daily_folder", s->daily_folder },
+        { "daily_format", s->daily_format },
+        { "daily_template", s->daily_template },
+        { "template_folder", s->template_folder },
+        { "date_format", s->date_format },
+        { "time_format", s->time_format },
+        { "new_note_template", s->new_note_template },
+        { "new_note_location", loc[s->new_location] },
+        { "new_note_folder", s->new_folder },
+    };
+    size_t n = sizeof rows / sizeof rows[0];
+    if (c->json)
+        putchar('{');
+    for (size_t i = 0; i < n; i++) {
+        if (c->json) {
+            jkey(rows[i].k, i == 0);
+            jstr(rows[i].v);
+        } else {
+            printf("%-18s %s\n", rows[i].k, rows[i].v);
+        }
+    }
+    if (c->json)
+        puts("}");
+    return 0;
+}
+
+/* ------------------------------------------------------------------ main */
+
+typedef int (*CmdFn)(const Ctx *c, const Vault *v);
+
+static const struct {
+    const char *name;
+    CmdFn fn;
+} COMMANDS[] = {
+    { "list", cmd_list },         { "search", cmd_search },
+    { "links", cmd_links },       { "backlinks", cmd_backlinks },
+    { "tags", cmd_tags },         { "daily", cmd_daily },
+    { "new", cmd_new },           { "rename", cmd_rename },
+    { "check", cmd_check },       { "dump", cmd_dump },
+    { "config", NULL },
+};
+
+static long find_command(const char *name)
+{
+    for (size_t i = 0; i < sizeof COMMANDS / sizeof COMMANDS[0]; i++)
+        if (!strcmp(name, COMMANDS[i].name))
+            return (long)i;
+    return -1;
+}
+
+int main(int argc, char **argv)
+{
+    const char *vault_opt = NULL, *tpl = NULL;
+    int json = 0, dry = 0, opts_done = 0;
+    char **pos = calloc((size_t)argc + 1, sizeof *pos);
+    int npos = 0;
+    if (!pos)
+        return 1;
+
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        if (opts_done || a[0] != '-' || !a[1]) {
+            pos[npos++] = argv[i];
+        } else if (!strcmp(a, "--")) {
+            opts_done = 1;
+        } else if (!strcmp(a, "--json")) {
+            json = 1;
+        } else if (!strcmp(a, "--dry-run")) {
+            dry = 1;
+        } else if (!strcmp(a, "-V") || !strcmp(a, "--vault") ||
+                   !strcmp(a, "--template")) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "cnotes: %s needs a value\n", a);
+                free(pos);
+                return 2;
+            }
+            if (!strcmp(a, "--template"))
+                tpl = argv[++i];
+            else
+                vault_opt = argv[++i];
+        } else if (!strcmp(a, "-h") || !strcmp(a, "--help")) {
+            usage(stdout);
+            free(pos);
+            return 0;
+        } else if (!strcmp(a, "--version")) {
+            puts("cnotes " VERSION);
+            free(pos);
+            return 0;
+        } else {
+            fprintf(stderr, "cnotes: unknown option '%s' (see cnotes --help)\n", a);
+            free(pos);
+            return 2;
+        }
+    }
+
+    long cmd = npos > 0 ? find_command(pos[0]) : -1;
+    const char *root = vault_opt;
+    if (cmd < 0 && npos > 0) {
+        /* `cnotes DIR` opens the UI on DIR; anything else is a typo. */
+        struct stat st;
+        if (npos > 1 || stat(pos[0], &st) != 0 || !S_ISDIR(st.st_mode)) {
+            fprintf(stderr, "cnotes: '%s' is not a command or a folder "
+                            "(see cnotes --help)\n", pos[0]);
+            free(pos);
+            return 2;
+        }
+        if (!root)
+            root = pos[0];
+    }
+
+    Settings set;
+    char err[600] = "";
+    settings_defaults(&set);
+    if (settings_read_config(&set, err, sizeof err) != 0) {
+        fprintf(stderr, "cnotes: %s\n", err);
+        free(pos);
+        return 2;
+    }
+    if (!root)
+        root = getenv("CNOTES_VAULT");
+    if (!root || !*root)
+        root = set.vault[0] ? set.vault : ".";
+    settings_read_obsidian(&set, root);
+
+    Ctx c = { root, &set, json, dry, tpl, cmd >= 0 ? npos - 1 : 0,
+              cmd >= 0 ? pos + 1 : pos };
+    int rc;
+    if (cmd < 0) {
+        rc = tui_run(root, &set);
+    } else if (!COMMANDS[cmd].fn) {
+        rc = cmd_config(&c);
+    } else {
+        Vault v;
+        if (open_vault(&v, root) != 0) {
+            rc = 1;
+        } else {
+            rc = COMMANDS[cmd].fn(&c, &v);
+            vault_free(&v);
+        }
+    }
+    free(pos);
+    return rc;
+}

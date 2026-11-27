@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Drives the TUI through a pseudo-terminal and checks the screen and disk.
+From the project root, after `make debug`:  python3 tests/drive_tui.py
+Needs: pip install pyte"""
+import fcntl, os, pty, select, shutil, struct, sys, tempfile, termios, time
+import pyte
+
+ROWS, COLS = 34, 112
+tmp = tempfile.mkdtemp()
+vault = os.path.join(tmp, "v")
+shutil.copytree("sample-vault", vault)
+conf = os.path.join(tmp, "empty.conf")
+open(conf, "w").close()
+
+pid, fd = pty.fork()
+if pid == 0:
+    for k in ("VISUAL", "CNOTES_EDITOR", "CNOTES_VAULT"):
+        os.environ.pop(k, None)
+    os.environ.update(TERM="linux", EDITOR="true", CNOTES_CONFIG=conf)
+    os.environ.setdefault("ASAN_OPTIONS", "detect_leaks=1")
+    os.execv("./cnotes", ["./cnotes", vault])
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLS, 0, 0))
+scr = pyte.Screen(COLS, ROWS)
+stream = pyte.ByteStream(scr)
+raw = b""
+
+def drain(t=0.25):
+    global raw
+    while select.select([fd], [], [], t)[0]:
+        try:
+            d = os.read(fd, 65536)
+        except OSError:
+            return
+        if not d:
+            return
+        raw += d
+        stream.feed(d)
+
+def send(s, t=0.2):
+    os.write(fd, s.encode() if isinstance(s, str) else s)
+    drain(t)
+
+def typ(s):
+    for ch in s:
+        send(ch, 0.04)
+    drain(0.2)
+
+def text():
+    return "\n".join("".join(scr.buffer[y][x].data for x in range(COLS)).rstrip()
+                     for y in range(ROWS))
+
+def row(y):
+    return "".join(scr.buffer[y][x].data for x in range(COLS))
+
+def status():
+    return row(ROWS - 1)
+
+fails = 0
+def check(name, cond, detail=""):
+    global fails
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond else "  " + detail))
+    fails += 0 if cond else 1
+
+ESC, ENTER, TAB, DOWN = "\x1b", "\r", "\t", "\x1b[B"
+drain(0.8)
+check("twin titles show folder", "archive/Ideas" in text())
+
+# help overlay
+send("?")
+check("help opens", "Keys  (any key closes)" in text() and "quick switcher" in text())
+send("x")
+check("help closes on any key", "Keys  (any key" not in text())
+
+# quick switcher
+send("o")
+check("switcher opens", "Open note" in text())
+typ("cnot")
+check("fuzzy finds C Notes", "C Notes" in text() and "projects/C Notes" in text())
+send(ENTER, 0.3)
+check("switcher selects note", row(0)[37:].lstrip().startswith("C Notes"), row(0))
+send("\x10")                                            # Ctrl-P also opens
+check("Ctrl-P opens switcher", "Open note" in text())
+send(ESC)
+check("Esc closes switcher", "Open note" not in text())
+
+# search: counts, highlight, auto-scroll
+send("/"); typ("Later"); send(ENTER)
+check("search count in list", "Home (1)" in text(), text())
+hl = [(y, x) for y in range(1, 20) for x in range(37, COLS)
+      if scr.buffer[y][x].data == "L" and scr.buffer[y][x].bg != "default"]
+check("match highlighted", bool(hl))
+check("filter shown in status bar", "filter: Later" in status())
+send(ESC)
+check("Esc clears filter", "filter:" not in status())
+
+# links pane: attachment and missing attachment
+send("o"); typ("index"); send(ENTER, 0.3)
+send(TAB); send(TAB)                                    # focus Links
+check("links pane lists attachment", "diagram.png" in text())
+for _ in range(4):
+    send("j", 0.08)
+send(ENTER)
+check("attachment not opened", "diagram.png is an attachment" in status(), status())
+send("j"); send(ENTER)
+check("missing attachment not created", "missing attachment: missing.png" in status(), status())
+check("no note made for it", not os.path.exists(os.path.join(vault, "missing.png.md")))
+send(TAB)                                               # back to the list
+
+# tags
+send("t")
+check("tag pane", "Tags (" in text() and "#demo (2)" in text())
+send(ESC)
+
+# template picker: templates from .obsidian/templates.json
+send("N")
+check("template picker", "Template" in text() and "meeting" in text() and "daily" in text())
+send("j"); send(ENTER)                                  # daily, meeting -> meeting
+typ("Standup"); send(ENTER, 0.5)
+note = os.path.join(vault, "Standup.md")
+body = open(note).read() if os.path.exists(note) else ""
+check("note from template", "Attendees:" in body, body)
+check("title and weekday expanded", body.startswith("# Standup") and "{{" not in body, body)
+
+# daily note from .obsidian/daily-notes.json
+send("d", 0.5)
+today = time.strftime("%Y-%m-%d")
+dpath = os.path.join(vault, "daily", today + ".md")
+check("daily note created", os.path.exists(dpath))
+check("daily template applied", os.path.exists(dpath) and "## Tasks" in open(dpath).read())
+
+# rename the daily note
+send("R"); send("X"); send(ENTER, 0.4)
+check("rename message", "renamed; updated" in status(), status())
+check("renamed on disk", os.path.exists(os.path.join(vault, "daily", today + "X.md")))
+
+# new notes: folders, and creating from the switcher
+send("n"); typ("deep/er/Note"); send(ENTER, 0.5)
+check("note created in new folders", os.path.exists(os.path.join(vault, "deep", "er", "Note.md")))
+send("o"); typ("Brand New Idea zz")
+check("switcher offers create", "Enter creates it" in text())
+send(ENTER, 0.5)
+check("switcher created note", os.path.exists(os.path.join(vault, "Brand New Idea zz.md")))
+
+# resize to a tiny terminal and back
+scr.resize(10, 40)                                      # resize the model first
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 10, 40, 0, 0))
+os.kill(pid, 28); drain(0.5)                            # SIGWINCH
+tiny = "\n".join("".join(scr.buffer[y][x].data for x in range(40)) for y in range(10))
+check("tiny terminal handled", "Terminal too small" in tiny, repr(tiny[:80]))
+scr.resize(ROWS, COLS)
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLS, 0, 0))
+os.kill(pid, 28); drain(0.5)
+check("full size redrawn", "Notes (" in text(), text()[:200])
+
+send("q", 0.6)
+_, st = os.waitpid(pid, 0)
+check("clean exit", os.WIFEXITED(st) and os.WEXITSTATUS(st) == 0)
+check("no sanitizer output", b"ERROR: " not in raw and b"runtime error" not in raw)
+shutil.rmtree(tmp)
+print("tui: all tests passed" if not fails else "tui: %d test(s) failed" % fails)
+sys.exit(1 if fails else 0)

@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  LANG: C.UTF-8
+
+jobs:
+  ubuntu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libncurses-dev
+          python3 -m pip install --break-system-packages pyte
+      - name: Build with warnings as errors
+        run: make CFLAGS="-std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -g"
+      - name: Unit and command-line tests (sanitizers on)
+        run: make test
+      - name: Terminal UI tests (sanitizers on)
+        run: make debug && python3 tests/drive_tui.py
+      - name: Install into a staging directory
+        run: |
+          make clean && make
+          make install DESTDIR="$PWD/stage" PREFIX=/usr
+          test -x stage/usr/bin/cnotes
+          test -f stage/usr/share/man/man1/cnotes.1
+          stage/usr/bin/cnotes --version
+
+  fedora:
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:latest
+      options: --cap-add SYS_PTRACE   # LeakSanitizer needs ptrace
+    steps:
+      - name: Install dependencies
+        run: |
+          dnf install -y gcc make ncurses-devel libasan libubsan python3 python3-pip findutils
+          python3 -m pip install pyte
+      - uses: actions/checkout@v4
+      - name: Build with warnings as errors
+        run: make CFLAGS="-std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -g"
+      - name: Unit and command-line tests (sanitizers on)
+        run: make test
+      - name: Terminal UI tests (sanitizers on)
+        run: make debug && python3 tests/drive_tui.py

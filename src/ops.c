@@ -1,0 +1,441 @@
+#include "ops.h"
+
+#include <ctype.h>
+#include <errno.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "datefmt.h"
+#include "links.h"
+
+static void seterr(char *err, size_t n, const char *fmt, ...)
+{
+    if (!err || !n)
+        return;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(err, n, fmt, ap);
+    va_end(ap);
+}
+
+static char *join_root(const char *root, const char *rel, const char *ext)
+{
+    size_t rl = strlen(root), n = strlen(rel), el = strlen(ext);
+    char *p = xmalloc(rl + n + el + 2);
+    memcpy(p, root, rl);
+    size_t o = rl;
+    if (o == 0 || p[o - 1] != '/')
+        p[o++] = '/';
+    memcpy(p + o, rel, n);
+    memcpy(p + o + n, ext, el + 1);
+    return p;
+}
+
+char *ops_note_path(const char *root, const char *rel)
+{
+    return join_root(root, rel, ".md");
+}
+
+static const char *base_of(const char *rel)
+{
+    const char *s = strrchr(rel, '/');
+    return s ? s + 1 : rel;
+}
+
+static void strip_md(char *s)
+{
+    size_t n = strlen(s);
+    if (n > 3 && strcmp(s + n - 3, ".md") == 0)
+        s[n - 3] = '\0';
+}
+
+/* Each "/"-separated part must be non-empty, not hidden, not padded. */
+static int valid_rel(const char *rel, char *err, size_t errlen)
+{
+    size_t len = strlen(rel);
+    if (len == 0 || len > 400) {
+        seterr(err, errlen, "invalid note name");
+        return 0;
+    }
+    const char *seg = rel;
+    for (const char *p = rel;; p++) {
+        if (*p != '\0' && (unsigned char)*p < 32) {
+            seterr(err, errlen, "invalid character in note name");
+            return 0;
+        }
+        if (*p == '/' || *p == '\0') {
+            size_t sl = (size_t)(p - seg);
+            if (sl == 0 || seg[0] == '.' || seg[0] == ' ' || seg[sl - 1] == ' ') {
+                seterr(err, errlen, "invalid note name '%s'", rel);
+                return 0;
+            }
+            if (!*p)
+                break;
+            seg = p + 1;
+        }
+    }
+    return 1;
+}
+
+static int make_dirs(const char *root, const char *rel, char *err, size_t errlen)
+{
+    char *full = join_root(root, rel, "");
+    char *p = full + strlen(full) - strlen(rel);
+    for (; *p; p++) {
+        if (*p != '/')
+            continue;
+        *p = '\0';
+        if (mkdir(full, 0777) != 0 && errno != EEXIST) {
+            seterr(err, errlen, "cannot create folder %s: %s", full, strerror(errno));
+            free(full);
+            return -1;
+        }
+        *p = '/';
+    }
+    free(full);
+    return 0;
+}
+
+int ops_create_note(const char *root, const char *rel, const char *content,
+                    char *err, size_t errlen)
+{
+    if (!valid_rel(rel, err, errlen))
+        return -1;
+    if (make_dirs(root, rel, err, errlen) != 0)
+        return -1;
+
+    char *path = ops_note_path(root, rel);
+    FILE *f = fopen(path, "wx");
+    if (!f) {
+        seterr(err, errlen, errno == EEXIST ? "%s already exists" : "cannot create %s",
+               path);
+        free(path);
+        return -1;
+    }
+    int ok = content ? fputs(content, f) >= 0
+                     : fprintf(f, "# %s\n\n", base_of(rel)) >= 0;
+    ok = (fclose(f) == 0) && ok;
+    if (!ok)
+        seterr(err, errlen, "write failed: %s", path);
+    free(path);
+    return ok ? 0 : -1;
+}
+
+/* ------------------------------------------------------------- templates */
+
+char *ops_template_expand(const char *tpl, const char *title, time_t now,
+                          const Settings *s)
+{
+    struct tm tm;
+    localtime_r(&now, &tm);
+
+    Buf b = {0};
+    for (const char *p = tpl; *p; ) {
+        if (p[0] == '{' && p[1] == '{') {
+            const char *e = strstr(p + 2, "}}");
+            const char *nl = strchr(p + 2, '\n');
+            if (e && (!nl || e < nl)) {
+                const char *a = p + 2, *z = e;
+                while (a < z && *a == ' ')
+                    a++;
+                while (z > a && z[-1] == ' ')
+                    z--;
+                size_t l = (size_t)(z - a);
+                int is_date = l >= 4 && !strncmp(a, "date", 4) && (l == 4 || a[4] == ':');
+                int is_time = l >= 4 && !strncmp(a, "time", 4) && (l == 4 || a[4] == ':');
+                if (l == 5 && !strncmp(a, "title", 5)) {
+                    buf_adds(&b, title);
+                    p = e + 2;
+                    continue;
+                }
+                if (is_date || is_time) {
+                    char *fmt = l > 5 ? xstrndup(a + 5, l - 5)
+                                      : xstrdup(is_date ? s->date_format : s->time_format);
+                    datefmt(&b, fmt, &tm);
+                    free(fmt);
+                    p = e + 2;
+                    continue;
+                }
+            }
+        }
+        buf_add(&b, p, 1);
+        p++;
+    }
+    return buf_take(&b);
+}
+
+static int in_folder(const char *rel, const char *folder)
+{
+    size_t fl = strlen(folder);
+    return fl && strncasecmp(rel, folder, fl) == 0 && rel[fl] == '/';
+}
+
+void ops_template_names(const Vault *v, const Settings *s, StrVec *out)
+{
+    size_t fl = strlen(s->template_folder);
+    for (size_t i = 0; i < v->count; i++)
+        if (in_folder(v->notes[i].rel, s->template_folder))
+            sv_push(out, xstrdup(v->notes[i].rel + fl + 1));
+}
+
+/* Text of a template: "name" inside the template folder first, then `name`
+ * as a path from the vault root (how daily-notes.json stores it). */
+static char *template_text(const Vault *v, const Settings *s, const char *name)
+{
+    char *want = xstrdup(name);
+    strip_md(want);
+    long i = -1;
+    if (s->template_folder[0]) {
+        Buf b = {0};
+        buf_adds(&b, s->template_folder);
+        buf_adds(&b, "/");
+        buf_adds(&b, want);
+        i = vault_find_rel(v, b.s);
+        buf_free(&b);
+    }
+    if (i < 0)
+        i = vault_find_rel(v, want);
+    free(want);
+    return i >= 0 ? xstrdup(v->notes[i].text) : NULL;
+}
+
+void ops_new_note_rel(const Settings *s, const char *current_rel,
+                      const char *name, char *out, size_t outlen)
+{
+    while (*name == '/')
+        name++;
+    const char *dir = "";
+    size_t dl = 0;
+    if (!strchr(name, '/')) {
+        if (s->new_location == NEW_FOLDER) {
+            dir = s->new_folder;
+            dl = strlen(dir);
+        } else if (s->new_location == NEW_CURRENT && current_rel) {
+            const char *sl = strrchr(current_rel, '/');
+            if (sl) {
+                dir = current_rel;
+                dl = (size_t)(sl - current_rel);
+            }
+        }
+    }
+    if (dl)
+        snprintf(out, outlen, "%.*s/%s", (int)dl, dir, name);
+    else
+        snprintf(out, outlen, "%s", name);
+    strip_md(out);
+}
+
+int ops_new_note(const Vault *v, const Settings *s, const char *rel,
+                 const char *tpl_name, char *err, size_t errlen)
+{
+    const char *use = tpl_name ? tpl_name
+                    : s->new_note_template[0] ? s->new_note_template : NULL;
+    char *content = NULL;
+    if (use) {
+        char *tpl = template_text(v, s, use);
+        if (!tpl) {
+            seterr(err, errlen, "template '%s' not found", use);
+            return -1;
+        }
+        content = ops_template_expand(tpl, base_of(rel), time(NULL), s);
+        free(tpl);
+    }
+    int r = ops_create_note(v->root, rel, content, err, errlen);
+    free(content);
+    return r;
+}
+
+int ops_daily_note(const Vault *v, const Settings *s, time_t now,
+                   char *rel_out, size_t rel_len, int *created,
+                   char *err, size_t errlen)
+{
+    struct tm tm;
+    localtime_r(&now, &tm);
+    *created = 0;
+
+    char *name = datefmt_str(s->daily_format[0] ? s->daily_format : "YYYY-MM-DD", &tm);
+    char *n = name;
+    while (*n == '/')
+        n++;
+    size_t nl = strlen(n);
+    while (nl && n[nl - 1] == '/')
+        n[--nl] = '\0';
+    if (!nl) {
+        seterr(err, errlen, "the daily note format gives an empty name");
+        free(name);
+        return -1;
+    }
+    if (s->daily_folder[0])
+        snprintf(rel_out, rel_len, "%s/%s", s->daily_folder, n);
+    else
+        snprintf(rel_out, rel_len, "%s", n);
+    free(name);
+
+    long i = vault_find_rel(v, rel_out);
+    if (i >= 0) {
+        snprintf(rel_out, rel_len, "%s", v->notes[i].rel);   /* disk casing */
+        return 0;
+    }
+
+    char *content = NULL;
+    if (s->daily_template[0]) {
+        char *tpl = template_text(v, s, s->daily_template);
+        if (tpl) {
+            content = ops_template_expand(tpl, base_of(rel_out), now, s);
+            free(tpl);
+        } else {
+            seterr(err, errlen, "daily template '%s' not found; created without it",
+                   s->daily_template);
+        }
+    }
+    int r = ops_create_note(v->root, rel_out, content, err, errlen);
+    free(content);
+    if (r == 0)
+        *created = 1;
+    return r;
+}
+
+/* ---------------------------------------------------------------- rename */
+
+/* Copy of `text` with the title part of every link that resolves to
+ * `target` replaced by `new_name`. Returns NULL if nothing changed. */
+static char *rewrite_links(const Vault *v, size_t target, const char *text,
+                           const char *old_title, const char *new_name,
+                           size_t *count)
+{
+    Buf b = {0};
+    const char *copied = text;
+    size_t n = 0, oldlen = strlen(old_title);
+    LinkScan sc;
+    LinkSpan sp;
+
+    links_scan_init(&sc, text);
+    while (links_scan_next(&sc, &sp)) {
+        const char *te = sp.inner;          /* target ends at | or # */
+        while (te < sp.inner_end && *te != '|' && *te != '#')
+            te++;
+        if (te < sp.inner_end && *te == '|' && te > sp.inner && te[-1] == '\\')
+            te--;                           /* table-escaped pipe: \| */
+        const char *ts = sp.inner;
+        while (ts < te && isspace((unsigned char)*ts))
+            ts++;
+        const char *tz = te;
+        while (tz > ts && isspace((unsigned char)tz[-1]))
+            tz--;
+        if (tz == ts)
+            continue;
+
+        char *clean = links_clean_target(ts, (size_t)(tz - ts));
+        long r = clean ? vault_resolve(v, clean) : -1;
+        free(clean);
+        if (r != (long)target)
+            continue;
+
+        const char *be = tz;                /* title part, minus ".md" */
+        if (tz - ts > 3 && strncmp(tz - 3, ".md", 3) == 0)
+            be = tz - 3;
+        const char *bs = be;
+        while (bs > ts && bs[-1] != '/')
+            bs--;
+        /* a link that reached the note through an alias keeps working */
+        if ((size_t)(be - bs) != oldlen || strncasecmp(bs, old_title, oldlen) != 0)
+            continue;
+
+        buf_add(&b, copied, (size_t)(bs - copied));
+        buf_adds(&b, new_name);
+        copied = be;
+        n++;
+    }
+    if (!n) {
+        buf_free(&b);
+        return NULL;
+    }
+    buf_adds(&b, copied);
+    *count += n;
+    return buf_take(&b);
+}
+
+int ops_rename(const Vault *v, size_t idx, const char *raw, int dry_run,
+               RenameReport *rep, char *err, size_t errlen)
+{
+    memset(rep, 0, sizeof *rep);
+    rep->dry_run = dry_run;
+
+    while (*raw == ' ')
+        raw++;
+    size_t len = strlen(raw);
+    while (len && raw[len - 1] == ' ')
+        len--;
+    if (len > 3 && strncmp(raw + len - 3, ".md", 3) == 0)
+        len -= 3;
+    if (len == 0 || len > 200 || raw[0] == '.' || memchr(raw, '/', len)) {
+        seterr(err, errlen, "invalid note name");
+        return -1;
+    }
+    for (size_t i = 0; i < len; i++)
+        if ((unsigned char)raw[i] < 32) {
+            seterr(err, errlen, "invalid character in note name");
+            return -1;
+        }
+    char *name = xstrndup(raw, len);
+
+    const Note *old = &v->notes[idx];
+    if (strcmp(name, old->title) == 0) {
+        seterr(err, errlen, "name is unchanged");
+        free(name);
+        return -1;
+    }
+
+    const char *slash = strrchr(old->rel, '/');
+    size_t dirlen = slash ? (size_t)(slash - old->rel) + 1 : 0;
+    snprintf(rep->new_rel, sizeof rep->new_rel, "%.*s%s", (int)dirlen, old->rel, name);
+
+    for (size_t j = 0; j < v->count; j++)
+        if (j != idx && str_ieq(v->notes[j].rel, rep->new_rel)) {
+            seterr(err, errlen, "%s already exists", rep->new_rel);
+            free(name);
+            return -1;
+        }
+    char *newpath = ops_note_path(v->root, rep->new_rel);
+    if (!str_ieq(rep->new_rel, old->rel) && access(newpath, F_OK) == 0) {
+        seterr(err, errlen, "%s already exists", newpath);
+        free(newpath);
+        free(name);
+        return -1;
+    }
+
+    char **fresh = xmalloc((v->count + 1) * sizeof *fresh);
+    for (size_t i = 0; i < v->count; i++) {
+        size_t before = rep->links_changed;
+        fresh[i] = rewrite_links(v, idx, v->notes[i].text, old->title, name,
+                                 &rep->links_changed);
+        if (rep->links_changed != before)
+            rep->notes_changed++;
+    }
+
+    int rc = 0;
+    if (!dry_run) {
+        for (size_t i = 0; i < v->count && rc == 0; i++)
+            if (fresh[i] && write_file_atomic(v->notes[i].path, fresh[i],
+                                              strlen(fresh[i])) != 0) {
+                seterr(err, errlen, "could not write %s (rename stopped)",
+                       v->notes[i].path);
+                rc = -1;
+            }
+        if (rc == 0 && rename(old->path, newpath) != 0) {
+            seterr(err, errlen, "could not rename file: %s", strerror(errno));
+            rc = -1;
+        }
+    }
+    for (size_t i = 0; i < v->count; i++)
+        free(fresh[i]);
+    free(fresh);
+    free(newpath);
+    free(name);
+    return rc;
+}

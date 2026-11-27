@@ -1,0 +1,226 @@
+.TH CNOTES 1 "2026-11-27" "cnotes 0.5.0" "User Commands"
+.SH NAME
+cnotes \- terminal note browser for Markdown and Obsidian vaults
+.SH SYNOPSIS
+.B cnotes
+.RI [ options ]
+.RI [ vault-directory ]
+.br
+.B cnotes
+.RI [ options ]
+.I command
+.RI [ args ]
+.SH DESCRIPTION
+.B cnotes
+browses a folder of Markdown notes (a
+.IR vault ),
+following
+.B \%[[wikilinks]]
+and showing backlinks, tags, frontmatter aliases, daily notes and templates.
+It reads an Obsidian vault's own
+.I .obsidian
+settings. Notes are edited in your editor; everything else happens in a
+terminal interface or through the commands below.
+.PP
+With no command,
+.B cnotes
+opens the terminal interface. Press
+.B ?
+inside it for the key list.
+.SH COMMANDS
+.TP
+.B list
+Every note, as its path inside the vault.
+.TP
+.BI search " query"
+Notes matching
+.IR query .
+Text matches print as
+.IB note : line : text\fR.
+A query of the form
+.BI # tag
+lists notes with that tag or a nested child tag.
+.TP
+.BI links " note"
+Outgoing links and what each resolves to, or
+.B (missing)
+or
+.BR (attachment) .
+.TP
+.BI backlinks " note"
+Notes that link to
+.IR note .
+.TP
+.B tags
+Each tag with the number of notes carrying it.
+.TP
+.B daily
+Creates today's daily note if it does not exist and prints its path.
+.TP
+.BI new " name"
+Creates a note (or finds an existing one) and prints its path. A
+.I name
+containing a slash is a path from the vault root.
+.TP
+.BI rename " old new"
+Renames a note within its folder and rewrites every link to it, keeping
+folders,
+.BR |aliases ,
+.B #headings
+and table-escaped
+.BR \e| .
+.TP
+.B check
+Lists broken links (with line numbers) and orphan notes. Exits 1 if any link
+is broken.
+.TP
+.B config
+Shows the settings in effect.
+.TP
+.B dump
+Prints everything known about every note, for debugging.
+.PP
+A
+.I note
+argument may be a title, a path inside the vault, or an alias.
+.SH OPTIONS
+.TP
+.BI \-V " dir" "\fR, \fP\-\-vault " dir
+Vault to use.
+.TP
+.B \-\-json
+Machine-readable output (valid UTF-8 JSON).
+.TP
+.B \-\-dry\-run
+With
+.BR rename :
+report what would change without touching any file.
+.TP
+.BI \-\-template " name"
+With
+.BR new :
+start from a template.
+.TP
+.B \-h\fR, \fP\-\-help
+Short usage.
+.TP
+.B \-\-version
+Print the version.
+.SH KEYS
+.TP
+.B j k \fRor arrows
+Move in the focused pane.
+.TP
+.B Tab \fRand\fP Shift\-Tab
+Switch between the notes, backlinks and links panes.
+.TP
+.B o \fRor\fP Ctrl\-P
+Quick switcher: fuzzy-find a note. Enter opens the top match, or creates the
+note when nothing matches.
+.TP
+.B Enter
+Notes: edit. Backlinks: jump. Links: follow, creating a missing note.
+.TP
+.B /
+Search text or
+.BI # tag\fR.
+Matches are highlighted and the preview jumps to the first.
+.TP
+.B t
+Tag pane; Enter filters by the tag.
+.TP
+.B Esc
+Clear the search or close the tag pane.
+.TP
+.B e n N d R r q
+Edit, new note, new note from a template, daily note, rename, reload, quit.
+.SH LINKS
+.B [[Note]]
+matches a note's file name, ignoring case.
+.B [[folder/Note]]
+matches the end of its path. A frontmatter alias matches only when no file
+name does. When several notes match, the one with the shortest path wins.
+Links to images, PDFs, audio, video and canvases are attachments. Links in
+code blocks and inline code are ignored.
+.SH CONFIGURATION
+Settings come from three layers; later layers win, key by key: built-in
+defaults (Obsidian's), the configuration file, then the vault's
+.IR .obsidian/daily\-notes.json ,
+.I templates.json
+and
+.IR app.json .
+.PP
+The configuration file holds
+.I key = value
+lines;
+.B #
+starts a comment and unknown keys are an error:
+.PP
+.RS
+.nf
+vault             = ~/notes
+editor            = nvim
+daily_folder      = journal
+daily_format      = YYYY-MM-DD
+daily_template    = templates/daily
+template_folder   = templates
+date_format       = YYYY-MM-DD
+time_format       = HH:mm
+new_note_template = default
+new_note_location = folder        # root, folder or current
+new_note_folder   = inbox
+.fi
+.RE
+.PP
+Date formats use moment.js syntax, as in Obsidian:
+.B YYYY MM DD dddd MMMM Do HH mm
+and
+.B [literal text]
+are the most common.
+Templates may use
+.BR {{title}} ,
+.BR {{date}} ,
+.BR {{time}} ,
+.B {{date:FORMAT}}
+and
+.BR {{time:FORMAT}} .
+.SH ENVIRONMENT
+.TP
+.B CNOTES_VAULT
+Vault to use when no
+.B \-\-vault
+or directory is given.
+.TP
+.B CNOTES_CONFIG
+Configuration file to read instead of the default.
+.TP
+.B CNOTES_EDITOR\fR, \fPVISUAL\fR, \fPEDITOR
+Editor command, in that order of preference (after the
+.B editor
+setting); the default is
+.BR vi .
+.SH FILES
+.TP
+.I ~/.config/cnotes/config
+Configuration file
+.RB ( $XDG_CONFIG_HOME/cnotes/config
+when that variable is set).
+.SH EXIT STATUS
+0 on success; 1 on failure, or when
+.B check
+finds a broken link; 2 for a usage or configuration error.
+.SH EXAMPLES
+.nf
+$EDITOR "$(cnotes daily)"
+cnotes search TODO | fzf
+cnotes \-\-vault ~/notes check || echo "broken links"
+cnotes rename "Old name" "New name" \-\-dry\-run
+.fi
+.SH BUGS
+Markdown links of the form
+.B [text](Note.md)
+are not followed or rewritten. Case-insensitive matching is ASCII only.
+.SH AUTHOR
+Richard Joseph Larose Jr.
+.SH LICENSE
+MIT.
