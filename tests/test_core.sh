@@ -200,6 +200,29 @@ $N rename "archive/Ideas" Retired >/dev/null 2>&1
 [ -f "$V/archive/Retired.md" ] && ok "rename inside folder" || bad "folder rename"
 has "folder link rewritten" "$(cat "$V/Index.md")" "[[archive/Retired]]"
 
+# --------------------------------------------------------------- Unicode case
+mkdir -p "$T/u"
+printf '# Caf\303\251\n#\303\211t\303\251\n' > "$T/u/$(printf 'Caf\303\251').md"
+printf 'Voir [[caf\303\251]] et [[CAF\303\211#Menu]].\n\303\211T\303\211 2026. #\303\251t\303\251\n[[\316\225\316\233\316\233\316\206\316\224\316\221]] [[\320\277\321\200\320\270\320\262\320\265\321\202]]\n' > "$T/u/Notes.md"
+printf '# Greek\n' > "$T/u/$(printf '\316\225\316\273\316\273\316\254\316\264\316\261').md"
+printf '# Russian\n' > "$T/u/$(printf '\320\237\321\200\320\270\320\262\320\265\321\202').md"
+UV="./cnotes --vault $T/u"
+LK=$($UV links Notes)
+has "[[café]] finds Café.md"      "$LK" "$(printf 'caf\303\251\tCaf\303\251')"
+hasnt "[[CAFÉ#Menu]] same link"   "$LK" "$(printf 'CAF\303\211')"
+has "Greek link ignores case"    "$LK" "$(printf '\316\225\316\233\316\233\316\206\316\224\316\221\t\316\225\316\273')"
+has "Cyrillic link ignores case" "$LK" "$(printf '\320\277\321\200\320\270\320\262\320\265\321\202\t\320\237')"
+hasnt "nothing missing"          "$LK" "(missing)"
+S=$($UV search "$(printf '\303\251t\303\251')")
+has "search été finds ÉTÉ"       "$S" "$(printf 'Notes:2:\303\211T\303\211 2026.')"
+has "search été finds #Été"      "$S" "$(printf 'Caf\303\251:2:#\303\211t\303\251')"
+has "#Été and #été are one tag"  "$($UV tags)" "$(printf '\303\251t\303\251\t2')"
+$UV check >/dev/null 2>&1 && ok "check: no broken links" || bad "check reports broken links"
+R=$($UV rename "$(printf 'Caf\303\251')" Bistro)
+has "rename finds both spellings" "$R" "(2 links in 1 note)"
+has "lowercase link rewritten"    "$(cat "$T/u/Notes.md")" "[[Bistro]]"
+has "uppercase link rewritten"    "$(cat "$T/u/Notes.md")" "[[Bistro#Menu]]"
+
 # ------------------------------------------------------------------ delete
 cp -r sample-vault "$T/d"
 DV="./cnotes --vault $T/d"

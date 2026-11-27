@@ -34,43 +34,65 @@ void search_notes(const Vault *v, const char *query, IdxVec *out)
 
 void search_hits(const char *text, const char *query, IdxVec *out)
 {
-    size_t n = strlen(query);
-    if (n == 0)
+    if (!*query)
         return;
-    for (const char *p = text; (p = str_istr(p, query)) != NULL; p += n)
+    size_t len;
+    for (const char *p = text; (p = str_ifind(p, query, &len)) != NULL; p += len) {
         iv_push(out, (size_t)(p - text));
+        iv_push(out, (size_t)(p - text) + len);
+        if (len == 0)
+            break;
+    }
 }
 
-static int at_boundary(const char *s, size_t i)
+/* Decodes `s` into code points: *orig as written, *low case-folded.
+ * With skip_spaces, spaces are dropped. Returns the count; caller frees. */
+static size_t to_cps(const char *s, unsigned **orig, unsigned **low, int skip_spaces)
+{
+    size_t cap = strlen(s) + 1, n = 0, k;
+    unsigned cp;
+    *orig = xmalloc(cap * sizeof **orig);
+    *low = xmalloc(cap * sizeof **low);
+    while ((k = utf8_decode(s, &cp)) != 0) {
+        s += k;
+        if (skip_spaces && cp == ' ')
+            continue;
+        (*orig)[n] = cp;
+        (*low)[n] = fold_cp(cp);
+        n++;
+    }
+    return n;
+}
+
+static int at_boundary(const unsigned *s, size_t i)
 {
     if (i == 0)
         return 1;
-    char c = s[i - 1];
+    unsigned c = s[i - 1];
     if (c == ' ' || c == '/' || c == '-' || c == '_' || c == '.')
         return 1;
-    return islower((unsigned char)c) && isupper((unsigned char)s[i]);
+    return c < 0x80 && s[i] < 0x80 && islower((int)c) && isupper((int)s[i]);
 }
 
 int fuzzy_score(const char *cand, const char *query)
 {
-    char q[256];
-    size_t ql = 0;
-    for (const char *p = query; *p && ql < sizeof q - 1; p++)
-        if (*p != ' ')
-            q[ql++] = (char)tolower((unsigned char)*p);
-    q[ql] = '\0';
-    if (ql == 0)
+    unsigned *qo, *q, *co, *c;
+    size_t ql = to_cps(query, &qo, &q, 1);
+    free(qo);
+    if (ql == 0) {
+        free(q);
         return 0;
+    }
+    size_t cl = to_cps(cand, &co, &c, 0);
 
-    size_t cl = strlen(cand);
     int best = FUZZY_NONE;
     for (size_t st = 0; st < cl; st++) {
-        if (tolower((unsigned char)cand[st]) != q[0])
+        if (c[st] != q[0])
             continue;
         int score = st == 0 ? 15 : 0;
         size_t qi = 0, prev = 0;
         for (size_t i = st; i < cl && qi < ql; i++) {
-            if (tolower((unsigned char)cand[i]) != q[qi])
+            if (c[i] != q[qi])
                 continue;
             score += 10;
             if (qi > 0) {
@@ -80,7 +102,7 @@ int fuzzy_score(const char *cand, const char *query)
                 else
                     score -= gap > 10 ? 10 : (int)gap;
             }
-            if (at_boundary(cand, i))
+            if (at_boundary(co, i))
                 score += 20;
             prev = i;
             qi++;
@@ -92,11 +114,14 @@ int fuzzy_score(const char *cand, const char *query)
         if (score > best)
             best = score;
     }
-    if (best == FUZZY_NONE)
-        return best;
-    best -= (int)(cl / 8);                  /* prefer shorter names */
-    if (strcasecmp(cand, query) == 0)
-        best += 100;
+    if (best != FUZZY_NONE) {
+        best -= (int)(cl / 8);              /* prefer shorter names */
+        if (str_ieq(cand, query))
+            best += 100;
+    }
+    free(co);
+    free(c);
+    free(q);
     return best;
 }
 
@@ -111,7 +136,7 @@ static int cmp_ranked(const void *a, const void *b)
     const Ranked *x = a, *y = b;
     if (x->score != y->score)
         return x->score > y->score ? -1 : 1;
-    int c = strcasecmp(x->n->title, y->n->title);
+    int c = str_icmp(x->n->title, y->n->title);
     return c ? c : strcmp(x->n->rel, y->n->rel);
 }
 

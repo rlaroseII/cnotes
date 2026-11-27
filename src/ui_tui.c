@@ -1,3 +1,4 @@
+#define _XOPEN_SOURCE 700         /* wcwidth() */
 #include "ui.h"
 
 #include <ctype.h>
@@ -9,6 +10,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include <wchar.h>
 
 #include "links.h"
 #include "meta.h"
@@ -35,7 +37,7 @@ typedef struct {
     IdxVec back;            /* notes linking to the current note */
     size_t bsel, lsel;      /* selection in backlinks / links panes */
     size_t pscroll;         /* preview scroll, in wrapped rows */
-    IdxVec hits;            /* text query: match offsets in the current note */
+    IdxVec hits;            /* text query: (start, end) offset pairs in the note */
     int scroll_to_hit;      /* scroll the preview to the first hit when drawn */
     StrVec tagnames;        /* tag pane contents */
     IdxVec tagcounts;
@@ -99,7 +101,7 @@ static void refilter(App *a)
         for (size_t i = 0; i < a->view.len; i++) {
             h.len = 0;
             search_hits(a->vault.notes[a->view.items[i]].text, a->query, &h);
-            iv_push(&a->viewhits, h.len);
+            iv_push(&a->viewhits, h.len / 2);
         }
         iv_free(&h);
     }
@@ -364,36 +366,75 @@ static void switch_refresh(App *a)
 
 /* ---------------------------------------------------------------- drawing */
 
-static size_t utf8_len(const char *s)
+/*
+ * Length in bytes of the character at s, and in *cells the terminal columns
+ * it takes: 2 for wide characters (CJK, most emoji), 0 for combining marks,
+ * 1 otherwise. Tabs, control characters and invalid bytes are drawn as a
+ * single cell by show_char(), so they count as 1.
+ */
+static size_t char_cells(const char *s, int *cells)
 {
-    unsigned char c = (unsigned char)*s;
-    size_t l = c < 0x80 ? 1 : c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
-    for (size_t k = 1; k < l; k++)
-        if (!s[k])
-            return k;
-    return l;
+    unsigned cp;
+    size_t n = utf8_decode(s, &cp);
+    if (n == 0) {
+        *cells = 0;
+        return 0;
+    }
+    if (cp < 0x80 || cp >= UTF8_INVALID || (cp >= 0x80 && cp < 0xA0)) {
+        *cells = 1;
+        return n;
+    }
+    int w = wcwidth((wchar_t)cp);
+    *cells = w < 0 ? 1 : w > 2 ? 2 : w;
+    return n;
 }
 
-/* Prints at most `w` characters of `s`, never splitting a UTF-8 sequence. */
+/* Draws one character at (y, x). A tab becomes a space; control characters
+ * and invalid bytes become '?', so nothing raw reaches the terminal. */
+static void show_char(int y, int x, const char *p, size_t len)
+{
+    unsigned cp;
+    utf8_decode(p, &cp);
+    if (cp == '\t')
+        mvaddch(y, x, ' ');
+    else if (cp < 0x20 || cp == 0x7F || (cp >= 0x80 && cp < 0xA0) || cp >= UTF8_INVALID)
+        mvaddch(y, x, '?');
+    else
+        mvaddnstr(y, x, p, (int)len);
+}
+
+/* Prints `s` in at most `w` columns, never splitting or half-showing a
+ * character: a wide character that does not fit is left out. */
 static void put(int y, int x, int w, const char *s)
 {
-    if (w <= 0)
-        return;
-    size_t bytes = 0;
-    int cols = 0;
-    while (s[bytes] && cols < w) {
-        bytes += utf8_len(s + bytes);
-        cols++;
+    int col = 0;
+    while (*s) {
+        int c;
+        size_t n = char_cells(s, &c);
+        if (c == 0) {                   /* combining mark: joins the last one */
+            if (col > 0)
+                addnstr(s, (int)n);
+            s += n;
+            continue;
+        }
+        if (col + c > w)
+            break;
+        show_char(y, x + col, s, n);
+        col += c;
+        s += n;
     }
-    mvaddnstr(y, x, s, (int)bytes);
 }
 
+/* Width of `s` on screen, in columns. */
 static int ulen(const char *s)
 {
-    int n = 0;
-    for (; *s; s += utf8_len(s))
-        n++;
-    return n;
+    int w = 0;
+    while (*s) {
+        int c;
+        s += char_cells(s, &c);
+        w += c;
+    }
+    return w;
 }
 
 /*
@@ -405,23 +446,29 @@ static size_t wrap_row(const char *s, int w, const char *stop)
 {
     size_t row = 0;
     int col = 0;
-    for (const char *p = s; *p; p += utf8_len(p)) {
-        if (*p == '\r')
+    for (const char *p = s; *p; ) {
+        int c;
+        size_t n = char_cells(p, &c);
+        if (*p == '\r') {
+            p += n;
             continue;
+        }
         if (*p == '\n') {
             if (p == stop)
                 return row;
             row++;
             col = 0;
+            p += n;
             continue;
         }
-        if (col >= w) {
+        if (c > 0 && col > 0 && col + c > w) {
             row++;
             col = 0;
         }
         if (p == stop)
             return row;
-        col++;
+        col += c;
+        p += n;
     }
     return stop ? row : row + 1;
 }
@@ -452,27 +499,34 @@ typedef struct {
     int col;
 } PV;
 
-static void pv_put(PV *pv, const char *p, size_t len, int attr)
+/* Places one character of `cells` columns, wrapping first if it would not
+ * fit; wrap_row() must follow the same rules. */
+static void pv_put(PV *pv, const char *p, size_t len, int cells, int attr)
 {
-    if (pv->col >= pv->w) {
+    int visible = pv->row >= pv->scroll && pv->row < pv->scroll + (size_t)pv->h;
+    if (cells == 0) {               /* combining mark: joins the last character */
+        if (visible && pv->col > 0) {
+            attrset(attr);
+            addnstr(p, (int)len);
+        }
+        return;
+    }
+    if (pv->col > 0 && pv->col + cells > pv->w) {
         pv->row++;
         pv->col = 0;
+        visible = pv->row >= pv->scroll && pv->row < pv->scroll + (size_t)pv->h;
     }
-    if (pv->row >= pv->scroll && pv->row < pv->scroll + (size_t)pv->h) {
-        int y = pv->y0 + (int)(pv->row - pv->scroll);
+    if (visible) {
         attrset(attr);
-        if (*p == '\t')
-            mvaddch(y, pv->x0 + pv->col, ' ');
-        else
-            mvaddnstr(y, pv->x0 + pv->col, p, (int)len);
+        show_char(pv->y0 + (int)(pv->row - pv->scroll), pv->x0 + pv->col, p, len);
     }
-    pv->col++;
+    pv->col += cells;
 }
 
 /* Markdown preview. Markers (#, **, *, `, list bullets) stay visible and are
  * only styled, so wrapped row counts never depend on the styling. Search
- * matches (`hits`, offsets into n->text, each `qlen` bytes) are highlighted. */
-static void draw_preview(const Note *n, const IdxVec *hits, size_t qlen,
+ * matches (`hits`: start, end offset pairs into n->text) are highlighted. */
+static void draw_preview(const Note *n, const IdxVec *hits,
                          int y0, int x0, int w, int h, size_t scroll)
 {
     PV pv = { y0, x0, w, h, scroll, 0, 0 };
@@ -581,13 +635,14 @@ static void draw_preview(const Note *n, const IdxVec *hits, size_t qlen,
         }
 
         for (size_t k = 0; k < toklen; k++) {
-            size_t l = utf8_len(p), off = (size_t)(p - n->text);
+            int cells;
+            size_t l = char_cells(p, &cells), off = (size_t)(p - n->text);
             int ca = attr;
-            while (hi < hits->len && hits->items[hi] + qlen <= off)
-                hi++;
-            if (hi < hits->len && hits->items[hi] <= off)
+            while (hi + 1 < hits->len && hits->items[hi + 1] <= off)
+                hi += 2;
+            if (hi + 1 < hits->len && hits->items[hi] <= off)
                 ca = g_hit_attr;
-            pv_put(&pv, p, l, ca);
+            pv_put(&pv, p, l, cells, ca);
             p += l;
         }
 
@@ -854,7 +909,7 @@ static void draw(App *a, int *cy, int *cx)
             a->scroll_to_hit = 0;
             size_t k = 0;
             while (k < a->hits.len && a->hits.items[k] < n->body_off)
-                k++;
+                k += 2;
             if (k < a->hits.len) {
                 size_t total = wrap_row(body, L.pv_w, NULL);
                 size_t max = total > (size_t)L.pv_h ? total - (size_t)L.pv_h : 0;
@@ -863,7 +918,7 @@ static void draw(App *a, int *cy, int *cx)
                 a->pscroll = want < max ? want : max;
             }
         }
-        draw_preview(n, &a->hits, strlen(a->query), 1, L.rx + 1, L.pv_w, L.pv_h,
+        draw_preview(n, &a->hits, 1, L.rx + 1, L.pv_w, L.pv_h,
                      a->pscroll);
     } else {
         put(2, L.rx + 1, L.pv_w, "No notes here. Press n to create one.");

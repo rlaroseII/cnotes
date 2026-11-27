@@ -17,8 +17,10 @@ int search_is_tag(const char *query);
  */
 void search_notes(const Vault *v, const char *query, IdxVec *out);
 
-/* Byte offsets of every non-overlapping, case-insensitive occurrence of
- * `query` in `text`. An empty query finds nothing. */
+/* Every non-overlapping, case-insensitive occurrence of `query` in `text`,
+ * as pairs of byte offsets: out[2k] is where match k starts, out[2k+1] where
+ * it ends (a match can be longer or shorter than the query in bytes, e.g.
+ * "ſ" matches "s"). An empty query finds nothing. */
 void search_hits(const char *text, const char *query, IdxVec *out);
 
 #define FUZZY_NONE INT_MIN

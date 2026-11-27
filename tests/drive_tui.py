@@ -12,6 +12,14 @@ shutil.copytree("sample-vault", vault)
 conf = os.path.join(tmp, "empty.conf")
 open(conf, "w").close()
 
+# Wide characters and accents: a long emoji line, a long Chinese line and
+# title, and accented text to search for.
+with open(os.path.join(vault, "Wide.md"), "w") as f:
+    f.write("# Wide\nemoji " + "\U0001F389" * 60 + " end\n"
+            "\u4f1a\u8bae\u8bb0\u5f55" * 15 + "\n"
+            "Un \u00c9T\u00c9 chaud\n")
+open(os.path.join(vault, "\u4e2d\u6587" * 20 + ".md"), "w").write("# CJK\n")
+
 pid, fd = pty.fork()
 if pid == 0:
     for k in ("VISUAL", "CNOTES_EDITOR", "CNOTES_VAULT"):
@@ -161,6 +169,27 @@ check("file moved to .trash", os.path.exists(os.path.join(vault, ".trash", "Mark
       and not os.path.exists(os.path.join(vault, "Markdown.md")))
 check("one note fewer", note_count() == before - 1, (before, note_count()))
 check("next note selected", row(0)[37:].lstrip() != "" and "Markdown" not in row(0))
+
+# wide characters stay inside their pane; accents match ignoring case
+def divider_intact():
+    """The pane divider column is a line on every row with list text."""
+    return all(scr.buffer[y][36].data in ("\u2502", " ") for y in range(1, ROWS - 1))
+def left_pane_clean():
+    """No text from the preview (the emoji or the Chinese line) has spilled
+    into the note list on the left."""
+    return not any(scr.buffer[y][x].data in ("\U0001F389", "\u4f1a", "\u8bae")
+                   for y in range(ROWS) for x in range(0, 36))
+send("o"); typ("wide"); send(ENTER, 0.4)
+check("wide: emoji and CJK lines stay in the preview", left_pane_clean(), text()[:400])
+check("wide: divider intact", divider_intact())
+check("wide: long line wrapped, end visible", " end" in text())
+check("wide: CJK title cut at the pane edge",
+      any(row(y)[:36].strip().startswith("\u4e2d\u6587") for y in range(ROWS)) and divider_intact())
+send("/"); typ("\u00e9t\u00e9"); send(ENTER)
+pos = [(y, x) for y in range(1, 20) for x in range(37, COLS)
+       if scr.buffer[y][x].data == "\u00c9" and scr.buffer[y][x].bg != "default"]
+check("accented search highlights ÉTÉ for été", bool(pos), text()[:300])
+send(ESC)
 
 # resize to a tiny terminal and back
 scr.resize(10, 40)                                      # resize the model first

@@ -169,18 +169,23 @@ char *ops_template_expand(const char *tpl, const char *title, time_t now,
     return buf_take(&b);
 }
 
-static int in_folder(const char *rel, const char *folder)
+/* Is `rel` inside `folder` (ignoring case)? Sets *skip to the length of
+ * "folder/" in rel. */
+static int in_folder(const char *rel, const char *folder, size_t *skip)
 {
-    size_t fl = strlen(folder);
-    return fl && strncasecmp(rel, folder, fl) == 0 && rel[fl] == '/';
+    size_t n;
+    if (!*folder || !str_istarts(rel, folder, &n) || rel[n] != '/')
+        return 0;
+    *skip = n + 1;
+    return 1;
 }
 
 void ops_template_names(const Vault *v, const Settings *s, StrVec *out)
 {
-    size_t fl = strlen(s->template_folder);
+    size_t skip;
     for (size_t i = 0; i < v->count; i++)
-        if (in_folder(v->notes[i].rel, s->template_folder))
-            sv_push(out, xstrdup(v->notes[i].rel + fl + 1));
+        if (in_folder(v->notes[i].rel, s->template_folder, &skip))
+            sv_push(out, xstrdup(v->notes[i].rel + skip));
 }
 
 /* Text of a template: "name" inside the template folder first, then `name`
@@ -310,7 +315,7 @@ static char *rewrite_links(const Vault *v, size_t target, const char *text,
 {
     Buf b = {0};
     const char *copied = text;
-    size_t n = 0, oldlen = strlen(old_title);
+    size_t n = 0;
     LinkScan sc;
     LinkSpan sp;
 
@@ -343,7 +348,7 @@ static char *rewrite_links(const Vault *v, size_t target, const char *text,
         while (bs > ts && bs[-1] != '/')
             bs--;
         /* a link that reached the note through an alias keeps working */
-        if ((size_t)(be - bs) != oldlen || strncasecmp(bs, old_title, oldlen) != 0)
+        if (!str_ieq_n(bs, (size_t)(be - bs), old_title))
             continue;
 
         buf_add(&b, copied, (size_t)(bs - copied));

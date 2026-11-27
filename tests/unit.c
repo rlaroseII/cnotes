@@ -163,11 +163,18 @@ static void test_search(void)
 {
     IdxVec h = {0};
     search_hits("Foo foo FOO fo", "foo", &h);
-    CHECK(h.len == 3 && h.items[0] == 0 && h.items[1] == 4 && h.items[2] == 8,
-          "search_hits found %zu", h.len);
+    CHECK(h.len == 6 && h.items[0] == 0 && h.items[1] == 3 && h.items[2] == 4 &&
+          h.items[4] == 8 && h.items[5] == 11, "search_hits found %zu", h.len / 2);
     h.len = 0;
     search_hits("aaaa", "aa", &h);
-    CHECK(h.len == 2, "hits do not overlap: %zu", h.len);
+    CHECK(h.len == 4, "hits do not overlap: %zu", h.len / 2);
+    h.len = 0;
+    search_hits("Un \xC3\x89T\xC3\x89 et un \xC3\xA9t\xC3\xA9", "\xC3\xA9t\xC3\xA9", &h);
+    CHECK(h.len == 4 && h.items[0] == 3 && h.items[1] == 8, "accented hits: %zu", h.len / 2);
+    h.len = 0;
+    search_hits("x \xC5\xBFtar y", "STAR", &h);      /* long s: 2 bytes for 1 */
+    CHECK(h.len == 2 && h.items[0] == 2 && h.items[1] == 7,
+          "match longer than query: %zu..%zu", h.len ? h.items[0] : 0, h.len ? h.items[1] : 0);
     h.len = 0;
     search_hits("abc", "", &h);
     CHECK(h.len == 0, "empty query finds nothing");
@@ -186,6 +193,59 @@ static void test_search(void)
           "tag query detection");
 }
 
+static void test_casefold(void)
+{
+    /* French, German, Spanish, Polish, Czech, Vietnamese */
+    CHECK(str_ieq("CAF\xC3\x89", "caf\xC3\xA9"), "CAFÉ = café");
+    CHECK(str_ieq("\xC3\x9C" "ber", "\xC3\xBC" "BER"), "Über = üBER");
+    CHECK(str_ieq("A\xC3\x91O", "a\xC3\xB1o"), "AÑO = año");
+    CHECK(str_ieq("\xC5\x81\xC3\x93" "D\xC5\xB9", "\xC5\x82\xC3\xB3" "d\xC5\xBA"), "ŁÓDŹ = łódź");
+    CHECK(str_ieq("\xC4\x8C" "ESK\xC3\x9D", "\xC4\x8D" "esk\xC3\xBD"), "ČESKÝ = český");
+    CHECK(str_ieq("TI\xE1\xBA\xBENG", "ti\xE1\xBA\xBFng"), "TIẾNG = tiếng");
+    /* Greek with final sigma, Cyrillic, Armenian */
+    CHECK(str_ieq("\xCE\x9F\xCE\x94\xCE\x9F\xCE\xA3", "\xCE\xBF\xCE\xB4\xCE\xBF\xCF\x82"),
+          "ΟΔΟΣ = οδος (final sigma)");
+    CHECK(str_ieq("\xD0\x9F\xD0\xA0\xD0\x98\xD0\x92\xD0\x95\xD0\xA2",
+                  "\xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82"), "ПРИВЕТ = привет");
+    CHECK(str_ieq("\xD4\xB2\xD4\xB1\xD5\x80", "\xD5\xA2\xD5\xA1\xD5\xB0"), "ԲԱՀ = բահ");
+    /* things that must stay different */
+    CHECK(!str_ieq("stra\xC3\x9F" "e", "STRASSE"), "ß is not SS (simple folding)");
+    CHECK(str_ieq("\xE1\xBA\x9E", "\xC3\x9F"), "capital ẞ = ß");
+    CHECK(!str_ieq("\xC4\xB1", "i"), "dotless ı is not i");
+    CHECK(!str_ieq("cafe", "caf\xC3\xA9"), "accents still matter: cafe != café");
+    CHECK(!str_ieq("a\xFF", "a\xFE"), "invalid bytes compare as themselves");
+    CHECK(str_ieq("a\xFF", "A\xFF"), "invalid byte equals itself");
+    CHECK(!str_ieq("abc", "ab"), "prefix is not equal");
+
+    char *l = str_lower("\xC3\x80\xC3\x89\xC3\x8E Abc \xE2\x84\xAA");   /* ÀÉÎ Abc K(kelvin) */
+    CHECK(strcmp(l, "\xC3\xA0\xC3\xA9\xC3\xAE abc k") == 0, "str_lower: %s", l);
+    free(l);
+    CHECK(str_icmp("\xC3\x89t\xC3\xA9", "\xC3\xA9T\xC3\x89") == 0, "icmp equal");
+    CHECK(str_icmp("apple", "BANANA") < 0 && str_icmp("Zoo", "apple") > 0, "icmp order");
+
+    size_t n;
+    CHECK(str_istarts("Mod\xC3\x88les/x", "mod\xC3\xA8les", &n) && n == 8, "istarts accented");
+    CHECK(!str_istarts("Mo", "Model", &n), "istarts too short");
+    CHECK(str_ieq_n("Caf\xC3\xA9 extra", 5, "CAF\xC3\x89"), "ieq_n");
+    CHECK(str_ifind("abc", "", &n) != NULL && n == 0, "empty needle");
+    CHECK(str_ifind("ab", "abc", &n) == NULL, "needle longer than haystack");
+
+    CHECK(fuzzy_score("\xC3\x89t\xC3\xA9 2026", "\xC3\xA9t") != FUZZY_NONE, "fuzzy: ét finds Été");
+    CHECK(fuzzy_score("\xC3\x89t\xC3\xA9 2026", "ete") == FUZZY_NONE, "fuzzy: accents matter");
+
+    StrVec v = {0};
+    links_parse("[[Caf\xC3\xA9]] and [[CAF\xC3\x89]]", &v);
+    CHECK(v.len == 1, "links differing only in case are one link: %zu", v.len);
+    sv_free(&v);
+
+    unsigned cp;
+    CHECK(utf8_decode("\xC0\x80", &cp) == 1 && cp == UTF8_INVALID + 0xC0, "overlong rejected");
+    CHECK(utf8_decode("\xED\xA0\x80", &cp) == 1, "surrogate rejected");
+    CHECK(utf8_decode("\xF4\x90\x80\x80", &cp) == 1, "past U+10FFFF rejected");
+    CHECK(utf8_decode("\xE2\x82", &cp) == 1, "truncated rejected");
+    CHECK(utf8_decode("\xF0\x9F\x98\x80", &cp) == 4 && cp == 0x1F600, "emoji decoded");
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -194,6 +254,7 @@ int main(void)
     test_json();
     test_links();
     test_search();
+    test_casefold();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

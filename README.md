@@ -89,6 +89,10 @@ Read from the vault's `.obsidian` folder when present:
   the current note), and what deleting does (Obsidian's "Deleted files": the
   vault's `.trash`, or permanently)
 
+Names, links, tags and search ignore case in every script, not just English:
+`[[café]]` finds `Café.md`, `#Été` and `#été` are one tag, and a search for
+`ПРИВЕТ` finds `привет`. Emoji and East Asian text display at their real width.
+
 Templates support `{{title}}`, `{{date}}`, `{{time}}`, `{{date:FORMAT}}` and
 `{{time:FORMAT}}`. Links to attachments (`![[image.png]]`, PDFs, canvases) are
 recognised and never turned into notes. `[[links]]` inside code blocks and
@@ -129,17 +133,17 @@ keys are an error, so typos are caught.
     src/config.*   config file and .obsidian settings          }
     src/json.*     small JSON reader and string writer         }
     src/datefmt.*  moment.js date formatting                   }
+    src/casefold.h Unicode case folding table (generated)      }
     src/ui_tui.*   ncurses interface (the only file that knows about ncurses)
     src/main.c     command line
     cnotes.1       man page
+    tools/         gen_casefold.py (regenerates src/casefold.h)
     tests/         unit.c, test_core.sh (CLI), drive_tui.py (TUI via a pty)
 
 ## Known limits
 - Markdown links `[text](Note.md)` are not followed or rewritten on rename;
   only `[[wikilinks]]` are. Vaults set to "Use [[Wikilinks]]: off" will show
   few links.
-- Case-insensitive matching is ASCII only (`[[café]]` will not match `Café.md`).
-- Wide characters (CJK, emoji) take two columns and can misalign wrapping.
 - `.obsidian/app.json` "Excluded files" are not honoured yet.
 - Rename writes files one at a time; commit the vault to git first.
 - Obsidian's "Move to system trash" is treated as the vault's `.trash` folder.

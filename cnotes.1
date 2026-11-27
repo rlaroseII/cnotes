@@ -1,4 +1,4 @@
-.TH CNOTES 1 "2026-11-27" "cnotes 0.6.0" "User Commands"
+.TH CNOTES 1 "2026-11-27" "cnotes 0.6.1" "User Commands"
 .SH NAME
 cnotes \- terminal note browser for Markdown and Obsidian vaults
 .SH SYNOPSIS
@@ -148,7 +148,10 @@ Edit, new note, new note from a template, daily note, rename, delete (asks
 first), reload, quit.
 .SH LINKS
 .B [[Note]]
-matches a note's file name, ignoring case.
+matches a note's file name, ignoring case in any script
+.RB ( [[caf\['e]]]
+finds
+.IR Caf\['e].md ).
 .B [[folder/Note]]
 matches the end of its path. A frontmatter alias matches only when no file
 name does. When several notes match, the one with the shortest path wins.
@@ -241,7 +244,11 @@ in the source repository: https://github.com/rlaroseII/cnotes
 .SH BUGS
 Markdown links of the form
 .B [text](Note.md)
-are not followed or rewritten. Case-insensitive matching is ASCII only.
+are not followed or rewritten. Case is compared one character at a time, so
+German
+.B \[ss]
+does not match
+.BR SS .
 .SH AUTHOR
 Richard Joseph Larose Jr.
 .SH LICENSE

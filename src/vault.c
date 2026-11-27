@@ -279,7 +279,7 @@ static void scan_dir(Vault *v, const char *dir)
 static int cmp_note(const void *a, const void *b)
 {
     const Note *x = a, *y = b;
-    int c = strcasecmp(x->title, y->title);
+    int c = str_icmp(x->title, y->title);
     return c ? c : strcmp(x->rel, y->rel);
 }
 

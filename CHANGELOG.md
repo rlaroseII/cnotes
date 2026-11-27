@@ -2,6 +2,21 @@
 
 All notable changes to cnotes. Versions follow [semantic versioning](https://semver.org).
 
+## [0.6.1] - 2026-11-27
+
+### Fixed
+- Emoji and East Asian (CJK) characters take two columns on screen. They now
+  wrap correctly in the preview instead of spilling into the note list and
+  other panes, and long names are cut cleanly at the pane edge. Combining
+  accents display on their letter, and control characters in a note show as
+  `?` instead of reaching the terminal.
+- Ignoring case now works in every script with case, not only English:
+  links (`[[café]]` finds `Café.md`), search and its highlighting, tags
+  (`#Été` and `#été` are one tag), the quick switcher, rename and sorting.
+  It uses Unicode simple case folding, so `ß` does not match `SS` and
+  Turkish dotless `ı` stays distinct; `tools/gen_casefold.py` regenerates
+  the table.
+
 ## [0.6.0] - 2026-11-27
 
 First public release.
@@ -43,4 +58,5 @@ First public release.
 - Case-insensitive matching is ASCII only.
 - Wide characters (CJK, emoji) can misalign wrapping in the preview.
 
+[0.6.1]: https://github.com/rlaroseII/cnotes/releases/tag/v0.6.1
 [0.6.0]: https://github.com/rlaroseII/cnotes/releases/tag/v0.6.0

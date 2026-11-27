@@ -12,7 +12,7 @@
 #include "ui.h"
 #include "vault.h"
 
-#define VERSION "0.6.0"
+#define VERSION "0.6.1"
 
 typedef struct {
     const char *root;
@@ -184,7 +184,7 @@ static int cmd_search(const Ctx *c, const Vault *v)
         }
 
         size_t line = 1, scanned = 0, last_line = 0, shown = 0;
-        for (size_t h = 0; h < hits.len; h++) {
+        for (size_t h = 0; h < hits.len; h += 2) {     /* (start, end) pairs */
             for (; scanned < hits.items[h]; scanned++)
                 line += n->text[scanned] == '\n';
             if (line == last_line)
