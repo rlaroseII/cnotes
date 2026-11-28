@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/icon/cnotes.svg" alt="cnotes icon: [[ ]] around a terminal cursor" width="128"></p>
+
 # cnotes — a terminal note browser for Markdown vaults
 
 [![CI](https://github.com/rlaroseII/cnotes/actions/workflows/ci.yml/badge.svg)](https://github.com/rlaroseII/cnotes/actions/workflows/ci.yml)
