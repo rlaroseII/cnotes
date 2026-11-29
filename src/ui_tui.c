@@ -47,6 +47,8 @@ typedef struct {
     size_t psel;
     char tpl[256];          /* template chosen for the note being created */
     IdxVec sw;              /* quick switcher results */
+    char delname[512];      /* note awaiting delete confirmation */
+    size_t delback;         /* how many notes link to it */
     size_t swsel;
     int focus, mode;
     char query[256];        /* active search filter */
@@ -304,6 +306,8 @@ static void ask_delete(App *a)
     snprintf(a->input, sizeof a->input, "%s '%s'?%s  y: yes, any other key: no",
              a->set->delete_permanent ? "Permanently delete" : "Delete",
              n->dup_title ? n->rel : n->title, links);
+    snprintf(a->delname, sizeof a->delname, "%s", n->dup_title ? n->rel : n->title);
+    a->delback = nb;
     a->mode = MODE_DELETE;
 }
 
@@ -835,6 +839,46 @@ static const char *const HELP[] = {
     NULL
 };
 
+/* Delete confirmation, in the middle of the screen so it cannot be missed. */
+static void draw_delete(const App *a, int rows, int cols)
+{
+    char links[96] = "";
+    if (a->delback)
+        snprintf(links, sizeof links, "%zu note%s link%s to it.", a->delback,
+                 a->delback == 1 ? "" : "s", a->delback == 1 ? "s" : "");
+    const char *what = a->set->delete_permanent
+        ? "It will be deleted for good."
+        : "It moves to the vault's .trash folder.";
+    const char *keys = "y  delete        any other key  cancel";
+
+    int w = ulen(a->delname) + 6;
+    if (ulen(what) + 6 > w) w = ulen(what) + 6;
+    if (ulen(links) + 6 > w) w = ulen(links) + 6;
+    if (ulen(keys) + 6 > w) w = ulen(keys) + 6;
+    if (w > cols - 4)
+        w = cols - 4;
+    int h = a->delback ? 8 : 7;
+    int y = (rows - h) / 2, x = (cols - w) / 2;
+
+    attron(COLOR_PAIR(CP_MISSING));
+    draw_box(y, x, h, w, a->set->delete_permanent ? " Delete for good? " : " Delete note? ");
+    attroff(COLOR_PAIR(CP_MISSING));
+    int r = y + 1;
+    attron(A_BOLD);
+    put(r++, x + 3, w - 6, a->delname);
+    attroff(A_BOLD);
+    r++;
+    if (a->delback) {
+        attron(COLOR_PAIR(CP_MISSING));
+        put(r++, x + 3, w - 6, links);
+        attroff(COLOR_PAIR(CP_MISSING));
+    }
+    put(r++, x + 3, w - 6, what);
+    attron(A_DIM);
+    put(y + h - 2, x + 3, w - 6, keys);
+    attroff(A_DIM);
+}
+
 static void draw_help(int rows, int cols)
 {
     int n = 0;
@@ -982,6 +1026,8 @@ static void draw(App *a, int *cy, int *cx)
         draw_switch(a, rows, cols, cy, cx);
     } else if (a->mode == MODE_HELP) {
         draw_help(rows, cols);
+    } else if (a->mode == MODE_DELETE) {
+        draw_delete(a, rows, cols);
     }
 }
 

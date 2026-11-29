@@ -157,6 +157,8 @@ def note_count():
 send("o"); typ("home"); send(ENTER, 0.3)
 send("D")
 check("delete prompt counts links", "Delete 'Home'? 4 notes link to it." in status(), status())
+check("delete asks in a box mid-screen", "Delete note?" in text() and "4 notes link to it." in text()
+      and "y  delete" in text())
 send("n")
 check("any other key cancels", "not deleted" in status() and os.path.exists(os.path.join(vault, "Home.md")))
 send("o"); typ("markdown"); send(ENTER, 0.3)

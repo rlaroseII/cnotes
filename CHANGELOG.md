@@ -2,6 +2,15 @@
 
 All notable changes to cnotes. Versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Changed
+- Deleting (`D`) now asks in a box in the middle of the screen, showing the
+  note's name, how many notes link to it and where it goes. The question used
+  to appear only on the bottom line, where it was easy to miss, so pressing
+  Enter cancelled the delete without the user noticing.
+- The `cnotes` icon (`docs/icon`) and a README header.
+
 ## [0.6.1] - 2026-11-27
 
 ### Fixed
