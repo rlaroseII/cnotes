@@ -214,7 +214,17 @@ check("T", "missing folder message",
       "is not a command, and there is no folder by that name" in r.stderr and "mkdir -p" in r.stderr,
       r.stderr)
 
-# 11. The settings example in the guide parses, and means what it says
+# 9. The task example in the guide: two open tasks, one dated, one done
+guide = open("docs/GUIDE.md").read()
+sec9 = guide.split("## 9. Tasks and reminders", 1)[1]
+example = sec9.split("```markdown\n", 1)[1].split("```", 1)[0]
+open(os.path.join(vault, "Jobs.md"), "w").write("# Jobs\n" + example)
+out = cli("tasks", "--all")
+check("9", "dated task listed with its date", "2026-12-01  Jobs:2  Call the plumber" in out, out)
+check("9", "undated task listed", "Jobs:3  Buy milk" in out, out)
+check("9", "done task marked done", "done" in out and "Paint the shed" in out, out)
+
+# 12. The settings example in the guide parses, and means what it says
 guide = open("docs/GUIDE.md").read()
 example = guide.split("```ini\n", 1)[1].split("```", 1)[0]
 cfile = os.path.join(tmp, "guide.conf")

@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <time.h>
 
 #include "config.h"
@@ -9,6 +11,7 @@
 #include "links.h"
 #include "ops.h"
 #include "search.h"
+#include "tasks.h"
 #include "ui.h"
 #include "vault.h"
 
@@ -17,7 +20,7 @@
 typedef struct {
     const char *root;
     Settings *set;
-    int json, dry;
+    int json, dry, all;
     const char *tpl;
     int argc;               /* arguments after the command name */
     char **argv;
@@ -40,6 +43,8 @@ static void usage(FILE *f)
           "  rename OLD NEW [--dry-run]  rename a note and rewrite links to it\n"
           "  delete NOTE [--dry-run]   move a note to the vault's .trash folder\n"
           "  check                     broken links and orphan notes (exit 1 if broken)\n"
+          "  tasks [--all]             open tasks (- [ ] lines), by due date; --all adds done\n"
+          "  remind                    desktop notification of tasks due today or overdue\n"
           "  config                    show the settings in effect\n"
           "  dump                      everything, for debugging\n"
           "\n"
@@ -420,6 +425,141 @@ static int cmd_delete(const Ctx *c, const Vault *v)
     return rc ? 1 : 0;
 }
 
+/* "overdue", "today", "upcoming", or "" for undated, "done" when closed. */
+static const char *task_when(const Task *t, int today)
+{
+    if (t->closed)
+        return "done";
+    if (!t->due)
+        return "";
+    return t->due < today ? "overdue" : t->due == today ? "today" : "upcoming";
+}
+
+static int cmd_tasks(const Ctx *c, const Vault *v)
+{
+    if (need_args(c, 0, "tasks") != 0)
+        return 2;
+    TaskVec tv = {0};
+    tasks_collect(v, c->set->template_folder, c->all, &tv);
+    int today = tasks_today(time(NULL));
+    if (c->json)
+        putchar('[');
+    for (size_t i = 0; i < tv.len; i++) {
+        const Task *t = &tv.items[i];
+        const Note *n = &v->notes[t->note];
+        char date[16] = "";
+        if (t->due)
+            tasks_fmt_date(t->due, date);
+        if (c->json) {
+            if (i)
+                putchar(',');
+            putchar('{');
+            jkey("note", 1); jstr(n->rel);
+            jkey("path", 0); jstr(n->path);
+            printf(",\"line\":%zu", t->line);
+            jkey("text", 0); jstr(t->text);
+            jkey("due", 0);
+            if (t->due)
+                jstr(date);
+            else
+                fputs("null", stdout);
+            jkey("status", 0);
+            jstr(!t->closed ? "open" : t->status == '-' ? "cancelled" : "done");
+            jkey("when", 0);
+            jstr(task_when(t, today));
+            putchar('}');
+        } else {
+            printf("%-8s  %-10s  %s:%zu  %s\n", task_when(t, today), date, n->rel,
+                   t->line, t->text);
+        }
+    }
+    if (c->json)
+        puts("]");
+    tasks_free(&tv);
+    return 0;
+}
+
+/* Runs notify-send; returns its exit status (127 if it is not installed). */
+static int notify(const char *title, const char *body)
+{
+    pid_t pid = fork();
+    if (pid < 0)
+        return -1;
+    if (pid == 0) {
+        execlp("notify-send", "notify-send", "--app-name=cnotes", "--icon=cnotes",
+               title, body, (char *)NULL);
+        _exit(127);
+    }
+    int st;
+    if (waitpid(pid, &st, 0) < 0)
+        return -1;
+    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+static int cmd_remind(const Ctx *c, const Vault *v)
+{
+    if (need_args(c, 0, "remind") != 0)
+        return 2;
+    TaskVec tv = {0};
+    tasks_collect(v, c->set->template_folder, 0, &tv);
+    int today = tasks_today(time(NULL));
+    size_t due = 0, late = 0;
+    Buf body = {0};
+    for (size_t i = 0; i < tv.len; i++) {
+        const Task *t = &tv.items[i];
+        if (!t->due || t->due > today)
+            continue;
+        if (t->due < today)
+            late++;
+        else
+            due++;
+        if (due + late > 10)
+            continue;
+        if (body.len)
+            buf_adds(&body, "\n");
+        buf_adds(&body, "\u2022 ");
+        buf_adds(&body, t->text[0] ? t->text : v->notes[t->note].title);
+        if (t->due < today) {
+            char date[16];
+            tasks_fmt_date(t->due, date);
+            buf_adds(&body, "  (overdue, ");
+            buf_adds(&body, date);
+            buf_adds(&body, ")");
+        }
+    }
+    tasks_free(&tv);
+    if (due + late == 0) {
+        buf_free(&body);
+        return 0;                       /* nothing to say: stay quiet */
+    }
+    if (due + late > 10) {
+        char more[64];
+        snprintf(more, sizeof more, "\n\u2026and %zu more", due + late - 10);
+        buf_adds(&body, more);
+    }
+    char title[128];
+    if (due && late)
+        snprintf(title, sizeof title, "cnotes: %zu task%s due today, %zu overdue",
+                 due, due == 1 ? "" : "s", late);
+    else if (due)
+        snprintf(title, sizeof title, "cnotes: %zu task%s due today", due, due == 1 ? "" : "s");
+    else
+        snprintf(title, sizeof title, "cnotes: %zu overdue task%s", late, late == 1 ? "" : "s");
+    printf("%s\n%s\n", title, body.s);
+    fflush(stdout);
+    int r = notify(title, body.s);
+    buf_free(&body);
+    if (r == 127) {
+        fprintf(stderr, "cnotes: notify-send not found (Fedora: sudo dnf install libnotify)\n");
+        return 1;
+    }
+    if (r != 0) {
+        fprintf(stderr, "cnotes: the desktop notification failed (notify-send exit %d)\n", r);
+        return 1;
+    }
+    return 0;
+}
+
 static int in_template_folder(const Settings *s, const char *rel)
 {
     size_t fl = strlen(s->template_folder);
@@ -583,6 +723,7 @@ static const struct {
     { "new", cmd_new },           { "rename", cmd_rename },
     { "delete", cmd_delete },
     { "check", cmd_check },       { "dump", cmd_dump },
+    { "tasks", cmd_tasks },       { "remind", cmd_remind },
     { "config", NULL },
 };
 
@@ -597,7 +738,7 @@ static long find_command(const char *name)
 int main(int argc, char **argv)
 {
     const char *vault_opt = NULL, *tpl = NULL;
-    int json = 0, dry = 0, opts_done = 0;
+    int json = 0, dry = 0, all = 0, opts_done = 0;
     char **pos = calloc((size_t)argc + 1, sizeof *pos);
     int npos = 0;
     if (!pos)
@@ -611,6 +752,8 @@ int main(int argc, char **argv)
             opts_done = 1;
         } else if (!strcmp(a, "--json")) {
             json = 1;
+        } else if (!strcmp(a, "--all")) {
+            all = 1;
         } else if (!strcmp(a, "--dry-run")) {
             dry = 1;
         } else if (!strcmp(a, "-V") || !strcmp(a, "--vault") ||
@@ -691,7 +834,7 @@ int main(int argc, char **argv)
         }
     }
 
-    Ctx c = { root, &set, json, dry, tpl, cmd >= 0 ? npos - 1 : 0,
+    Ctx c = { root, &set, json, dry, all, tpl, cmd >= 0 ? npos - 1 : 0,
               cmd >= 0 ? pos + 1 : pos };
     int rc;
     if (cmd < 0) {

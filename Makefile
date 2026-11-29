@@ -6,9 +6,11 @@ LDLIBS   += -lncursesw
 PREFIX   ?= /usr/local
 BINDIR   ?= $(PREFIX)/bin
 MANDIR   ?= $(PREFIX)/share/man/man1
+ICONDIR  ?= $(PREFIX)/share/icons/hicolor/scalable/apps
+REMIND_AT ?= 08:00
 
 CORE = src/util.c src/vault.c src/links.c src/search.c src/meta.c src/ops.c \
-       src/json.c src/datefmt.c src/config.c
+       src/json.c src/datefmt.c src/config.c src/tasks.c
 SRC  = src/main.c $(CORE) src/ui_tui.c
 OBJ  = $(SRC:.c=.o)
 
@@ -50,17 +52,27 @@ test:
 
 # make install [PREFIX=/usr/local] [DESTDIR=staging-dir]
 install: cnotes
-	install -d "$(DESTDIR)$(BINDIR)" "$(DESTDIR)$(MANDIR)"
+	install -d "$(DESTDIR)$(BINDIR)" "$(DESTDIR)$(MANDIR)" "$(DESTDIR)$(ICONDIR)"
 	install -m 755 cnotes "$(DESTDIR)$(BINDIR)/cnotes"
 	install -m 644 cnotes.1 "$(DESTDIR)$(MANDIR)/cnotes.1"
+	install -m 644 docs/icon/cnotes.svg "$(DESTDIR)$(ICONDIR)/cnotes.svg"
 
 uninstall:
-	rm -f "$(DESTDIR)$(BINDIR)/cnotes" "$(DESTDIR)$(MANDIR)/cnotes.1"
+	rm -f "$(DESTDIR)$(BINDIR)/cnotes" "$(DESTDIR)$(MANDIR)/cnotes.1" \
+	      "$(DESTDIR)$(ICONDIR)/cnotes.svg"
+
+# Daily desktop reminder of tasks due today (systemd user timer; no sudo):
+#   make install-reminder [VAULT=~/notes] [REMIND_AT=08:00]
+install-reminder:
+	@BIN="$(BINDIR)/cnotes" VAULT="$(VAULT)" REMIND_AT="$(REMIND_AT)" sh tools/reminder.sh install
+
+uninstall-reminder:
+	@sh tools/reminder.sh uninstall
 
 clean:
 	rm -f $(OBJ) $(OBJ:.o=.d) cnotes tests/unit .build-flags
 
 -include $(OBJ:.o=.d)
 
-.PHONY: check-deps debug test install uninstall clean FORCE
+.PHONY: check-deps debug test install uninstall install-reminder uninstall-reminder clean FORCE
 FORCE:

@@ -4,6 +4,17 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added
+- Tasks: any `- [ ]` line in any note is a task, with an optional due date
+  `[due:: 2026-12-01]` or `📅 2026-12-01` (Obsidian Tasks format). `a` opens
+  a task list (overdue, today, upcoming, undated); `x` ticks a task off in its
+  file, `Enter` opens its note. cnotes says on startup when tasks are due.
+- `cnotes tasks [--all] [--json]` lists them on the command line.
+- `cnotes remind` shows a desktop notification of tasks due today or overdue,
+  and `make install-reminder` runs it every morning with a systemd user timer
+  (`REMIND_AT=` sets the time; it catches up at login).
+- `make install` also installs the icon, used by the notification.
+
 ### Changed
 - Deleting (`D`) now asks in a box in the middle of the screen, showing the
   note's name, how many notes link to it and where it goes. The question used

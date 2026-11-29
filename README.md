@@ -53,7 +53,7 @@ program (needs pyte and Pillow).
     t             tag pane (Enter filters)     Esc              clear search / close tags
     e             edit                         n / N            new note / from template
     d             today's daily note           R                rename + update links
-    D             delete (to .trash; asks)
+    D             delete (to .trash; asks)     a                tasks; x ticks one off
     r             reload                       q                quit
 In the quick switcher, Enter opens the top match, or creates the note if
 nothing matches. In prompts, Ctrl-U clears the line.
@@ -70,6 +70,8 @@ nothing matches. In prompts, Ctrl-U clears the line.
       rename OLD NEW [--dry-run] rename and rewrite links
       delete NOTE [--dry-run]    move to the vault's .trash (delete_mode = permanent: remove)
       check                      broken links and orphans; exit 1 if any broken
+      tasks [--all]              open tasks by due date (--all adds done ones)
+      remind                     desktop notification of tasks due today or overdue
       config                     settings in effect and where they came from
 NOTE can be a title, a path inside the vault, or an alias. `--json` output is
 always valid UTF-8 JSON. Handy combinations:
@@ -81,6 +83,20 @@ always valid UTF-8 JSON. Handy combinations:
 The vault is `--vault`, else `$CNOTES_VAULT`, else `vault =` in the config file,
 else the current directory. `cnotes DIR` opens the UI on DIR, so a vault folder
 named like a command (say `list`) needs `--vault list`.
+
+## Tasks and reminders
+Any `- [ ]` line in any note is a task; `- [x]` is done. Give it a due date
+with `[due:: 2026-12-01]` or `📅 2026-12-01` (the Obsidian Tasks plugin's
+format, so tasks work in both programs). Press `a` for the task list, `x` to
+tick one off; `cnotes tasks` prints the list.
+
+For a desktop notification every morning of tasks due that day (Linux desktop,
+needs `notify-send`), run once, **without** sudo:
+
+    make install-reminder VAULT=~/notes [REMIND_AT=08:00]
+
+It installs a systemd user timer that runs `cnotes remind`, and catches up
+at login if the computer was off. `make uninstall-reminder` removes it.
 
 ## Obsidian compatibility
 Read from the vault's `.obsidian` folder when present:

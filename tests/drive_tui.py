@@ -193,6 +193,27 @@ pos = [(y, x) for y in range(1, 20) for x in range(37, COLS)
 check("accented search highlights ÉTÉ for été", bool(pos), text()[:300])
 send(ESC)
 
+# task list: a opens it, x ticks a task off in the file, Enter opens the note
+today_iso = time.strftime("%Y-%m-%d")
+open(os.path.join(vault, "Chores.md"), "w").write(
+    "# Chores\n- [ ] Take out the bins [due:: %s]\n- [ ] Fix the gate\n" % today_iso)
+send("r", 0.4)
+send("a")
+check("task list opens", "Tasks (" in text() and "Take out the bins" in text() and "today" in text())
+send("x", 0.5)
+check("x ticks it off in the file",
+      "- [x] Take out the bins" in open(os.path.join(vault, "Chores.md")).read())
+check("ticked task leaves the list",
+      not any("Take out the bins" in row(y) for y in range(ROWS - 1))
+      and "done: Take out the bins" in status(), status())
+for _ in range(30):                       # move to "Fix the gate"
+    if any("Fix the gate" in row(y) and scr.buffer[y][row(y).find("Fix the gate")].reverse
+           for y in range(ROWS)):
+        break
+    send("j", 0.05)
+send(ENTER, 0.3)
+check("Enter opens the task's note", row(0)[37:].lstrip().startswith("Chores"), row(0))
+
 # resize to a tiny terminal and back
 scr.resize(10, 40)                                      # resize the model first
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 10, 40, 0, 0))

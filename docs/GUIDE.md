@@ -13,11 +13,12 @@ command. For the complete reference, see `man cnotes`.
 - [6. Tags](#6-tags)
 - [7. Finding things](#7-finding-things)
 - [8. Daily notes](#8-daily-notes)
-- [9. Templates](#9-templates)
-- [10. Folders, renaming and deleting](#10-folders-renaming-and-deleting)
-- [11. Settings](#11-settings)
-- [12. Using cnotes from scripts](#12-using-cnotes-from-scripts)
-- [13. Using it with Obsidian](#13-using-it-with-obsidian)
+- [9. Tasks and reminders](#9-tasks-and-reminders)
+- [10. Templates](#10-templates)
+- [11. Folders, renaming and deleting](#11-folders-renaming-and-deleting)
+- [12. Settings](#12-settings)
+- [13. Using cnotes from scripts](#13-using-cnotes-from-scripts)
+- [14. Using it with Obsidian](#14-using-it-with-obsidian)
 - [Troubleshooting](#troubleshooting)
 - [Cheat sheet](#cheat-sheet)
 
@@ -88,7 +89,7 @@ it uses **nano**, which shows its keys along the bottom of the screen. The two
 you need: `Ctrl-O` then `Enter` saves, `Ctrl-X` closes.
 
 Prefer something else? Set it in `~/.bashrc` (for example `export EDITOR=vim`)
-or in the settings file described in [section 11](#11-settings).
+or in the settings file described in [section 12](#12-settings).
 
 ## 4. Your first note
 
@@ -189,9 +190,57 @@ Press `d` to open today's note, named after the date, for example
 again. It is a good place for a to-do list, or a log of what you worked on, with
 links to the notes involved.
 
-To keep daily notes in their own folder, see [section 11](#11-settings).
+To keep daily notes in their own folder, see [section 12](#12-settings).
 
-## 9. Templates
+## 9. Tasks and reminders
+
+A **task** is a checkbox line in any note. You don't need a tag or a special
+note for it:
+
+```markdown
+- [ ] Call the plumber [due:: 2026-12-01]
+- [ ] Buy milk
+- [x] Paint the shed
+```
+
+`- [ ]` is a task to do, `- [x]` a task done. `[due:: 2026-12-01]` gives it a
+due date (year-month-day). `📅 2026-12-01` means the same; that is how
+Obsidian's Tasks plugin writes it, but the bracket form is easier to type.
+
+**See your tasks**: press `a`. The list shows every open task in the vault,
+overdue ones first (red), then today's (yellow), then upcoming ones and those
+without a date. `j`/`k` move, `x` ticks a task off (it becomes `- [x]` in the
+note), `Enter` opens the note it is in, `Esc` closes the list. When you open
+cnotes and something is due, the bottom line says so.
+
+From the command line, `cnotes tasks` prints the same list.
+
+### A daily reminder
+
+cnotes can only tell you about tasks while it is open. To be reminded even
+when it isn't, install the daily reminder, once. It needs `notify-send`, which
+most Fedora desktops already have:
+
+```sh
+sudo dnf install libnotify               # only if notify-send is missing
+cd ~/Git/cnotes                          # where you built cnotes
+make install-reminder VAULT=~/notes
+```
+
+Run it **without** `sudo`: the reminder belongs to your account. From then on,
+every morning at 8:00 a desktop notification lists the tasks due that day and
+any that are overdue; on days with nothing due it stays quiet. If the computer
+is off at 8:00, the reminder comes when you next log in.
+
+- Another time: `make install-reminder VAULT=~/notes REMIND_AT=07:30`
+  (run it again to change it).
+- Try it now: `systemctl --user start cnotes-remind.service`
+- Remove it: `make uninstall-reminder`
+
+Reminders are by day, not by hour, and need a Linux desktop: they don't work
+under WSL on Windows or on a machine without a desktop.
+
+## 10. Templates
 
 A **template** is a note that new notes start from. Templates live in the
 `templates` folder.
@@ -225,9 +274,9 @@ new note starts with `# Budget review` and today's date filled in.
 Date formats use the same letters as Obsidian: `YYYY` year, `MM` month number,
 `MMMM` month name, `DD` day, `Do` day with "th", `dddd` weekday, `HH:mm` time.
 
-To make daily notes start from a template, see [section 11](#11-settings).
+To make daily notes start from a template, see [section 12](#12-settings).
 
-## 10. Folders, renaming and deleting
+## 11. Folders, renaming and deleting
 
 **Folders.** Type a path when creating a note, such as `recipes/Soup`, and the
 folder is made for you. Links to it can be `[[Soup]]` or `[[recipes/Soup]]`.
@@ -260,12 +309,12 @@ mv ~/notes/.trash/Groceries.md ~/notes/
 then press `r` in cnotes to reload. Links to a deleted note turn red, and come
 back to life when the note does. To empty the trash, delete the `.trash`
 folder. If you'd rather delete for good straight away, see
-[section 11](#11-settings).
+[section 12](#12-settings).
 
 **Edits made elsewhere.** If you change notes outside cnotes, for example in
 another editor or with a sync tool, press `r` to reload.
 
-## 11. Settings
+## 12. Settings
 
 cnotes works without any settings. To change its behaviour, create the file
 `~/.config/cnotes/config`:
@@ -298,7 +347,7 @@ cnotes config
 A misspelt setting is reported with its line number rather than silently
 ignored.
 
-## 12. Using cnotes from scripts
+## 13. Using cnotes from scripts
 
 Everything the screen does, the command line can do too, which makes cnotes
 easy to combine with other tools:
@@ -313,13 +362,14 @@ cnotes tags                      # every tag and how many notes have it
 cnotes check                     # broken links, and notes nothing links to
 cnotes rename Groceries "Shopping list"
 cnotes delete "Call the plumber" # moves it to .trash
+cnotes tasks                     # open tasks, overdue and today's first
 ```
 
 Add `--json` to any of them for output other programs can read, and
 `--vault ~/other-notes` to use a different vault. `cnotes --help` lists them
 all.
 
-## 13. Using it with Obsidian
+## 14. Using it with Obsidian
 
 cnotes understands Obsidian vaults: point it at the same folder and both
 programs work on the same files. It reads Obsidian's own settings for daily
@@ -375,6 +425,7 @@ what you expected, and what happened.
 | `n` | new note (`folder/Name` makes the folder) |
 | `N` | new note from a template |
 | `d` | today's daily note |
+| `a` | tasks; `x` ticks one off |
 | `o` or `Ctrl-P` | jump to a note by name |
 | `/` | search text, or `#tag` |
 | `t` | tag list |

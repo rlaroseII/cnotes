@@ -16,12 +16,13 @@
 #include "meta.h"
 #include "ops.h"
 #include "search.h"
+#include "tasks.h"
 #include "util.h"
 #include "vault.h"
 
 enum { FOCUS_LIST, FOCUS_BACK, FOCUS_LINKS, FOCUS_COUNT };
 enum { MODE_NORMAL, MODE_SEARCH, MODE_NEW, MODE_RENAME, MODE_PICK, MODE_SWITCH,
-       MODE_HELP, MODE_DELETE };
+       MODE_HELP, MODE_DELETE, MODE_AGENDA };
 enum { CP_LINK = 1, CP_MISSING, CP_HEAD, CP_CODE, CP_LIST, CP_HIT };
 enum { STYLE_PLAIN, STYLE_MISSING, STYLE_ATTACH };
 
@@ -49,6 +50,8 @@ typedef struct {
     IdxVec sw;              /* quick switcher results */
     char delname[512];      /* note awaiting delete confirmation */
     size_t delback;         /* how many notes link to it */
+    TaskVec agenda;         /* open tasks, while the task list is open */
+    size_t agsel;
     size_t swsel;
     int focus, mode;
     char query[256];        /* active search filter */
@@ -832,6 +835,7 @@ static const char *const HELP[] = {
     "  e                edit in your editor",
     "  n, N             new note, new note from a template",
     "  d                today's daily note",
+    "  a                tasks: overdue, today, upcoming; x ticks one off",
     "  R                rename and update links to it",
     "  D                delete (moves it to the vault's .trash folder)",
     "  r                reload from disk",
@@ -840,6 +844,154 @@ static const char *const HELP[] = {
 };
 
 /* Delete confirmation, in the middle of the screen so it cannot be missed. */
+/* ------------------------------------------------------------ task list */
+
+static void agenda_load(App *a)
+{
+    tasks_free(&a->agenda);
+    tasks_collect(&a->vault, a->set->template_folder, 0, &a->agenda);
+    if (a->agsel >= a->agenda.len)
+        a->agsel = a->agenda.len ? a->agenda.len - 1 : 0;
+}
+
+/* "2 tasks due today, 1 overdue", or "" when nothing is due. */
+static void due_summary(App *a, char *out, size_t n)
+{
+    TaskVec tv = {0};
+    tasks_collect(&a->vault, a->set->template_folder, 0, &tv);
+    int today = tasks_today(time(NULL));
+    size_t due = 0, late = 0;
+    for (size_t i = 0; i < tv.len; i++) {
+        if (tv.items[i].due && tv.items[i].due < today)
+            late++;
+        else if (tv.items[i].due == today)
+            due++;
+    }
+    tasks_free(&tv);
+    out[0] = '\0';
+    if (due && late)
+        snprintf(out, n, "%zu task%s due today, %zu overdue", due, due == 1 ? "" : "s", late);
+    else if (due)
+        snprintf(out, n, "%zu task%s due today", due, due == 1 ? "" : "s");
+    else if (late)
+        snprintf(out, n, "%zu overdue task%s", late, late == 1 ? "" : "s");
+}
+
+static void tick_task(App *a)
+{
+    if (a->agsel >= a->agenda.len)
+        return;
+    const Task *t = &a->agenda.items[a->agsel];
+    char err[400] = "", *text = xstrdup(t->text);
+    char *rel = xstrdup(a->vault.notes[t->note].rel);
+    if (tasks_set_done(&a->vault, t, 1, err, sizeof err) != 0) {
+        snprintf(a->msg, sizeof a->msg, "%s", err);
+    } else {
+        reload(a, rel);
+        snprintf(a->msg, sizeof a->msg, "done: %s", text);
+    }
+    agenda_load(a);
+    free(text);
+    free(rel);
+}
+
+static void draw_agenda(const App *a, int rows, int cols)
+{
+    int w = cols - 4 < 96 ? cols - 4 : 96;
+    int h = rows - 4;
+    int y = 1, x = (cols - w) / 2;
+    char title[80];
+    snprintf(title, sizeof title, " Tasks (%zu open) ", a->agenda.len);
+    draw_box(y, x, h, w, title);
+    int shown = h - 3;
+    attron(A_DIM);
+    put(y + h - 2, x + 2, w - 4, "j/k move  x done  Enter open the note  Esc close");
+    attroff(A_DIM);
+    if (a->agenda.len == 0) {
+        put(y + 2, x + 3, w - 6, "No open tasks. A task is a line like:");
+        attron(COLOR_PAIR(CP_CODE));
+        put(y + 4, x + 5, w - 8, "- [ ] Call the plumber [due:: 2026-12-01]");
+        attroff(COLOR_PAIR(CP_CODE));
+        return;
+    }
+    int today = tasks_today(time(NULL));
+    size_t first = a->agsel >= (size_t)shown ? a->agsel - (size_t)shown + 1 : 0;
+    for (int r = 0; r < shown && first + (size_t)r < a->agenda.len; r++) {
+        size_t i = first + (size_t)r;
+        const Task *t = &a->agenda.items[i];
+        int ry = y + 1 + r, sel = i == a->agsel;
+        char when[16] = "";
+        int wattr = A_DIM;
+        if (t->due && t->due < today) {
+            snprintf(when, sizeof when, "overdue");
+            wattr = COLOR_PAIR(CP_MISSING) | A_BOLD;
+        } else if (t->due == today) {
+            snprintf(when, sizeof when, "today");
+            wattr = COLOR_PAIR(CP_HEAD) | A_BOLD;
+        } else if (t->due) {
+            tasks_fmt_date(t->due, when);
+        }
+        if (sel)
+            attron(A_REVERSE);
+        mvprintw(ry, x + 1, "%*s", w - 2, "");
+        if (!sel)
+            attron(wattr);
+        put(ry, x + 2, 10, when);
+        if (!sel)
+            attroff(wattr);
+        const char *name = a->vault.notes[t->note].title;
+        int nw = ulen(name) + 2;
+        if (nw > (w - 16) / 3)
+            nw = (w - 16) / 3;
+        if (t->text[0]) {
+            put(ry, x + 14, w - 16 - nw, t->text);
+        } else {
+            if (!sel)
+                attron(A_DIM);
+            put(ry, x + 14, w - 16 - nw, "(empty task)");
+            if (!sel)
+                attroff(A_DIM);
+        }
+        if (!sel)
+            attron(A_DIM);
+        put(ry, x + w - 2 - nw, nw, name);
+        if (!sel)
+            attroff(A_DIM);
+        if (sel)
+            attroff(A_REVERSE);
+    }
+}
+
+static void key_agenda(App *a, int ch)
+{
+    switch (ch) {
+    case 'j': case KEY_DOWN:
+        if (a->agsel + 1 < a->agenda.len)
+            a->agsel++;
+        break;
+    case 'k': case KEY_UP:
+        if (a->agsel > 0)
+            a->agsel--;
+        break;
+    case 'x':
+        tick_task(a);
+        break;
+    case '\n': case KEY_ENTER:
+        if (a->agsel < a->agenda.len) {
+            size_t note = a->agenda.items[a->agsel].note;
+            a->tagview = 0;
+            a->query[0] = '\0';
+            refilter(a);
+            select_note(a, note);
+        }
+        /* fall through */
+    case 27: case 'q': case 'a':
+        a->mode = MODE_NORMAL;
+        tasks_free(&a->agenda);
+        break;
+    }
+}
+
 static void draw_delete(const App *a, int rows, int cols)
 {
     char links[96] = "";
@@ -1009,7 +1161,7 @@ static void draw(App *a, int *cy, int *cx)
         else
             snprintf(bar, sizeof bar,
                      " Enter open  Tab pane  o find  / search  t tags  n new  "
-                     "d daily  ? more keys  q quit");
+                     "d daily  a tasks  ? more keys  q quit");
     }
     attron(A_REVERSE);
     mvprintw(rows - 1, 0, "%*s", cols, "");
@@ -1026,6 +1178,8 @@ static void draw(App *a, int *cy, int *cx)
         draw_switch(a, rows, cols, cy, cx);
     } else if (a->mode == MODE_HELP) {
         draw_help(rows, cols);
+    } else if (a->mode == MODE_AGENDA) {
+        draw_agenda(a, rows, cols);
     } else if (a->mode == MODE_DELETE) {
         draw_delete(a, rows, cols);
     }
@@ -1268,6 +1422,11 @@ static int key_normal(App *a, int ch)
         a->tagview = !a->tagview;
         a->focus = FOCUS_LIST;
         break;
+    case 'a':
+        a->agsel = 0;
+        agenda_load(a);
+        a->mode = MODE_AGENDA;
+        break;
     case 'd':
         open_daily(a);
         break;
@@ -1309,6 +1468,10 @@ int tui_run(const char *root, const Settings *set)
     vault_tags(&a.vault, &a.tagnames, &a.tagcounts);
     refilter(&a);
     recompute(&a);
+    char due[96];
+    due_summary(&a, due, sizeof due);
+    if (due[0])
+        snprintf(a.msg, sizeof a.msg, "%s: press a to see them", due);
 
     initscr();
     cbreak();
@@ -1343,6 +1506,7 @@ int tui_run(const char *root, const Settings *set)
             continue;
         switch (a.mode) {
         case MODE_HELP:   a.mode = MODE_NORMAL; break;
+        case MODE_AGENDA: key_agenda(&a, ch); break;
         case MODE_DELETE:
             a.mode = MODE_NORMAL;
             if (ch == 'y' || ch == 'Y')
@@ -1367,6 +1531,7 @@ int tui_run(const char *root, const Settings *set)
     sv_free(&a.tagnames);
     iv_free(&a.tagcounts);
     sv_free(&a.picks);
+    tasks_free(&a.agenda);
     free(a.root);
     return 0;
 }

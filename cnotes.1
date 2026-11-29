@@ -83,6 +83,25 @@ it is removed for good. Prints how many notes linked to it.
 Lists broken links (with line numbers) and orphan notes. Exits 1 if any link
 is broken.
 .TP
+.B tasks
+Open tasks, dated ones first by due date, each with its note and line number
+and marked
+.BR overdue ,
+.B today
+or
+.BR upcoming .
+With
+.B \-\-all
+done and cancelled tasks are listed too. See
+.BR TASKS .
+.TP
+.B remind
+If tasks are due today or overdue, prints them and shows a desktop
+notification with
+.BR notify\-send (1);
+otherwise does nothing. Meant to run from a timer: see
+.BR TASKS .
+.TP
 .B config
 Shows the settings in effect.
 .TP
@@ -99,6 +118,11 @@ Vault to use.
 .TP
 .B \-\-json
 Machine-readable output (valid UTF-8 JSON).
+.TP
+.B \-\-all
+With
+.BR tasks :
+include done and cancelled tasks.
 .TP
 .B \-\-dry\-run
 With
@@ -143,6 +167,11 @@ Tag pane; Enter filters by the tag.
 .B Esc
 Clear the search or close the tag pane.
 .TP
+.B a
+Task list: overdue, today's, upcoming and undated open tasks.
+.B x
+ticks the selected one off, Enter opens its note.
+.TP
 .B e n N d R D r q
 Edit, new note, new note from a template, daily note, rename, delete (asks
 first), reload, quit.
@@ -157,6 +186,32 @@ matches the end of its path. A frontmatter alias matches only when no file
 name does. When several notes match, the one with the shortest path wins.
 Links to images, PDFs, audio, video and canvases are attachments. Links in
 code blocks and inline code are ignored.
+.SH TASKS
+A task is a checkbox line in any note:
+.B "\- [ ] text"
+is open,
+.B "\- [x] text"
+done and
+.B "\- [\-] text"
+cancelled; any list marker works. A due date is written
+.B [due:: YYYY\-MM\-DD]
+or, as the Obsidian Tasks plugin does, as the calendar emoji followed by the
+date. Checkboxes in code blocks, the frontmatter and the template folder are
+not tasks.
+.PP
+The daily reminder is a systemd user timer that runs
+.BR "cnotes remind" .
+Install it from the source folder, without
+.BR sudo :
+.PP
+.RS
+.nf
+make install\-reminder VAULT=~/notes [REMIND_AT=08:00]
+make uninstall\-reminder
+.fi
+.RE
+.PP
+If the computer is off at that time, the reminder runs at the next login.
 .SH CONFIGURATION
 Settings come from three layers; later layers win, key by key: built-in
 defaults (Obsidian's), the configuration file, then the vault's
@@ -226,6 +281,9 @@ is used if installed, else
 Configuration file
 .RB ( $XDG_CONFIG_HOME/cnotes/config
 when that variable is set).
+.TP
+.I ~/.config/systemd/user/cnotes\-remind.timer\fR, \fPcnotes\-remind.service
+The daily reminder, when installed.
 .SH EXIT STATUS
 0 on success; 1 on failure, or when
 .B check
@@ -236,6 +294,7 @@ $EDITOR "$(cnotes daily)"
 cnotes search TODO | fzf
 cnotes \-\-vault ~/notes check || echo "broken links"
 cnotes rename "Old name" "New name" \-\-dry\-run
+cnotes tasks
 .fi
 .SH SEE ALSO
 The beginner's guide,

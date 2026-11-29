@@ -223,6 +223,73 @@ has "rename finds both spellings" "$R" "(2 links in 1 note)"
 has "lowercase link rewritten"    "$(cat "$T/u/Notes.md")" "[[Bistro]]"
 has "uppercase link rewritten"    "$(cat "$T/u/Notes.md")" "[[Bistro#Menu]]"
 
+# ------------------------------------------------------------------- tasks
+mkdir -p "$T/k/templates"
+Y=$(date -d yesterday +%F); N=$(date -d '+3 days' +%F)
+cat > "$T/k/To-do.md" <<EOF2
+---
+tags: [todo]
+---
+# To-do
+- [ ] Call the plumber 📅 $today
+- [ ] Renew registration [due:: $Y]
+* [ ] Pay rent 📅️ $N
+1. [ ] Buy milk
+- [x] Paint the shed 📅 $Y
+- [-] Cancelled [due:: $today]
+- [ ]no space: not a task
+- [ ] Bad date 📅 2026-02-30
+\`\`\`
+- [ ] In a code block 📅 $today
+\`\`\`
+EOF2
+printf -- '- [ ] Template task 📅 %s\n' "$today" > "$T/k/templates/daily.md"
+KV="./cnotes --vault $T/k"
+K=$($KV tasks)
+has   "task overdue"            "$K" "overdue   $Y  To-do:6  Renew registration"
+has   "task today (📅)"         "$K" "today     $today  To-do:5  Call the plumber"
+has   "task upcoming (📅️ VS16)" "$K" "upcoming  $N  To-do:7  Pay rent"
+has   "task without a date"     "$K" "To-do:8  Buy milk"
+has   "invalid date kept as text" "$K" "Bad date 📅 2026-02-30"
+hasnt "done tasks hidden"       "$K" "Paint the shed"
+hasnt "cancelled hidden"        "$K" "Cancelled"
+hasnt "code block ignored"      "$K" "In a code block"
+hasnt "template ignored"        "$K" "Template task"
+hasnt "[ ]no space ignored"     "$K" "no space"
+[ "$(printf '%s\n' "$K" | head -1 | cut -c1-7)" = "overdue" ] && ok "sorted by date" || bad "sort order"
+has   "--all shows done"        "$($KV tasks --all)" "done      $Y  To-do:9  Paint the shed"
+json  "tasks --json"            "$($KV tasks --json)"
+
+mkdir -p "$T/bin"
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/notify.args"\n' "$T" > "$T/bin/notify-send"
+chmod +x "$T/bin/notify-send"
+R=$(PATH="$T/bin:$PATH" $KV remind); rc=$?
+[ $rc -eq 0 ] && ok "remind exit 0" || bad "remind exit $rc"
+has "remind title"              "$R" "cnotes: 1 task due today, 1 overdue"
+has "remind lists overdue"      "$R" "Renew registration  (overdue, $Y)"
+has "notification sent"         "$(cat "$T/notify.args")" "cnotes: 1 task due today, 1 overdue"
+has "notification icon"         "$(cat "$T/notify.args")" "--icon=cnotes"
+rm -f "$T/notify.args"
+R=$(PATH="$T/bin:$PATH" ./cnotes --vault "$T/plain" remind); rc=$?
+[ $rc -eq 0 ] && [ -z "$R" ] && [ ! -f "$T/notify.args" ] && ok "nothing due: silent" || bad "remind not silent"
+E=$(PATH=/nonexistent ./cnotes --vault "$T/k" remind 2>&1 >/dev/null); rc=$?
+[ $rc -eq 1 ] && ok "no notify-send exits 1" || bad "no notify-send exit $rc"
+has "no notify-send hint"       "$E" "sudo dnf install libnotify"
+
+# reminder installer (writes unit files only; no systemd here)
+U="$T/units"
+E=$(PATH="$T/bin:$PATH" NO_SYSTEMCTL=1 UNIT_DIR="$U" BIN="$PWD/cnotes" VAULT="$T/k" \
+    REMIND_AT=07:30 sh tools/reminder.sh install)
+has "installer reports"         "$E" "every day at 07:30"
+has "timer at 07:30"            "$(cat "$U/cnotes-remind.timer")" "OnCalendar=*-*-* 07:30:00"
+has "timer catches up"          "$(cat "$U/cnotes-remind.timer")" "Persistent=true"
+has "service runs remind"       "$(cat "$U/cnotes-remind.service")" "ExecStart=\"$PWD/cnotes\" --vault \"$T/k\" remind"
+E=$(PATH="$T/bin:$PATH" NO_SYSTEMCTL=1 UNIT_DIR="$U" BIN="$PWD/cnotes" VAULT="$T/k" \
+    REMIND_AT=8am sh tools/reminder.sh install); rc=$?
+[ $rc -ne 0 ] && ok "bad time refused" || bad "bad time accepted"
+NO_SYSTEMCTL=1 UNIT_DIR="$U" sh tools/reminder.sh uninstall >/dev/null
+[ ! -f "$U/cnotes-remind.timer" ] && ok "uninstall removes units" || bad "uninstall left units"
+
 # ------------------------------------------------------------------ delete
 cp -r sample-vault "$T/d"
 DV="./cnotes --vault $T/d"

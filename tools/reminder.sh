@@ -1,0 +1,117 @@
+#!/bin/sh
+# Installs or removes the daily cnotes reminder: a systemd user timer that
+# runs `cnotes remind`, which shows a desktop notification of tasks due today
+# or overdue. Used by `make install-reminder` and `make uninstall-reminder`.
+#
+#   tools/reminder.sh install     tools/reminder.sh uninstall
+#
+# Settings (environment): BIN (cnotes binary), VAULT (default: your configured
+# vault), REMIND_AT (HH:MM, default 08:00). For tests: UNIT_DIR, NO_SYSTEMCTL=1.
+set -eu
+
+UNIT_DIR=${UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}
+SERVICE=cnotes-remind.service
+TIMER=cnotes-remind.timer
+systemctl_user() {
+    [ "${NO_SYSTEMCTL:-}" = 1 ] && return 0
+    systemctl --user "$@"
+}
+
+if [ "$(id -u)" = 0 ] && [ "${NO_SYSTEMCTL:-}" != 1 ]; then
+    echo "Run this without sudo: the reminder belongs to your user account."
+    echo "  make install-reminder"
+    exit 1
+fi
+
+case "${1:-}" in
+uninstall)
+    systemctl_user disable --now "$TIMER" 2>/dev/null || true
+    rm -f "$UNIT_DIR/$SERVICE" "$UNIT_DIR/$TIMER"
+    systemctl_user daemon-reload
+    echo "Daily reminder removed."
+    exit 0
+    ;;
+install) ;;
+*)
+    echo "usage: $0 install|uninstall" >&2
+    exit 2
+    ;;
+esac
+
+BIN=${BIN:-/usr/local/bin/cnotes}
+REMIND_AT=${REMIND_AT:-08:00}
+
+if [ ! -x "$BIN" ]; then
+    echo "cnotes is not installed at $BIN. Install it first:  sudo make install"
+    exit 1
+fi
+if ! command -v notify-send >/dev/null 2>&1; then
+    echo "notify-send is missing. Install it first:"
+    echo "  Fedora/RHEL:   sudo dnf install libnotify"
+    echo "  Debian/Ubuntu: sudo apt install libnotify-bin"
+    exit 1
+fi
+case "$REMIND_AT" in
+[01][0-9]:[0-5][0-9] | 2[0-3]:[0-5][0-9]) ;;
+*)
+    echo "REMIND_AT must be a time like 08:00 or 17:30, not '$REMIND_AT'."
+    exit 1
+    ;;
+esac
+
+# The vault: VAULT=..., else whatever cnotes itself would open.
+if [ -z "${VAULT:-}" ]; then
+    VAULT=$("$BIN" config | sed -n 's/^vault  *//p')
+fi
+case "$VAULT" in
+"~") VAULT=$HOME ;;
+"~/"*) VAULT=$HOME/${VAULT#"~/"} ;;
+esac
+if [ -z "$VAULT" ] || [ "$VAULT" = "." ]; then
+    echo "Which vault should the reminder check? Name it, for example:"
+    echo "  make install-reminder VAULT=~/notes"
+    echo "(or set  vault = ~/notes  in ~/.config/cnotes/config)"
+    exit 1
+fi
+if [ ! -d "$VAULT" ]; then
+    echo "The vault folder '$VAULT' does not exist."
+    exit 1
+fi
+VAULT=$(cd "$VAULT" && pwd)
+
+case "$VAULT$BIN" in
+*'"'* | *'\'* | *'%'*)
+    echo "The vault path contains a character systemd cannot take here (\" \\ or %)."
+    exit 1
+    ;;
+esac
+
+mkdir -p "$UNIT_DIR"
+cat > "$UNIT_DIR/$SERVICE" <<EOF
+# Created by cnotes (make install-reminder). Remove: make uninstall-reminder
+[Unit]
+Description=cnotes: notify about tasks due today or overdue
+
+[Service]
+Type=oneshot
+ExecStart="$BIN" --vault "$VAULT" remind
+EOF
+cat > "$UNIT_DIR/$TIMER" <<EOF
+# Created by cnotes (make install-reminder). Remove: make uninstall-reminder
+[Unit]
+Description=cnotes: daily task reminder at $REMIND_AT
+
+[Timer]
+OnCalendar=*-*-* $REMIND_AT:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
+systemctl_user daemon-reload
+systemctl_user enable --now "$TIMER"
+echo "Daily reminder installed: every day at $REMIND_AT for $VAULT"
+echo "(if the computer is off then, it reminds you when you next log in)."
+echo "Try it now:     systemctl --user start $SERVICE"
+echo "Next reminder:  systemctl --user list-timers $TIMER"
