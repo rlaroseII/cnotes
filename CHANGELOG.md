@@ -2,32 +2,32 @@
 
 All notable changes to cnotes. Versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [0.7.0] - 2026-11-28
 
 ### Added
-- Tasks: any `- [ ]` line in any note is a task, with an optional due date
-  `[due:: 2026-12-01]` or `📅 2026-12-01` (Obsidian Tasks format). `a` opens
-  a task list (overdue, today, upcoming, undated); `x` ticks a task off in its
-  file, `Enter` opens its note. cnotes says on startup when tasks are due.
-- `cnotes tasks [--all] [--json]` lists them on the command line.
-- `cnotes remind` shows a desktop notification of tasks due today or overdue,
-  and `make install-reminder` runs it every morning with a systemd user timer
-  (`REMIND_AT=` sets the time; it catches up at login).
-- Reminder times: `[remind:: 14:30]` on a task notifies you at that time on
-  its due date. The reminder timer now checks every minute, so each task's
-  time and the morning summary (`remind_at`, default 08:00) each fire once;
-  today's missed ones arrive when the computer wakes. Times show in the task
-  list and in `cnotes tasks`.
-- `make install` also installs the icon, used by the notification.
+- **Tasks.** Any `- [ ]` line in any note is a task. Give it a due date with
+  `[due:: 2026-12-01]` or `📅 2026-12-01` (the Obsidian Tasks format, so
+  tasks work in both programs), and a reminder time on that day with
+  `[remind:: 14:30]`.
+- **Task list.** `a` lists open tasks: overdue, today's, upcoming and
+  undated, with their times. `x` ticks a task off in its file, `Enter` opens
+  its note. cnotes says on startup when tasks are due.
+- `cnotes tasks [--all] [--json]` lists tasks on the command line.
+- **Desktop reminders.** `make install-reminder VAULT=~/notes` (no sudo)
+  sets up notifications at each task's reminder time and a morning summary of
+  tasks due today or overdue (`remind_at` in the settings, default 08:00).
+  Each reminder fires once, and reminders missed while the computer was off
+  or asleep arrive when it wakes. Uses a systemd user timer and `notify-send`.
+- `cnotes remind` shows today's summary on demand.
+- An icon (`docs/icon`), shown at the top of the README, used for
+  notifications and installed by `make install`.
 
 ### Changed
-- Builds always stop on a call to an undeclared function, which in C
-  silently breaks pointers (it found a real crash while times were added).
 - Deleting (`D`) now asks in a box in the middle of the screen, showing the
   note's name, how many notes link to it and where it goes. The question used
-  to appear only on the bottom line, where it was easy to miss, so pressing
-  Enter cancelled the delete without the user noticing.
-- The `cnotes` icon (`docs/icon`) and a README header.
+  to appear only on the bottom line, where it was easy to miss.
+- Builds always stop on a call to an undeclared function, which in C can
+  silently break pointers.
 
 ## [0.6.1] - 2026-11-27
 
@@ -85,5 +85,6 @@ First public release.
 - Case-insensitive matching is ASCII only.
 - Wide characters (CJK, emoji) can misalign wrapping in the preview.
 
+[0.7.0]: https://github.com/rlaroseII/cnotes/releases/tag/v0.7.0
 [0.6.1]: https://github.com/rlaroseII/cnotes/releases/tag/v0.6.1
 [0.6.0]: https://github.com/rlaroseII/cnotes/releases/tag/v0.6.0
