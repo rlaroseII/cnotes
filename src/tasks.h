@@ -13,7 +13,9 @@
  *     - [x] Buy paint
  * Any list marker works (-, *, +, 1.). A due date is "📅 YYYY-MM-DD" (the
  * Obsidian Tasks plugin's format) or "[due:: YYYY-MM-DD]" (easier to type;
- * Tasks reads it too). [x] and [X] are done, [-] is cancelled; any other
+ * Tasks reads it too). "[remind:: HH:MM]" adds a reminder time on the due
+ * date; Obsidian ignores the field, so the date stays valid there. A time
+ * without a due date is kept but never fires. [x] and [X] are done, [-] is cancelled; any other
  * status character counts as open. Checkboxes inside code blocks, the
  * frontmatter and the template folder are not tasks.
  */
@@ -24,6 +26,7 @@ typedef struct {
     char status;        /* the character between [ and ] */
     int closed;         /* done or cancelled */
     int due;            /* due date as YYYYMMDD, 0 if none */
+    int remind;         /* reminder time, minutes after midnight; -1 if none */
     char *text;         /* the task's words, without checkbox or due date */
 } Task;
 
@@ -44,6 +47,16 @@ int tasks_today(time_t now);
 
 /* Formats YYYYMMDD as "YYYY-MM-DD" into buf (at least 11 bytes). */
 void tasks_fmt_date(int ymd, char *buf);
+
+/* Formats minutes after midnight as "HH:MM" into buf (at least 6 bytes). */
+void tasks_fmt_time(int minutes, char *buf);
+
+/* Parses "H:MM" or "HH:MM" (00:00-23:59) at p; returns minutes after
+ * midnight, or -1. *len gets the characters used. */
+int tasks_parse_time(const char *p, size_t *len);
+
+/* The time_t of local date YYYYMMDD at `minutes` after midnight. */
+time_t tasks_local_time(int ymd, int minutes);
 
 /*
  * Ticks a task off (done = 1: "[x]") or reopens it (done = 0: "[ ]") in its

@@ -207,6 +207,13 @@ note for it:
 due date (year-month-day). `📅 2026-12-01` means the same; that is how
 Obsidian's Tasks plugin writes it, but the bracket form is easier to type.
 
+To be reminded at a particular time on that day, add `[remind:: 14:30]`
+(24-hour time):
+
+```markdown
+- [ ] Call the plumber [due:: 2026-12-01] [remind:: 14:30]
+```
+
 **See your tasks**: press `a`. The list shows every open task in the vault,
 overdue ones first (red), then today's (yellow), then upcoming ones and those
 without a date. `j`/`k` move, `x` ticks a task off (it becomes `- [x]` in the
@@ -215,11 +222,11 @@ cnotes and something is due, the bottom line says so.
 
 From the command line, `cnotes tasks` prints the same list.
 
-### A daily reminder
+### Desktop reminders
 
 cnotes can only tell you about tasks while it is open. To be reminded even
-when it isn't, install the daily reminder, once. It needs `notify-send`, which
-most Fedora desktops already have:
+when it isn't, install the reminder, once. It needs `notify-send`, which most
+Fedora desktops already have:
 
 ```sh
 sudo dnf install libnotify               # only if notify-send is missing
@@ -227,18 +234,28 @@ cd ~/Git/cnotes                          # where you built cnotes
 make install-reminder VAULT=~/notes
 ```
 
-Run it **without** `sudo`: the reminder belongs to your account. From then on,
-every morning at 8:00 a desktop notification lists the tasks due that day and
-any that are overdue; on days with nothing due it stays quiet. If the computer
-is off at 8:00, the reminder comes when you next log in.
+Run it **without** `sudo`: the reminder belongs to your account. From then on
+you get a desktop notification:
 
-- Another time: `make install-reminder VAULT=~/notes REMIND_AT=07:30`
-  (run it again to change it).
-- Try it now: `systemctl --user start cnotes-remind.service`
+- **at a task's reminder time**, on its due date, within a minute;
+- **every morning at 8:00**, listing the tasks due that day and any that are
+  overdue. On days with nothing due it stays quiet.
+
+Each reminder comes once. If the computer was off or asleep when one was due,
+it arrives when the computer wakes, as long as that is the same day (older
+ones show up as overdue in the morning list instead). Ticking a task off
+before its time cancels its reminder.
+
+- A different morning time: add `remind_at = 07:30` to your settings file
+  ([section 12](#12-settings)).
+- Check what would be shown right now: `cnotes remind`
 - Remove it: `make uninstall-reminder`
 
-Reminders are by day, not by hour, and need a Linux desktop: they don't work
-under WSL on Windows or on a machine without a desktop.
+If you installed the reminder before times were supported, run
+`make install-reminder VAULT=~/notes` once more to switch it over.
+
+Reminders need a Linux desktop: they don't work under WSL on Windows or on a
+machine without a desktop.
 
 ## 10. Templates
 
@@ -336,6 +353,7 @@ new_note_template = Note             # every new note starts from templates/Note
 new_note_folder   = inbox            # new notes go here...
 new_note_location = folder           # ...with this line (default: root)
 delete_mode       = trash            # or: permanent (no .trash, no undo)
+remind_at         = 08:00            # time of the morning task reminder
 ```
 
 Then check what cnotes understood:

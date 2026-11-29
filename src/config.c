@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 
 #include "json.h"
+#include "tasks.h"
 #include "util.h"
 
 #define COPY(dst, src) snprintf((dst), sizeof(dst), "%s", (src))
@@ -30,6 +31,7 @@ void settings_defaults(Settings *s)
     COPY(s->date_format, "YYYY-MM-DD");
     COPY(s->time_format, "HH:mm");
     s->new_location = NEW_ROOT;
+    s->remind_at = 8 * 60;
 }
 
 void settings_norm_folder(char *f)
@@ -121,6 +123,14 @@ static int set_key(Settings *s, const char *k, const char *v)
     };
     if (!strcmp(k, "new_note_location"))
         return parse_location(v, &s->new_location) == 0 ? 0 : -2;
+    if (!strcmp(k, "remind_at")) {
+        size_t n;
+        int t = tasks_parse_time(v, &n);
+        if (t < 0 || v[n])
+            return -5;
+        s->remind_at = t;
+        return 0;
+    }
     if (!strcmp(k, "delete_mode")) {
         if (!strcmp(v, "trash"))
             s->delete_permanent = 0;
@@ -216,6 +226,9 @@ int settings_read_config(Settings *s, char *err, size_t errlen)
             rc = -1;
         } else if (r == -3) {
             snprintf(err, errlen, "%s:%d: value for '%s' is too long", path, line, k);
+            rc = -1;
+        } else if (r == -5) {
+            snprintf(err, errlen, "%s:%d: %s must be a time like 08:00", path, line, k);
             rc = -1;
         } else if (r == -4) {
             snprintf(err, errlen, "%s:%d: %s must be trash or permanent", path, line, k);

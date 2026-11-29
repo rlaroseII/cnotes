@@ -920,35 +920,39 @@ static void draw_agenda(const App *a, int rows, int cols)
         size_t i = first + (size_t)r;
         const Task *t = &a->agenda.items[i];
         int ry = y + 1 + r, sel = i == a->agsel;
-        char when[16] = "";
+        char when[32] = "", hm[8] = "";
         int wattr = A_DIM;
+        if (t->remind >= 0 && t->due)
+            tasks_fmt_time(t->remind, hm);
         if (t->due && t->due < today) {
             snprintf(when, sizeof when, "overdue");
             wattr = COLOR_PAIR(CP_MISSING) | A_BOLD;
         } else if (t->due == today) {
-            snprintf(when, sizeof when, "today");
+            snprintf(when, sizeof when, "today%s%s", *hm ? " " : "", hm);
             wattr = COLOR_PAIR(CP_HEAD) | A_BOLD;
         } else if (t->due) {
-            tasks_fmt_date(t->due, when);
+            char date[16];
+            tasks_fmt_date(t->due, date);
+            snprintf(when, sizeof when, "%s%s%s", date, *hm ? " " : "", hm);
         }
         if (sel)
             attron(A_REVERSE);
         mvprintw(ry, x + 1, "%*s", w - 2, "");
         if (!sel)
             attron(wattr);
-        put(ry, x + 2, 10, when);
+        put(ry, x + 2, 16, when);
         if (!sel)
             attroff(wattr);
         const char *name = a->vault.notes[t->note].title;
         int nw = ulen(name) + 2;
-        if (nw > (w - 16) / 3)
-            nw = (w - 16) / 3;
+        if (nw > (w - 22) / 3)
+            nw = (w - 22) / 3;
         if (t->text[0]) {
-            put(ry, x + 14, w - 16 - nw, t->text);
+            put(ry, x + 20, w - 22 - nw, t->text);
         } else {
             if (!sel)
                 attron(A_DIM);
-            put(ry, x + 14, w - 16 - nw, "(empty task)");
+            put(ry, x + 20, w - 22 - nw, "(empty task)");
             if (!sel)
                 attroff(A_DIM);
         }

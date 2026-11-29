@@ -1,3 +1,4 @@
+#define _XOPEN_SOURCE 700         /* realpath() */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +21,8 @@
 typedef struct {
     const char *root;
     Settings *set;
-    int json, dry, all;
+    int json, dry, all, scheduled;
+    int at;                 /* --at HH:MM for remind, minutes; -1 if not given */
     const char *tpl;
     int argc;               /* arguments after the command name */
     char **argv;
@@ -45,6 +47,8 @@ static void usage(FILE *f)
           "  check                     broken links and orphan notes (exit 1 if broken)\n"
           "  tasks [--all]             open tasks (- [ ] lines), by due date; --all adds done\n"
           "  remind                    desktop notification of tasks due today or overdue\n"
+          "  remind --scheduled [--at HH:MM]  the reminder timer's check: [remind:: HH:MM]\n"
+          "                            times, and the morning summary (default 08:00)\n"
           "  config                    show the settings in effect\n"
           "  dump                      everything, for debugging\n"
           "\n"
@@ -447,9 +451,12 @@ static int cmd_tasks(const Ctx *c, const Vault *v)
     for (size_t i = 0; i < tv.len; i++) {
         const Task *t = &tv.items[i];
         const Note *n = &v->notes[t->note];
-        char date[16] = "";
+        char date[16] = "", hm[8] = "", when[24] = "";
         if (t->due)
             tasks_fmt_date(t->due, date);
+        if (t->remind >= 0)
+            tasks_fmt_time(t->remind, hm);
+        snprintf(when, sizeof when, "%s%s%s", date, *date && *hm ? " " : "", *date ? hm : "");
         if (c->json) {
             if (i)
                 putchar(',');
@@ -463,13 +470,18 @@ static int cmd_tasks(const Ctx *c, const Vault *v)
                 jstr(date);
             else
                 fputs("null", stdout);
+            jkey("remind", 0);
+            if (t->remind >= 0)
+                jstr(hm);
+            else
+                fputs("null", stdout);
             jkey("status", 0);
             jstr(!t->closed ? "open" : t->status == '-' ? "cancelled" : "done");
             jkey("when", 0);
             jstr(task_when(t, today));
             putchar('}');
         } else {
-            printf("%-8s  %-10s  %s:%zu  %s\n", task_when(t, today), date, n->rel,
+            printf("%-8s  %-16s  %s:%zu  %s\n", task_when(t, today), when, n->rel,
                    t->line, t->text);
         }
     }
@@ -496,15 +508,14 @@ static int notify(const char *title, const char *body)
     return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
 
-static int cmd_remind(const Ctx *c, const Vault *v)
+/* The morning summary: tasks due today and overdue. Returns how many, and
+ * fills title and body (body empty when there are none). */
+static size_t due_summary(const Ctx *c, const Vault *v, int today,
+                          char *title, size_t tlen, Buf *body)
 {
-    if (need_args(c, 0, "remind") != 0)
-        return 2;
     TaskVec tv = {0};
     tasks_collect(v, c->set->template_folder, 0, &tv);
-    int today = tasks_today(time(NULL));
     size_t due = 0, late = 0;
-    Buf body = {0};
     for (size_t i = 0; i < tv.len; i++) {
         const Task *t = &tv.items[i];
         if (!t->due || t->due > today)
@@ -515,49 +526,204 @@ static int cmd_remind(const Ctx *c, const Vault *v)
             due++;
         if (due + late > 10)
             continue;
-        if (body.len)
-            buf_adds(&body, "\n");
-        buf_adds(&body, "\u2022 ");
-        buf_adds(&body, t->text[0] ? t->text : v->notes[t->note].title);
+        if (body->len)
+            buf_adds(body, "\n");
+        buf_adds(body, "• ");
+        if (t->due == today && t->remind >= 0) {
+            char hm[8];
+            tasks_fmt_time(t->remind, hm);
+            buf_adds(body, hm);
+            buf_adds(body, "  ");
+        }
+        buf_adds(body, t->text[0] ? t->text : v->notes[t->note].title);
         if (t->due < today) {
             char date[16];
             tasks_fmt_date(t->due, date);
-            buf_adds(&body, "  (overdue, ");
-            buf_adds(&body, date);
-            buf_adds(&body, ")");
+            buf_adds(body, "  (overdue, ");
+            buf_adds(body, date);
+            buf_adds(body, ")");
         }
     }
     tasks_free(&tv);
-    if (due + late == 0) {
-        buf_free(&body);
-        return 0;                       /* nothing to say: stay quiet */
-    }
     if (due + late > 10) {
         char more[64];
-        snprintf(more, sizeof more, "\n\u2026and %zu more", due + late - 10);
-        buf_adds(&body, more);
+        snprintf(more, sizeof more, "\n…and %zu more", due + late - 10);
+        buf_adds(body, more);
     }
-    char title[128];
     if (due && late)
-        snprintf(title, sizeof title, "cnotes: %zu task%s due today, %zu overdue",
+        snprintf(title, tlen, "cnotes: %zu task%s due today, %zu overdue",
                  due, due == 1 ? "" : "s", late);
     else if (due)
-        snprintf(title, sizeof title, "cnotes: %zu task%s due today", due, due == 1 ? "" : "s");
+        snprintf(title, tlen, "cnotes: %zu task%s due today", due, due == 1 ? "" : "s");
     else
-        snprintf(title, sizeof title, "cnotes: %zu overdue task%s", late, late == 1 ? "" : "s");
-    printf("%s\n%s\n", title, body.s);
-    fflush(stdout);
-    int r = notify(title, body.s);
+        snprintf(title, tlen, "cnotes: %zu overdue task%s", late, late == 1 ? "" : "s");
+    return due + late;
+}
+
+/* Shows one notification. In scheduled mode nothing goes to stdout and
+ * errors carry a journal priority prefix ("<3>" = error), because systemd
+ * logs every line the service prints. Returns 0 on success. */
+static int send_note(const Ctx *c, const char *title, const char *body)
+{
+    if (!c->scheduled) {
+        printf("%s\n%s\n", title, body);
+        fflush(stdout);
+    }
+    int r = notify(title, body);
+    if (r == 0)
+        return 0;
+    const char *pre = c->scheduled ? "<3>" : "";
+    if (r == 127)
+        fprintf(stderr, "%scnotes: notify-send not found (Fedora: sudo dnf install libnotify)\n", pre);
+    else
+        fprintf(stderr, "%scnotes: the desktop notification failed (notify-send exit %d)\n", pre, r);
+    return 1;
+}
+
+/* $XDG_STATE_HOME/cnotes/remind-<hash of the vault path>: when the
+ * scheduled check last ran, so each reminder fires once. Caller frees. */
+static char *state_path(const char *root)
+{
+    char *abs = realpath(root, NULL);
+    const char *key = abs ? abs : root;
+    unsigned long long h = 1469598103934665603ULL;
+    for (const unsigned char *p = (const unsigned char *)key; *p; p++)
+        h = (h ^ *p) * 1099511628211ULL;
+    free(abs);
+
+    Buf b = {0};
+    const char *x = getenv("XDG_STATE_HOME"), *home = getenv("HOME");
+    if (x && *x) {
+        buf_adds(&b, x);
+    } else if (home && *home) {
+        buf_adds(&b, home);
+        buf_adds(&b, "/.local/state");
+    } else {
+        return NULL;
+    }
+    char name[48];
+    snprintf(name, sizeof name, "/cnotes/remind-%016llx", h);
+    buf_adds(&b, name);
+    return buf_take(&b);
+}
+
+static int write_state(const char *path, time_t now)
+{
+    char *dir = xstrdup(path), *s = strrchr(dir, '/');
+    *s = '\0';
+    char *p = strrchr(dir, '/');             /* .../state, then .../state/cnotes */
+    if (p) {
+        *p = '\0';
+        mkdir(dir, 0700);
+        *p = '/';
+    }
+    mkdir(dir, 0700);
+    free(dir);
+    char text[32];
+    int n = snprintf(text, sizeof text, "%lld\n", (long long)now);
+    return write_file_atomic(path, text, (size_t)n);
+}
+
+/*
+ * The timer runs `cnotes remind --scheduled` every minute. Each run handles
+ * what came due since the previous run (remembered in a state file):
+ *   - a task's [remind:: HH:MM] time on its due date, if that falls today;
+ *     reminders from earlier days are not replayed (they show as overdue in
+ *     the summary instead);
+ *   - the morning summary at remind_at (default 08:00), including a missed
+ *     one from yesterday when the computer was off at that time.
+ */
+static int remind_scheduled(const Ctx *c, const Vault *v, time_t now)
+{
+    char *sp = state_path(c->root);
+    if (!sp) {
+        fprintf(stderr, "<3>cnotes: neither XDG_STATE_HOME nor HOME is set\n");
+        return 1;
+    }
+    time_t last = now - 60;                 /* first run: nothing old fires */
+    char *st = read_file(sp);
+    if (st) {
+        char *end;
+        long long l = strtoll(st, &end, 10);
+        if (end != st && l <= (long long)now)
+            last = (time_t)l;
+        free(st);
+    }
+
+    int rc = 0, today = tasks_today(now);
+    time_t day_start = tasks_local_time(today, 0);
+    time_t lo = last > day_start ? last : day_start;
+
+    TaskVec tv = {0};
+    tasks_collect(v, c->set->template_folder, 0, &tv);
+    size_t fired = 0, extra = 0;
+    for (size_t i = 0; i < tv.len; i++) {
+        const Task *t = &tv.items[i];
+        if (t->due != today || t->remind < 0)
+            continue;
+        time_t at = tasks_local_time(t->due, t->remind);
+        if (at <= lo || at > now)
+            continue;
+        if (fired == 5) {
+            extra++;
+            continue;
+        }
+        char hm[8], title[64];
+        tasks_fmt_time(t->remind, hm);
+        snprintf(title, sizeof title, "cnotes reminder: %s", hm);
+        Buf body = {0};
+        buf_adds(&body, t->text[0] ? t->text : "(empty task)");
+        buf_adds(&body, "\n");
+        buf_adds(&body, v->notes[t->note].title);
+        rc |= send_note(c, title, body.s);
+        buf_free(&body);
+        fired++;
+    }
+    tasks_free(&tv);
+    if (extra) {
+        char title[64];
+        snprintf(title, sizeof title, "cnotes: %zu more reminder%s", extra, extra == 1 ? "" : "s");
+        rc |= send_note(c, title, "Press a in cnotes to see your tasks.");
+    }
+
+    int at = c->at >= 0 ? c->at : c->set->remind_at;
+    time_t sum = tasks_local_time(today, at);
+    if (now < sum)
+        sum = tasks_local_time(tasks_today(now - 86400), at);   /* yesterday's */
+    if (last < sum && sum <= now) {
+        char title[128];
+        Buf body = {0};
+        if (due_summary(c, v, today, title, sizeof title, &body))
+            rc |= send_note(c, title, body.s);
+        buf_free(&body);
+    }
+
+    if (write_state(sp, now) != 0) {
+        fprintf(stderr, "<3>cnotes: cannot write %s\n", sp);
+        rc = 1;
+    }
+    free(sp);
+    return rc;
+}
+
+static int cmd_remind(const Ctx *c, const Vault *v)
+{
+    if (need_args(c, 0, "remind") != 0)
+        return 2;
+    time_t now = time(NULL);
+    const char *fake = getenv("CNOTES_NOW");  /* for tests: seconds since 1970 */
+    if (fake && *fake)
+        now = (time_t)strtoll(fake, NULL, 10);
+    if (c->scheduled)
+        return remind_scheduled(c, v, now);
+
+    char title[128];
+    Buf body = {0};
+    int rc = 0;
+    if (due_summary(c, v, tasks_today(now), title, sizeof title, &body))
+        rc = send_note(c, title, body.s);
     buf_free(&body);
-    if (r == 127) {
-        fprintf(stderr, "cnotes: notify-send not found (Fedora: sudo dnf install libnotify)\n");
-        return 1;
-    }
-    if (r != 0) {
-        fprintf(stderr, "cnotes: the desktop notification failed (notify-send exit %d)\n", r);
-        return 1;
-    }
-    return 0;
+    return rc;                              /* nothing due: stay quiet */
 }
 
 static int in_template_folder(const Settings *s, const char *rel)
@@ -664,6 +830,8 @@ static int cmd_dump(const Ctx *c, const Vault *v)
 
 static int cmd_config(const Ctx *c)
 {
+    char remind_at[8];
+    tasks_fmt_time(c->set->remind_at, remind_at);
     static const char *const loc[] = { "root", "folder", "current" };
     const Settings *s = c->set;
     struct { const char *k, *v; } rows[] = {
@@ -681,6 +849,7 @@ static int cmd_config(const Ctx *c)
         { "new_note_location", loc[s->new_location] },
         { "new_note_folder", s->new_folder },
         { "delete_mode", s->delete_permanent ? "permanent" : "trash" },
+        { "remind_at", remind_at },
     };
     size_t n = sizeof rows / sizeof rows[0];
     if (c->json)
@@ -738,6 +907,7 @@ static long find_command(const char *name)
 int main(int argc, char **argv)
 {
     const char *vault_opt = NULL, *tpl = NULL;
+    int scheduled = 0, at = -1;
     int json = 0, dry = 0, all = 0, opts_done = 0;
     char **pos = calloc((size_t)argc + 1, sizeof *pos);
     int npos = 0;
@@ -752,6 +922,17 @@ int main(int argc, char **argv)
             opts_done = 1;
         } else if (!strcmp(a, "--json")) {
             json = 1;
+        } else if (!strcmp(a, "--scheduled")) {
+            scheduled = 1;
+        } else if (!strcmp(a, "--at")) {
+            size_t n;
+            if (i + 1 >= argc || (at = tasks_parse_time(argv[i + 1], &n)) < 0 ||
+                argv[i + 1][n]) {
+                fprintf(stderr, "cnotes: --at needs a time like 08:00\n");
+                free(pos);
+                return 2;
+            }
+            i++;
         } else if (!strcmp(a, "--all")) {
             all = 1;
         } else if (!strcmp(a, "--dry-run")) {
@@ -834,7 +1015,7 @@ int main(int argc, char **argv)
         }
     }
 
-    Ctx c = { root, &set, json, dry, all, tpl, cmd >= 0 ? npos - 1 : 0,
+    Ctx c = { root, &set, json, dry, all, scheduled, at, tpl, cmd >= 0 ? npos - 1 : 0,
               cmd >= 0 ? pos + 1 : pos };
     int rc;
     if (cmd < 0) {

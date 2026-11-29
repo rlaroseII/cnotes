@@ -99,7 +99,15 @@ done and cancelled tasks are listed too. See
 If tasks are due today or overdue, prints them and shows a desktop
 notification with
 .BR notify\-send (1);
-otherwise does nothing. Meant to run from a timer: see
+otherwise does nothing.
+.TP
+.B remind \-\-scheduled \fR[\fP\-\-at \fIHH:MM\fP\fR]\fP
+The reminder timer's check, run every minute: notifies each task whose
+reminder time came since the previous run, and gives the summary above at
+.B remind_at
+(or
+.BR \-\-at ).
+Prints nothing. See
 .BR TASKS .
 .TP
 .B config
@@ -196,12 +204,17 @@ done and
 cancelled; any list marker works. A due date is written
 .B [due:: YYYY\-MM\-DD]
 or, as the Obsidian Tasks plugin does, as the calendar emoji followed by the
-date. Checkboxes in code blocks, the frontmatter and the template folder are
-not tasks.
+date.
+.B [remind:: HH:MM]
+sets a reminder time on the due date. Checkboxes in code blocks, the
+frontmatter and the template folder are not tasks.
 .PP
-The daily reminder is a systemd user timer that runs
-.BR "cnotes remind" .
-Install it from the source folder, without
+Reminders come from a systemd user timer that runs
+.B "cnotes remind \-\-scheduled"
+every minute. Each reminder fires once; it remembers the last check in
+.IR ~/.local/state/cnotes/ .
+If the computer was off or asleep, reminders from earlier the same day
+arrive when it wakes. Install it from the source folder, without
 .BR sudo :
 .PP
 .RS
@@ -210,8 +223,6 @@ make install\-reminder VAULT=~/notes [REMIND_AT=08:00]
 make uninstall\-reminder
 .fi
 .RE
-.PP
-If the computer is off at that time, the reminder runs at the next login.
 .SH CONFIGURATION
 Settings come from three layers; later layers win, key by key: built-in
 defaults (Obsidian's), the configuration file, then the vault's
@@ -243,6 +254,7 @@ new_note_template = default
 new_note_location = folder        # root, folder or current
 new_note_folder   = inbox
 delete_mode       = trash         # or permanent
+remind_at         = 08:00         # morning task summary
 .fi
 .RE
 .PP
@@ -283,7 +295,7 @@ Configuration file
 when that variable is set).
 .TP
 .I ~/.config/systemd/user/cnotes\-remind.timer\fR, \fPcnotes\-remind.service
-The daily reminder, when installed.
+The reminder timer, when installed.
 .SH EXIT STATUS
 0 on success; 1 on failure, or when
 .B check

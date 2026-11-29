@@ -220,9 +220,13 @@ sec9 = guide.split("## 9. Tasks and reminders", 1)[1]
 example = sec9.split("```markdown\n", 1)[1].split("```", 1)[0]
 open(os.path.join(vault, "Jobs.md"), "w").write("# Jobs\n" + example)
 out = cli("tasks", "--all")
-check("9", "dated task listed with its date", "2026-12-01  Jobs:2  Call the plumber" in out, out)
+check("9", "dated task listed with its date", "2026-12-01        Jobs:2  Call the plumber" in out, out)
 check("9", "undated task listed", "Jobs:3  Buy milk" in out, out)
 check("9", "done task marked done", "done" in out and "Paint the shed" in out, out)
+timed = sec9.split("```markdown\n")[2].split("```", 1)[0]
+open(os.path.join(vault, "Timed.md"), "w").write(timed)
+out = cli("tasks")
+check("9", "reminder time example parsed", "2026-12-01 14:30  Timed:1  Call the plumber" in out, out)
 
 # 12. The settings example in the guide parses, and means what it says
 guide = open("docs/GUIDE.md").read()
@@ -234,7 +238,7 @@ out = subprocess.run(["./cnotes", "--vault", vault, "config"],
                      capture_output=True, text=True)
 check("11", "guide settings example is valid", out.returncode == 0, out.stderr)
 for want in ("daily_folder       daily", "new_note_location  folder", "new_note_folder    inbox",
-             "delete_mode        trash",
+             "delete_mode        trash", "remind_at          08:00",
              "editor             nano", f"vault              {tmp}/notes"):
     check("11", "setting " + want.split()[0], want in out.stdout, out.stdout)
 

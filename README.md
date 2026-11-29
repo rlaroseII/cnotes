@@ -72,6 +72,7 @@ nothing matches. In prompts, Ctrl-U clears the line.
       check                      broken links and orphans; exit 1 if any broken
       tasks [--all]              open tasks by due date (--all adds done ones)
       remind                     desktop notification of tasks due today or overdue
+      remind --scheduled         the reminder timer's per-minute check
       config                     settings in effect and where they came from
 NOTE can be a title, a path inside the vault, or an alias. `--json` output is
 always valid UTF-8 JSON. Handy combinations:
@@ -87,16 +88,20 @@ named like a command (say `list`) needs `--vault list`.
 ## Tasks and reminders
 Any `- [ ]` line in any note is a task; `- [x]` is done. Give it a due date
 with `[due:: 2026-12-01]` or `📅 2026-12-01` (the Obsidian Tasks plugin's
-format, so tasks work in both programs). Press `a` for the task list, `x` to
+format, so tasks work in both programs), and a reminder time on that day with
+`[remind:: 14:30]` (Obsidian ignores it). Press `a` for the task list, `x` to
 tick one off; `cnotes tasks` prints the list.
 
-For a desktop notification every morning of tasks due that day (Linux desktop,
-needs `notify-send`), run once, **without** sudo:
+Desktop notifications (Linux desktop, needs `notify-send`): run once,
+**without** sudo,
 
-    make install-reminder VAULT=~/notes [REMIND_AT=08:00]
+    make install-reminder VAULT=~/notes
 
-It installs a systemd user timer that runs `cnotes remind`, and catches up
-at login if the computer was off. `make uninstall-reminder` removes it.
+for a notification at each task's reminder time, and a morning summary of
+tasks due today or overdue at `remind_at` (settings file; default 08:00). A
+systemd user timer runs `cnotes remind --scheduled` every minute; each
+reminder fires once, and today's missed ones arrive when the computer wakes.
+`make uninstall-reminder` removes it.
 
 ## Obsidian compatibility
 Read from the vault's `.obsidian` folder when present:
@@ -135,6 +140,7 @@ named by `$CNOTES_CONFIG`). `key = value`, `#` comments:
     new_note_location = folder          # root, folder or current
     new_note_folder   = inbox
     delete_mode       = trash           # or permanent
+    remind_at         = 08:00           # morning task summary
 
 Order: built-in defaults, then this file, then the vault's `.obsidian`
 settings, key by key. A vault you configured in Obsidian keeps its settings;

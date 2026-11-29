@@ -13,9 +13,16 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - `cnotes remind` shows a desktop notification of tasks due today or overdue,
   and `make install-reminder` runs it every morning with a systemd user timer
   (`REMIND_AT=` sets the time; it catches up at login).
+- Reminder times: `[remind:: 14:30]` on a task notifies you at that time on
+  its due date. The reminder timer now checks every minute, so each task's
+  time and the morning summary (`remind_at`, default 08:00) each fire once;
+  today's missed ones arrive when the computer wakes. Times show in the task
+  list and in `cnotes tasks`.
 - `make install` also installs the icon, used by the notification.
 
 ### Changed
+- Builds always stop on a call to an undeclared function, which in C
+  silently breaks pointers (it found a real crash while times were added).
 - Deleting (`D`) now asks in a box in the middle of the screen, showing the
   note's name, how many notes link to it and where it goes. The question used
   to appear only on the bottom line, where it was easy to miss, so pressing

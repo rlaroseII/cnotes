@@ -1,13 +1,16 @@
 CC       ?= gcc
 CPPFLAGS += -D_POSIX_C_SOURCE=200809L -MMD -MP
 CFLAGS   ?= -std=c11 -Wall -Wextra -Wpedantic -O2 -g
+# A function used without its declaration is always an error: the compiler
+# would guess its return type, which silently breaks pointers.
+CFLAGS   += -Werror=implicit-function-declaration
 LDLIBS   += -lncursesw
 
 PREFIX   ?= /usr/local
 BINDIR   ?= $(PREFIX)/bin
 MANDIR   ?= $(PREFIX)/share/man/man1
 ICONDIR  ?= $(PREFIX)/share/icons/hicolor/scalable/apps
-REMIND_AT ?= 08:00
+REMIND_AT ?=
 
 CORE = src/util.c src/vault.c src/links.c src/search.c src/meta.c src/ops.c \
        src/json.c src/datefmt.c src/config.c src/tasks.c
@@ -39,13 +42,15 @@ check-deps:
 	  exit 1; }
 
 # Debug build with sanitizers: make debug
-debug: CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -O0 -g -fsanitize=address,undefined
+debug: CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -O0 -g -fsanitize=address,undefined \
+               -Werror=implicit-function-declaration
 debug: LDFLAGS += -fsanitize=address,undefined
 debug: clean cnotes
 
 # Unit tests (core only, sanitizers on) plus CLI tests: make test
 test:
 	$(CC) -std=c11 -Wall -Wextra -Wpedantic -O0 -g -fsanitize=address,undefined \
+	    -Werror=implicit-function-declaration \
 	    -D_POSIX_C_SOURCE=200809L -Isrc -o tests/unit tests/unit.c $(CORE)
 	./tests/unit
 	sh tests/test_core.sh
@@ -61,7 +66,8 @@ uninstall:
 	rm -f "$(DESTDIR)$(BINDIR)/cnotes" "$(DESTDIR)$(MANDIR)/cnotes.1" \
 	      "$(DESTDIR)$(ICONDIR)/cnotes.svg"
 
-# Daily desktop reminder of tasks due today (systemd user timer; no sudo):
+# Desktop reminders: task times and a morning summary (systemd user timer
+# that checks every minute; no sudo):
 #   make install-reminder [VAULT=~/notes] [REMIND_AT=08:00]
 install-reminder:
 	@BIN="$(BINDIR)/cnotes" VAULT="$(VAULT)" REMIND_AT="$(REMIND_AT)" sh tools/reminder.sh install

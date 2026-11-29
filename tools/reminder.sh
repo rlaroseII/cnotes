@@ -1,12 +1,15 @@
 #!/bin/sh
-# Installs or removes the daily cnotes reminder: a systemd user timer that
-# runs `cnotes remind`, which shows a desktop notification of tasks due today
-# or overdue. Used by `make install-reminder` and `make uninstall-reminder`.
+# Installs or removes the cnotes reminder: a systemd user timer that runs
+# `cnotes remind --scheduled` every minute. That shows a desktop notification
+# when a task's [remind:: HH:MM] time arrives, and a morning summary of tasks
+# due today or overdue (remind_at in the config file, default 08:00).
+# Used by `make install-reminder` and `make uninstall-reminder`.
 #
 #   tools/reminder.sh install     tools/reminder.sh uninstall
 #
 # Settings (environment): BIN (cnotes binary), VAULT (default: your configured
-# vault), REMIND_AT (HH:MM, default 08:00). For tests: UNIT_DIR, NO_SYSTEMCTL=1.
+# vault), REMIND_AT (HH:MM: morning summary time, overriding remind_at in the
+# config file). For tests: UNIT_DIR, NO_SYSTEMCTL=1.
 set -eu
 
 UNIT_DIR=${UNIT_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}
@@ -39,7 +42,7 @@ install) ;;
 esac
 
 BIN=${BIN:-/usr/local/bin/cnotes}
-REMIND_AT=${REMIND_AT:-08:00}
+REMIND_AT=${REMIND_AT:-}
 
 if [ ! -x "$BIN" ]; then
     echo "cnotes is not installed at $BIN. Install it first:  sudo make install"
@@ -52,7 +55,7 @@ if ! command -v notify-send >/dev/null 2>&1; then
     exit 1
 fi
 case "$REMIND_AT" in
-[01][0-9]:[0-5][0-9] | 2[0-3]:[0-5][0-9]) ;;
+"" | [01][0-9]:[0-5][0-9] | 2[0-3]:[0-5][0-9]) ;;
 *)
     echo "REMIND_AT must be a time like 08:00 or 17:30, not '$REMIND_AT'."
     exit 1
@@ -86,32 +89,39 @@ case "$VAULT$BIN" in
     ;;
 esac
 
+AT=""
+[ -n "$REMIND_AT" ] && AT=" --at $REMIND_AT"
+SUMMARY=${REMIND_AT:-"$("$BIN" config | sed -n 's/^remind_at  *//p')"}
+
 mkdir -p "$UNIT_DIR"
 cat > "$UNIT_DIR/$SERVICE" <<EOF
 # Created by cnotes (make install-reminder). Remove: make uninstall-reminder
 [Unit]
-Description=cnotes: notify about tasks due today or overdue
+Description=cnotes: task reminders
 
 [Service]
 Type=oneshot
-ExecStart="$BIN" --vault "$VAULT" remind
+ExecStart="$BIN" --vault "$VAULT" remind --scheduled$AT
+# It runs every minute: keep the journal to warnings and errors.
+LogLevelMax=notice
 EOF
 cat > "$UNIT_DIR/$TIMER" <<EOF
 # Created by cnotes (make install-reminder). Remove: make uninstall-reminder
 [Unit]
-Description=cnotes: daily task reminder at $REMIND_AT
+Description=cnotes: check task reminders every minute
 
 [Timer]
-OnCalendar=*-*-* $REMIND_AT:00
-Persistent=true
+OnCalendar=*-*-* *:*:00
+AccuracySec=5s
 
 [Install]
 WantedBy=timers.target
 EOF
 
 systemctl_user daemon-reload
-systemctl_user enable --now "$TIMER"
-echo "Daily reminder installed: every day at $REMIND_AT for $VAULT"
-echo "(if the computer is off then, it reminds you when you next log in)."
-echo "Try it now:     systemctl --user start $SERVICE"
-echo "Next reminder:  systemctl --user list-timers $TIMER"
+systemctl_user enable "$TIMER"
+systemctl_user restart "$TIMER"         # picks up a changed schedule too
+echo "Reminders installed for $VAULT:"
+echo "  - at the time of each task's [remind:: HH:MM] on its due date"
+echo "  - a summary of today's and overdue tasks every morning at ${SUMMARY:-08:00}"
+echo "Anything missed while the computer was off or asleep arrives when it wakes."

@@ -246,9 +246,9 @@ EOF2
 printf -- '- [ ] Template task 📅 %s\n' "$today" > "$T/k/templates/daily.md"
 KV="./cnotes --vault $T/k"
 K=$($KV tasks)
-has   "task overdue"            "$K" "overdue   $Y  To-do:6  Renew registration"
-has   "task today (📅)"         "$K" "today     $today  To-do:5  Call the plumber"
-has   "task upcoming (📅️ VS16)" "$K" "upcoming  $N  To-do:7  Pay rent"
+has   "task overdue"            "$K" "overdue   $Y        To-do:6  Renew registration"
+has   "task today (📅)"         "$K" "today     $today        To-do:5  Call the plumber"
+has   "task upcoming (📅️ VS16)" "$K" "upcoming  $N        To-do:7  Pay rent"
 has   "task without a date"     "$K" "To-do:8  Buy milk"
 has   "invalid date kept as text" "$K" "Bad date 📅 2026-02-30"
 hasnt "done tasks hidden"       "$K" "Paint the shed"
@@ -257,7 +257,7 @@ hasnt "code block ignored"      "$K" "In a code block"
 hasnt "template ignored"        "$K" "Template task"
 hasnt "[ ]no space ignored"     "$K" "no space"
 [ "$(printf '%s\n' "$K" | head -1 | cut -c1-7)" = "overdue" ] && ok "sorted by date" || bad "sort order"
-has   "--all shows done"        "$($KV tasks --all)" "done      $Y  To-do:9  Paint the shed"
+has   "--all shows done"        "$($KV tasks --all)" "done      $Y        To-do:9  Paint the shed"
 json  "tasks --json"            "$($KV tasks --json)"
 
 mkdir -p "$T/bin"
@@ -276,14 +276,76 @@ E=$(PATH=/nonexistent ./cnotes --vault "$T/k" remind 2>&1 >/dev/null); rc=$?
 [ $rc -eq 1 ] && ok "no notify-send exits 1" || bad "no notify-send exit $rc"
 has "no notify-send hint"       "$E" "sudo dnf install libnotify"
 
+# reminder times: [remind:: HH:MM], checked every minute by --scheduled
+mkdir -p "$T/r"
+cat > "$T/r/Jobs.md" <<EOF2
+- [ ] Call the plumber [due:: $today] [remind:: 14:30]
+- [ ] Early one [due:: $today] [remind:: 9:00]
+- [ ] Yesterday's call [due:: $Y] [remind:: 15:00]
+- [x] Done one [due:: $today] [remind:: 14:30]
+- [ ] Bad time [due:: $today] [remind:: 25:00]
+EOF2
+RV="./cnotes --vault $T/r"
+K=$($RV tasks)
+has   "time shown with date"    "$K" "today     $today 09:00  Jobs:2  Early one"
+has   "same day sorted by time" "$(printf '%s\n' "$K" | sed -n 3p)" "Call the plumber"
+has   "bad time left as text"   "$K" "Bad time [remind:: 25:00]"
+has   "remind in --json"        "$($RV tasks --json)" '"remind":"14:30"'
+printf '#!/bin/sh\nprintf "%%s\\n" "$3" >> "%s/sent"\n' "$T" > "$T/bin/notify-send"   # records titles
+at() { date -d "$1" +%s; }
+sched() {   # sched TIME [args]: one scheduled run at TIME; prints the titles sent
+    : > "$T/sent"
+    CNOTES_NOW=$(at "$1") PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" \
+        $RV remind --scheduled ${2:-} >"$T/out" 2>&1
+    cat "$T/sent"
+}
+statef() { ls "$T"/state/cnotes/remind-*; }
+S=$(sched "today 14:30:20")
+[ "$S" = "cnotes reminder: 14:30" ] && ok "timed reminder fires" || bad "timed reminder: '$S'"
+[ ! -s "$T/out" ] && ok "scheduled run prints nothing" || bad "scheduled run printed: $(cat "$T/out")"
+S=$(sched "today 14:31:20")
+[ -z "$S" ] && ok "fires only once" || bad "fired again: '$S'"
+rm -rf "$T/state"
+S=$(sched "today 08:00:30")
+[ "$S" = "cnotes: 3 tasks due today, 1 overdue" ] && ok "morning summary at 08:00" || bad "summary: '$S'"
+S=$(sched "today 08:01:30")
+[ -z "$S" ] && ok "summary only once" || bad "summary again: '$S'"
+at "yesterday 20:00" > "$(statef)"
+S=$(sched "today 10:00")
+printf '%s\n' "$S" | grep -qx "cnotes reminder: 09:00" && printf '%s\n' "$S" | grep -q "due today" \
+    && ok "missed reminder and summary come on waking" || bad "catch-up: '$S'"
+printf '%s\n' "$S" | grep -q "15:00" && bad "yesterday's reminder replayed" || ok "yesterday's reminder not replayed"
+at "3 days ago 12:00" > "$(statef)"
+S=$(sched "today 07:00")
+[ "$S" = "cnotes: 3 tasks due today, 1 overdue" ] && ok "missed summary after days off" || bad "days off: '$S'"
+at "today 06:14:30" > "$(statef)"
+S=$(sched "today 06:15:30" "--at 06:15")
+[ "$S" = "cnotes: 3 tasks due today, 1 overdue" ] && ok "--at sets the summary time" || bad "--at: '$S'"
+printf 'remind_at = 06:45\n' > "$T/ra.conf"
+at "today 06:44:30" > "$(statef)"
+: > "$T/sent"; CNOTES_CONFIG="$T/ra.conf" CNOTES_NOW=$(at "today 06:45:30") PATH="$T/bin:$PATH" \
+    XDG_STATE_HOME="$T/state" $RV remind --scheduled >/dev/null 2>&1
+has "remind_at from config"     "$(cat "$T/sent")" "due today"
+printf 'remind_at = 8am\n' > "$T/ra.conf"
+has "bad remind_at reported"    "$(CNOTES_CONFIG="$T/ra.conf" $RV list 2>&1)" "remind_at must be a time like 08:00"
+E=$(CNOTES_NOW=$(at "today 14:30:20") PATH=/nonexistent XDG_STATE_HOME="$T/s2" \
+    $RV remind --scheduled 2>&1); rc=$?
+[ $rc -eq 1 ] && ok "scheduled: failure exits 1" || bad "scheduled failure exit $rc"
+has "scheduled: error at journal error level" "$E" "<3>cnotes: notify-send not found"
+./cnotes remind --at 25:00 >/dev/null 2>&1; [ $? -eq 2 ] && ok "--at checked" || bad "--at not checked"
+
 # reminder installer (writes unit files only; no systemd here)
 U="$T/units"
 E=$(PATH="$T/bin:$PATH" NO_SYSTEMCTL=1 UNIT_DIR="$U" BIN="$PWD/cnotes" VAULT="$T/k" \
     REMIND_AT=07:30 sh tools/reminder.sh install)
-has "installer reports"         "$E" "every day at 07:30"
-has "timer at 07:30"            "$(cat "$U/cnotes-remind.timer")" "OnCalendar=*-*-* 07:30:00"
-has "timer catches up"          "$(cat "$U/cnotes-remind.timer")" "Persistent=true"
-has "service runs remind"       "$(cat "$U/cnotes-remind.service")" "ExecStart=\"$PWD/cnotes\" --vault \"$T/k\" remind"
+has "installer reports"         "$E" "every morning at 07:30"
+has "timer every minute"        "$(cat "$U/cnotes-remind.timer")" "OnCalendar=*-*-* *:*:00"
+has "service runs remind"       "$(cat "$U/cnotes-remind.service")" "ExecStart=\"$PWD/cnotes\" --vault \"$T/k\" remind --scheduled --at 07:30"
+has "journal kept quiet"        "$(cat "$U/cnotes-remind.service")" "LogLevelMax=notice"
+E=$(PATH="$T/bin:$PATH" NO_SYSTEMCTL=1 UNIT_DIR="$U" BIN="$PWD/cnotes" VAULT="$T/k" \
+    sh tools/reminder.sh install)
+has "default summary time"      "$E" "every morning at 08:00"
+hasnt "no --at by default"      "$(cat "$U/cnotes-remind.service")" "--at"
 E=$(PATH="$T/bin:$PATH" NO_SYSTEMCTL=1 UNIT_DIR="$U" BIN="$PWD/cnotes" VAULT="$T/k" \
     REMIND_AT=8am sh tools/reminder.sh install); rc=$?
 [ $rc -ne 0 ] && ok "bad time refused" || bad "bad time accepted"
