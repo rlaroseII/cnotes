@@ -836,6 +836,7 @@ static const char *const HELP[] = {
     "  n, N             new note, new note from a template",
     "  d                today's daily note",
     "  a                tasks: overdue, today, upcoming; x ticks one off",
+    "                   (a repeating task then comes back with its next date)",
     "  R                rename and update links to it",
     "  D                delete (moves it to the vault's .trash folder)",
     "  r                reload from disk",
@@ -884,11 +885,18 @@ static void tick_task(App *a)
     const Task *t = &a->agenda.items[a->agsel];
     char err[400] = "", *text = xstrdup(t->text);
     char *rel = xstrdup(a->vault.notes[t->note].rel);
-    if (tasks_set_done(&a->vault, t, 1, err, sizeof err) != 0) {
+    int next;
+    if (tasks_complete(&a->vault, t, tasks_today(time(NULL)), &next, err, sizeof err) != 0) {
         snprintf(a->msg, sizeof a->msg, "%s", err);
     } else {
         reload(a, rel);
-        snprintf(a->msg, sizeof a->msg, "done: %s", text);
+        if (next) {
+            char date[16];
+            tasks_fmt_date(next, date);
+            snprintf(a->msg, sizeof a->msg, "done: %s; next one is due %s", text, date);
+        } else {
+            snprintf(a->msg, sizeof a->msg, "done: %s", text);
+        }
     }
     agenda_load(a);
     free(text);
@@ -922,9 +930,12 @@ static void draw_agenda(const App *a, int rows, int cols)
         int ry = y + 1 + r, sel = i == a->agsel;
         char when[32] = "", hm[8] = "";
         int wattr = A_DIM;
-        if (t->remind >= 0 && t->due)
+        if (t->remind >= 0 && (t->due || t->kind == TASK_ROUTINE))
             tasks_fmt_time(t->remind, hm);
-        if (t->due && t->due < today) {
+        if (t->kind == TASK_ROUTINE) {
+            snprintf(when, sizeof when, "%s%s%s", hm, *hm ? " " : "", t->repeat);
+            wattr = COLOR_PAIR(CP_LINK);
+        } else if (t->due && t->due < today) {
             snprintf(when, sizeof when, "overdue");
             wattr = COLOR_PAIR(CP_MISSING) | A_BOLD;
         } else if (t->due == today) {
@@ -947,7 +958,14 @@ static void draw_agenda(const App *a, int rows, int cols)
         int nw = ulen(name) + 2;
         if (nw > (w - 22) / 3)
             nw = (w - 22) / 3;
-        if (t->text[0]) {
+        if (t->kind == TASK_REPEATING) {
+            Buf tb = {0};
+            buf_adds(&tb, t->text);
+            buf_adds(&tb, "  \xE2\x86\xBB ");      /* ↻ */
+            buf_adds(&tb, t->repeat);
+            put(ry, x + 20, w - 22 - nw, tb.s);
+            buf_free(&tb);
+        } else if (t->text[0]) {
             put(ry, x + 20, w - 22 - nw, t->text);
         } else {
             if (!sel)

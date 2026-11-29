@@ -334,6 +334,58 @@ E=$(CNOTES_NOW=$(at "today 14:30:20") PATH=/nonexistent XDG_STATE_HOME="$T/s2" \
 has "scheduled: error at journal error level" "$E" "<3>cnotes: notify-send not found"
 ./cnotes remind --at 25:00 >/dev/null 2>&1; [ $? -eq 2 ] && ok "--at checked" || bad "--at not checked"
 
+# repeating tasks and routines
+mkdir -p "$T/rp"
+cat > "$T/rp/Life.md" <<'EOF2'
+# Life
+- [ ] Bedtime [remind:: 22:30] [repeat:: every day]
+- [ ] Gym 🔁 mon, wed, fri [remind:: 17:30]
+- [ ] Pay rent [due:: 2026-12-01] [repeat:: every month on the 1st]
+- [ ] Plants 📅 2026-11-20 🔁 every 3 days ✅ 2026-11-17
+- [ ] Haircut [due:: 2026-11-20] [repeat:: every 4 weeks when done]
+- [ ] Fuzzy [due:: 2026-11-20] [repeat:: whenever]
+EOF2
+PV="./cnotes --vault $T/rp"
+nowat() { CNOTES_NOW=$(date -d "$1" +%s) $PV done Life "$2"; }
+K=$($PV tasks)
+has   "routine listed"          "$K" "repeats   22:30             Life:2  Bedtime  (every day)"
+has   "emoji rule parsed"       "$K" "Life:3  Gym  (mon, wed, fri)"
+has   "unknown rule left alone" "$K" "Fuzzy [repeat:: whenever]"
+[ "$(printf '%s\n' "$K" | tail -1 | cut -c1-7)" = "repeats" ] && ok "routines listed last" || bad "routine order"
+has   "kind in --json"          "$($PV tasks --json)" '"repeat":"every day","kind":"routine"'
+R=$(nowat "2026-11-29 12:00" 4)
+has   "done reports next"       "$R" "done: Pay rent (next: 2027-01-01)"
+has   "next occurrence added"   "$(sed -n 4p "$T/rp/Life.md")" "- [ ] Pay rent [due:: 2027-01-01] [repeat:: every month on the 1st]"
+has   "original ticked, dated"  "$(sed -n 5p "$T/rp/Life.md")" "- [x] Pay rent [due:: 2026-12-01] [repeat:: every month on the 1st] ✅ 2026-11-29"
+R=$(nowat "2026-11-29 12:00" 6)
+has   "missed dates skipped"    "$R" "next: 2026-12-02"
+has   "old done date dropped"   "$(sed -n 6p "$T/rp/Life.md")" "- [ ] Plants 📅 2026-12-02 🔁 every 3 days"
+[ "$(sed -n 6p "$T/rp/Life.md")" = "- [ ] Plants 📅 2026-12-02 🔁 every 3 days" ] && ok "copy is clean" || bad "copy: $(sed -n 6p "$T/rp/Life.md")"
+R=$(nowat "2026-11-29 12:00" 8)
+has   "when done counts from today" "$R" "next: 2026-12-27"
+E=$(nowat "2026-11-29 12:00" 2 2>&1); rc=$?
+[ $rc -eq 1 ] && ok "routine not ticked off" || bad "routine done exit $rc"
+has   "routine refusal says why" "$E" "is never ticked off"
+R=$(nowat "2026-11-29 12:00" 10)
+has   "unknown rule: plain done" "$R" "done: Fuzzy"
+E=$($PV done Life 1 2>&1); has "no task on line" "$E" "no open task on line 1"
+printf -- '- [ ] Windows 📅 2026-11-29 🔁 every week\r\n' > "$T/rp/Crlf.md"
+CNOTES_NOW=$(date -d "2026-11-29 12:00" +%s) $PV done Crlf 1 >/dev/null
+[ "$(tr -cd '\r' < "$T/rp/Crlf.md" | wc -c)" = 2 ] && ok "CRLF kept" || bad "CRLF: $(cat -A "$T/rp/Crlf.md")"
+has   "weekly from due's weekday" "$(head -1 "$T/rp/Crlf.md")" "2026-12-06"
+RV="./cnotes --vault $T/rp"
+rm -rf "$T/state"
+S=$(sched "2026-11-30 17:30:20")         # a Monday
+[ "$S" = "cnotes reminder: 17:30" ] && ok "routine fires on its day" || bad "routine Monday: '$S'"
+rm -rf "$T/state"
+S=$(sched "2026-12-01 17:30:20")         # a Tuesday
+[ -z "$S" ] && ok "routine silent on other days" || bad "routine Tuesday: '$S'"
+S=$(sched "2026-12-01 22:30:20")
+[ "$S" = "cnotes reminder: 22:30" ] && ok "daily routine fires" || bad "bedtime: '$S'"
+rm -rf "$T/state"
+S=$(sched "2026-11-30 08:00:30")
+printf '%s\n' "$S" | grep -q "repeat\|Bedtime" && bad "routine in summary: '$S'" || ok "routines kept out of summary"
+
 # reminder installer (writes unit files only; no systemd here)
 U="$T/units"
 E=$(PATH="$T/bin:$PATH" NO_SYSTEMCTL=1 UNIT_DIR="$U" BIN="$PWD/cnotes" VAULT="$T/k" \

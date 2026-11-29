@@ -214,6 +214,35 @@ for _ in range(30):                       # move to "Fix the gate"
 send(ENTER, 0.3)
 check("Enter opens the task's note", row(0)[37:].lstrip().startswith("Chores"), row(0))
 
+# repeating task: x adds the next one; a routine refuses to be ticked off
+def pick(label):
+    for _ in range(40):
+        if any(label in row(y) and scr.buffer[y][row(y).find(label)].reverse
+               for y in range(ROWS)):
+            return True
+        send("j", 0.05)
+    return False
+rp = os.path.join(vault, "Repeat.md")
+open(rp, "w").write("# Repeat\n- [ ] Pay rent [due:: 2001-01-01] [repeat:: every month on the 1st]\n"
+                    "- [ ] Bedtime [remind:: 22:30] [repeat:: every day]\n")
+send("r", 0.4)
+send("a")
+check("routine shown with its time and rule",
+      any("22:30 every day" in row(y) and "Bedtime" in row(y) for y in range(ROWS)), text()[:600])
+check("repeating task shows its rule",
+      any("Pay rent" in row(y) and "every month on the 1st" in row(y) for y in range(ROWS)))
+pick("Pay rent")
+send("x", 0.5)
+body = open(rp).read()
+check("x on a repeating task adds the next", "[ ] Pay rent [due:: " in body and
+      "- [x] Pay rent [due:: 2001-01-01]" in body and "\u2705 " + today_iso in body, body)
+check("status names the next date", "next one is due" in status(), status())
+pick("Bedtime")
+send("x", 0.5)
+check("routine is not ticked off", "- [ ] Bedtime" in open(rp).read()
+      and "never ticked off" in status(), status())
+send(ESC)
+
 # resize to a tiny terminal and back
 scr.resize(10, 40)                                      # resize the model first
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 10, 40, 0, 0))

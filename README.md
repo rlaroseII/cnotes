@@ -92,6 +92,15 @@ format, so tasks work in both programs), and a reminder time on that day with
 `[remind:: 14:30]` (Obsidian ignores it). Press `a` for the task list, `x` to
 tick one off; `cnotes tasks` prints the list.
 
+Things that repeat: `[repeat:: every day]` (or Obsidian's `🔁 every day`).
+With a due date it is a repeating task: ticking it off marks it done and adds
+the next one above it. Without one it is a routine, like
+`- [ ] Gym [remind:: 17:30] [repeat:: mon, wed, fri]`, which reminds you on
+those days and is never ticked off. Schedules: `every 3 days`, `weekdays`,
+`mon, wed, fri`, `every 2 weeks`, `every month on the 1st`, `yearly`, and
+`when done` to count from the day you finish. `cnotes done NOTE LINE` ticks
+one off from the command line.
+
 Desktop notifications (Linux desktop, needs `notify-send`): run once,
 **without** sudo,
 

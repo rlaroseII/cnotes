@@ -3,7 +3,7 @@
 outcome it promises really happens. A fake editor plays the user's typing.
 From the project root, after `make` or `make debug`:  python3 tests/test_guide.py
 Needs: pip install pyte"""
-import fcntl, json, os, pty, select, shutil, stat, struct, subprocess, sys
+import datetime, fcntl, json, os, pty, select, shutil, stat, struct, subprocess, sys
 import tempfile, termios, time
 import pyte
 
@@ -227,6 +227,29 @@ timed = sec9.split("```markdown\n")[2].split("```", 1)[0]
 open(os.path.join(vault, "Timed.md"), "w").write(timed)
 out = cli("tasks")
 check("9", "reminder time example parsed", "2026-12-01 14:30  Timed:1  Call the plumber" in out, out)
+
+blocks = sec9.split("### Desktop reminders")[0].split("### Things that repeat")[1].split("```markdown\n")
+routines = blocks[1].split("```", 1)[0]
+open(os.path.join(vault, "Routines.md"), "w").write(routines)
+out = cli("tasks")
+check("9", "routines understood", "22:30             Routines:1  Bedtime  (every day)" in out
+      and "Routines:2  Gym  (mon, wed, fri)" in out
+      and "19:00             Routines:3  Take the bins out  (every month on the 1st)" in out, out)
+rent = blocks[2].split("```", 1)[0]
+after = blocks[3].split("```", 1)[0]
+open(os.path.join(vault, "Rent.md"), "w").write(rent)
+when = int(datetime.datetime(2026, 11, 29, 12).timestamp())
+r = subprocess.run(["./cnotes", "--vault", vault, "done", "Rent", "1"], capture_output=True,
+                   text=True, env=dict(os.environ, CNOTES_NOW=str(when)))
+check("9", "ticking off the rent gives what the guide shows",
+      open(os.path.join(vault, "Rent.md")).read() == after, r.stdout + r.stderr)
+table = sec9.split("| Schedule | Means |")[1].split("\n\n")[0]
+import re
+for rule in re.findall(r"`([^`]+)`", table):
+    open(os.path.join(vault, "Rule.md"), "w").write("- [ ] x [due:: 2026-12-01] [repeat:: %s]\n" % rule)
+    out = cli("tasks")
+    check("9", "schedule '%s' understood" % rule, "(%s)" % rule in out, out)
+os.remove(os.path.join(vault, "Rule.md"))
 
 # 12. The settings example in the guide parses, and means what it says
 guide = open("docs/GUIDE.md").read()

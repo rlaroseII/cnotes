@@ -46,6 +46,7 @@ static void usage(FILE *f)
           "  delete NOTE [--dry-run]   move a note to the vault's .trash folder\n"
           "  check                     broken links and orphan notes (exit 1 if broken)\n"
           "  tasks [--all]             open tasks (- [ ] lines), by due date; --all adds done\n"
+          "  done NOTE LINE            complete the task on that line (repeating: adds the next)\n"
           "  remind                    desktop notification of tasks due today or overdue\n"
           "  remind --scheduled [--at HH:MM]  the reminder timer's check: [remind:: HH:MM]\n"
           "                            times, and the morning summary (default 08:00)\n"
@@ -434,6 +435,8 @@ static const char *task_when(const Task *t, int today)
 {
     if (t->closed)
         return "done";
+    if (t->kind == TASK_ROUTINE)
+        return "repeats";
     if (!t->due)
         return "";
     return t->due < today ? "overdue" : t->due == today ? "today" : "upcoming";
@@ -456,7 +459,8 @@ static int cmd_tasks(const Ctx *c, const Vault *v)
             tasks_fmt_date(t->due, date);
         if (t->remind >= 0)
             tasks_fmt_time(t->remind, hm);
-        snprintf(when, sizeof when, "%s%s%s", date, *date && *hm ? " " : "", *date ? hm : "");
+        snprintf(when, sizeof when, "%s%s%s", date, *date && *hm ? " " : "",
+                 *date || t->kind == TASK_ROUTINE ? hm : "");
         if (c->json) {
             if (i)
                 putchar(',');
@@ -475,20 +479,79 @@ static int cmd_tasks(const Ctx *c, const Vault *v)
                 jstr(hm);
             else
                 fputs("null", stdout);
+            jkey("repeat", 0);
+            if (t->repeat)
+                jstr(t->repeat);
+            else
+                fputs("null", stdout);
+            jkey("kind", 0);
+            jstr(t->kind == TASK_ROUTINE ? "routine" : t->kind == TASK_REPEATING ? "repeating" : "task");
             jkey("status", 0);
             jstr(!t->closed ? "open" : t->status == '-' ? "cancelled" : "done");
             jkey("when", 0);
             jstr(task_when(t, today));
             putchar('}');
         } else {
-            printf("%-8s  %-16s  %s:%zu  %s\n", task_when(t, today), when, n->rel,
+            printf("%-8s  %-16s  %s:%zu  %s", task_when(t, today), when, n->rel,
                    t->line, t->text);
+            if (t->repeat)
+                printf("  (%s)", t->repeat);
+            putchar('\n');
         }
     }
     if (c->json)
         puts("]");
     tasks_free(&tv);
     return 0;
+}
+
+/* The clock; CNOTES_NOW (seconds since 1970) fakes it for tests. */
+static time_t now_time(void)
+{
+    const char *fake = getenv("CNOTES_NOW");
+    return fake && *fake ? (time_t)strtoll(fake, NULL, 10) : time(NULL);
+}
+
+static int cmd_done(const Ctx *c, const Vault *v)
+{
+    if (need_args(c, 2, "done") != 0)
+        return 2;
+    long i = need_note(v, c->argv[0]);
+    if (i < 0)
+        return 1;
+    char *end;
+    long line = strtol(c->argv[1], &end, 10);
+    if (*end || line < 1) {
+        fprintf(stderr, "cnotes: '%s' is not a line number\n", c->argv[1]);
+        return 2;
+    }
+    TaskVec tv = {0};
+    tasks_collect(v, c->set->template_folder, 0, &tv);
+    const Task *t = NULL;
+    for (size_t k = 0; k < tv.len && !t; k++)
+        if (tv.items[k].note == (size_t)i && tv.items[k].line == (size_t)line)
+            t = &tv.items[k];
+    int rc = 0;
+    if (!t) {
+        fprintf(stderr, "cnotes: no open task on line %ld of %s\n", line, v->notes[i].rel);
+        rc = 1;
+    } else {
+        char err[400] = "";
+        int next;
+        int today = tasks_today(now_time());
+        if (tasks_complete(v, t, today, &next, err, sizeof err) != 0) {
+            fprintf(stderr, "cnotes: %s\n", err);
+            rc = 1;
+        } else if (next) {
+            char date[16];
+            tasks_fmt_date(next, date);
+            printf("done: %s (next: %s)\n", t->text, date);
+        } else {
+            printf("done: %s\n", t->text);
+        }
+    }
+    tasks_free(&tv);
+    return rc;
 }
 
 /* Runs notify-send; returns its exit status (127 if it is not installed). */
@@ -659,9 +722,10 @@ static int remind_scheduled(const Ctx *c, const Vault *v, time_t now)
     size_t fired = 0, extra = 0;
     for (size_t i = 0; i < tv.len; i++) {
         const Task *t = &tv.items[i];
-        if (t->due != today || t->remind < 0)
+        int day = t->kind == TASK_ROUTINE ? (rule_on(&t->rule, today) ? today : 0) : t->due;
+        if (day != today || t->remind < 0)
             continue;
-        time_t at = tasks_local_time(t->due, t->remind);
+        time_t at = tasks_local_time(today, t->remind);
         if (at <= lo || at > now)
             continue;
         if (fired == 5) {
@@ -710,10 +774,7 @@ static int cmd_remind(const Ctx *c, const Vault *v)
 {
     if (need_args(c, 0, "remind") != 0)
         return 2;
-    time_t now = time(NULL);
-    const char *fake = getenv("CNOTES_NOW");  /* for tests: seconds since 1970 */
-    if (fake && *fake)
-        now = (time_t)strtoll(fake, NULL, 10);
+    time_t now = now_time();
     if (c->scheduled)
         return remind_scheduled(c, v, now);
 
@@ -893,6 +954,7 @@ static const struct {
     { "delete", cmd_delete },
     { "check", cmd_check },       { "dump", cmd_dump },
     { "tasks", cmd_tasks },       { "remind", cmd_remind },
+    { "done", cmd_done },
     { "config", NULL },
 };
 

@@ -13,7 +13,7 @@ ICONDIR  ?= $(PREFIX)/share/icons/hicolor/scalable/apps
 REMIND_AT ?=
 
 CORE = src/util.c src/vault.c src/links.c src/search.c src/meta.c src/ops.c \
-       src/json.c src/datefmt.c src/config.c src/tasks.c
+       src/json.c src/datefmt.c src/config.c src/tasks.c src/recur.c
 SRC  = src/main.c $(CORE) src/ui_tui.c
 OBJ  = $(SRC:.c=.o)
 

@@ -2,6 +2,21 @@
 
 All notable changes to cnotes. Versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- **Things that repeat.** `[repeat:: every day]`, or `🔁 every day` as
+  Obsidian's Tasks plugin writes it.
+  - A **repeating task** has a due date: ticking it off marks it done with
+    `✅ date` and adds the next occurrence above it, as Obsidian does. Missed
+    dates are skipped; `when done` counts from the day it is finished.
+  - A **routine** has no due date, like
+    `- [ ] Gym [remind:: 17:30] [repeat:: mon, wed, fri]`: a desktop reminder
+    at that time on each matching day, never ticked off.
+  - Schedules: days, weekdays, weekends, named weekdays, every N weeks,
+    monthly on a day (or the last day), yearly.
+- `cnotes done NOTE LINE` completes a task from the command line.
+
 ## [0.7.0] - 2026-11-28
 
 ### Added

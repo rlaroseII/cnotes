@@ -222,6 +222,58 @@ cnotes and something is due, the bottom line says so.
 
 From the command line, `cnotes tasks` prints the same list.
 
+### Things that repeat
+
+Add `[repeat:: ...]` to a task to make it come back. There are two kinds.
+
+**A routine** has no due date: just a time and a schedule. It reminds you on
+every day the schedule hits and is never ticked off:
+
+```markdown
+- [ ] Bedtime [remind:: 22:30] [repeat:: every day]
+- [ ] Gym [remind:: 17:30] [repeat:: mon, wed, fri]
+- [ ] Take the bins out [remind:: 19:00] [repeat:: every month on the 1st]
+```
+
+Routines appear at the bottom of the task list with their time and schedule.
+To stop one, delete the line, or just its `[repeat:: ...]`.
+
+**A repeating task** has a due date. When you tick it off with `x`, it is
+marked done with today's date, and a fresh copy with the next due date
+appears right above it:
+
+```markdown
+- [ ] Pay rent [due:: 2026-12-01] [repeat:: every month on the 1st]
+```
+
+becomes, when ticked off:
+
+```markdown
+- [ ] Pay rent [due:: 2027-01-01] [repeat:: every month on the 1st]
+- [x] Pay rent [due:: 2026-12-01] [repeat:: every month on the 1st] ✅ 2026-11-29
+```
+
+If you fall behind, missed dates are skipped: the copy is due on the next
+date after today. Add `when done` to count from the day you finish instead,
+as in `every 4 weeks when done` for a haircut.
+
+Schedules you can write:
+
+| Schedule | Means |
+|---|---|
+| `every day`, `daily`, `every 3 days` | days |
+| `every weekday`, `every weekend` | Monday to Friday; Saturday and Sunday |
+| `mon, wed, fri`, `every tuesday and thursday` | those days of the week |
+| `every week`, `every 2 weeks on monday` | weekly; on the due date's weekday unless you name one |
+| `every month on the 1st`, `every month on the last day` | monthly (the 31st means the last day in shorter months) |
+| `every year`, `yearly` | on the due date's day each year |
+
+A routine needs a schedule that makes sense without a date (every day,
+weekdays, named days, or a day of the month); `every 2 weeks` needs a due date
+to count from. A schedule cnotes doesn't understand is left as written, and
+the line works as an ordinary task. Obsidian's Tasks plugin writes `🔁` in
+place of `[repeat:: ...]`; cnotes reads both.
+
 ### Desktop reminders
 
 cnotes can only tell you about tasks while it is open. To be reminded even
@@ -237,7 +289,8 @@ make install-reminder VAULT=~/notes
 Run it **without** `sudo`: the reminder belongs to your account. From then on
 you get a desktop notification:
 
-- **at a task's reminder time**, on its due date, within a minute;
+- **at a task's reminder time**, on its due date, within a minute, and at
+  a routine's time on each day it repeats;
 - **every morning at 8:00**, listing the tasks due that day and any that are
   overdue. On days with nothing due it stays quiet.
 

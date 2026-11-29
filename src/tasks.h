@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <time.h>
 
+#include "recur.h"
 #include "vault.h"
 
 /*
@@ -15,10 +16,18 @@
  * Obsidian Tasks plugin's format) or "[due:: YYYY-MM-DD]" (easier to type;
  * Tasks reads it too). "[remind:: HH:MM]" adds a reminder time on the due
  * date; Obsidian ignores the field, so the date stays valid there. A time
- * without a due date is kept but never fires. [x] and [X] are done, [-] is cancelled; any other
+ * without a due date is kept but never fires, unless the task repeats.
+ *
+ * "[repeat:: RULE]" or "🔁 RULE" (see recur.h) makes it repeat:
+ *   - with a due date it is a repeating task: completing it marks it done
+ *     with "✅ date" and adds the next occurrence above it, as Obsidian does;
+ *   - without one it is a routine: a reminder at [remind:: HH:MM] on every
+ *     day the rule hits, never ticked off. [x] and [X] are done, [-] is cancelled; any other
  * status character counts as open. Checkboxes inside code blocks, the
  * frontmatter and the template folder are not tasks.
  */
+enum { TASK_PLAIN, TASK_REPEATING, TASK_ROUTINE };
+
 typedef struct {
     size_t note;        /* vault index */
     size_t line;        /* 1-based line number in the file */
@@ -28,6 +37,12 @@ typedef struct {
     int due;            /* due date as YYYYMMDD, 0 if none */
     int remind;         /* reminder time, minutes after midnight; -1 if none */
     char *text;         /* the task's words, without checkbox or due date */
+    int kind;           /* TASK_* */
+    Rule rule;          /* when kind is not TASK_PLAIN */
+    char *repeat;       /* the rule as written, or NULL */
+    size_t line_off;    /* the line in the note text: [line_off, line_end) */
+    size_t line_end;
+    size_t due_off;     /* offset of the due date's digits, or (size_t)-1 */
 } Task;
 
 typedef struct {
@@ -64,5 +79,16 @@ time_t tasks_local_time(int ymd, int minutes);
  * stale view never overwrites newer edits. Reload the vault afterwards.
  */
 int tasks_set_done(const Vault *v, const Task *t, int done, char *err, size_t errlen);
+
+/*
+ * Completes a task. A plain one becomes "[x]". A repeating one is marked
+ * "[x]" with "✅ today" appended, and a copy due on its next date is added
+ * above it; *next gets that date (else 0). The next date is the first one
+ * after the due date, or after today if that is later (missed occurrences
+ * are skipped); with "when done" it is counted from today. A routine cannot
+ * be completed: returns -2 with a message. Reload the vault afterwards.
+ */
+int tasks_complete(const Vault *v, const Task *t, int today, int *next,
+                   char *err, size_t errlen);
 
 #endif

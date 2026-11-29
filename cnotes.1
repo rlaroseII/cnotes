@@ -95,6 +95,10 @@ With
 done and cancelled tasks are listed too. See
 .BR TASKS .
 .TP
+.BI done " note line"
+Completes the open task on that line. A repeating task is marked done with
+today's date and its next occurrence is added above it; a routine is refused.
+.TP
 .B remind
 If tasks are due today or overdue, prints them and shows a desktop
 notification with
@@ -208,6 +212,26 @@ date.
 .B [remind:: HH:MM]
 sets a reminder time on the due date. Checkboxes in code blocks, the
 frontmatter and the template folder are not tasks.
+.PP
+.B [repeat:: RULE]
+(or the repeat emoji followed by the rule, as Obsidian writes it) makes a task
+repeat. With a due date, completing it appends a done date and adds a copy due
+on the next date after the due date or today, whichever is later (with
+.BR "when done" ,
+after today). Without a due date it is a routine: it is reminded at its
+.B remind
+time on each day the rule matches and is never completed. Rules:
+.BR "every day" ,
+.BR "every 3 days" ,
+.BR "every weekday" ,
+.BR "every weekend" ,
+.BR "mon, wed, fri" ,
+.BR "every 2 weeks on monday" ,
+.BR "every month on the 1st" ,
+.BR "every month on the last day" ,
+.BR "every year" ;
+a routine needs one that works without a date. A rule that is not understood
+leaves the line an ordinary task.
 .PP
 Reminders come from a systemd user timer that runs
 .B "cnotes remind \-\-scheduled"

@@ -7,6 +7,7 @@
 #include "datefmt.h"
 #include "json.h"
 #include "links.h"
+#include "recur.h"
 #include "search.h"
 
 static int fails, passes;
@@ -246,6 +247,85 @@ static void test_casefold(void)
     CHECK(utf8_decode("\xF0\x9F\x98\x80", &cp) == 4 && cp == 0x1F600, "emoji decoded");
 }
 
+static int rule_of(const char *s, Rule *r)
+{
+    return rule_parse(s, strlen(s), r);
+}
+
+/* next date after `after` for rule s counted from anchor */
+static void next_is(const char *s, int after, int anchor, int want)
+{
+    Rule r;
+    if (rule_of(s, &r) != 0) {
+        CHECK(0, "rule '%s' did not parse", s);
+        return;
+    }
+    int got = rule_next(&r, after, anchor);
+    CHECK(got == want, "next('%s', after %d, from %d) = %d, want %d", s, after, anchor, got, want);
+}
+
+static void test_recur(void)
+{
+    /* calendar arithmetic, checked against known dates */
+    CHECK(ymd_to_days(19700101) == 0, "epoch");
+    CHECK(ymd_weekday(20261127) == 4, "2026-11-27 is a Friday");
+    CHECK(ymd_weekday(20000101) == 5, "2000-01-01 was a Saturday");
+    CHECK(ymd_add_days(20240228, 1) == 20240229 && ymd_add_days(20240229, 1) == 20240301,
+          "leap day 2024");
+    CHECK(ymd_add_days(21000228, 1) == 21000301, "2100 is not a leap year");
+    CHECK(ymd_add_days(20261231, 1) == 20270101 && ymd_add_days(20270101, -1) == 20261231,
+          "year boundary");
+    int ok = 1;
+    for (long d = -354000; d < 2932000; d += 97)    /* round trip, years 1000-9999 */
+        ok &= ymd_to_days(days_to_ymd(d)) == d;
+    CHECK(ok, "days <-> date round trip");
+
+    Rule r;
+    const char *bad[] = { "", "every", "sometimes", "every 0 days", "every 2 day",
+                          "every days", "every week on funday", "every month on the 32nd",
+                          "every day on monday", "every 1000 days", "every month on mon" };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++)
+        CHECK(rule_of(bad[i], &r) != 0, "'%s' rejected", bad[i]);
+
+    /* days */
+    next_is("every day", 20261129, 20261129, 20261130);
+    next_is("daily", 20261231, 0, 20270101);
+    next_is("Every 3 days", 20261129, 20261129, 20261202);
+    next_is("every 3 days", 20261205, 20261129, 20261208);  /* keeps the 3-day rhythm */
+    /* weeks */
+    next_is("every weekday", 20261127, 0, 20261130);         /* Fri -> Mon */
+    next_is("weekends", 20261127, 0, 20261128);              /* Fri -> Sat */
+    next_is("every week", 20261127, 20261127, 20261204);     /* due date's weekday */
+    next_is("every week on mon, wed, fri", 20261130, 0, 20261202);
+    next_is("mon, wed, fri", 20261127, 0, 20261130);
+    next_is("Tuesday and Thursday", 20261201, 0, 20261203);
+    next_is("every 2 weeks", 20261127, 20261127, 20261211);
+    next_is("every 2 weeks on monday", 20261130, 20261130, 20261214);
+    /* months */
+    next_is("every month on the 1st", 20261201, 20261201, 20270101);
+    next_is("monthly", 20261115, 20261115, 20261215);
+    next_is("every month on the 31st", 20270131, 0, 20270228);   /* short month: last day */
+    next_is("every month", 20270131, 20270131, 20270228);
+    next_is("every month on the last day", 20240131, 0, 20240229);
+    next_is("every 3 months on the 1st", 20261201, 20261201, 20270301);
+    /* years */
+    next_is("every year", 20241129, 20241129, 20251129);
+    next_is("yearly", 20240229, 20240229, 20250228);             /* Feb 29 -> 28 */
+    next_is("every 2 years", 20261129, 20261129, 20281129);
+
+    CHECK(rule_of("every day when done", &r) == 0 && r.when_done, "when done");
+    CHECK(rule_of("every day", &r) == 0 && rule_standalone(&r), "daily stands alone");
+    CHECK(rule_of("every week", &r) == 0 && !rule_standalone(&r), "weekly needs a date");
+    CHECK(rule_of("every 2 days", &r) == 0 && !rule_standalone(&r), "every 2 days needs a date");
+    CHECK(rule_of("every month on the 1st", &r) == 0 && rule_standalone(&r), "monthly on 1st stands alone");
+    CHECK(rule_of("mon, wed, fri", &r) == 0 && rule_on(&r, 20261130) && !rule_on(&r, 20261201) &&
+          rule_on(&r, 20261202), "rule_on weekdays");
+    CHECK(rule_of("weekdays", &r) == 0 && !rule_on(&r, 20261128) && rule_on(&r, 20261127),
+          "rule_on weekdays/weekend");
+    CHECK(rule_of("every month on the 1st", &r) == 0 && rule_on(&r, 20270101) &&
+          !rule_on(&r, 20270102), "rule_on month day");
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -255,6 +335,7 @@ int main(void)
     test_links();
     test_search();
     test_casefold();
+    test_recur();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }
