@@ -10,6 +10,8 @@ PREFIX   ?= /usr/local
 BINDIR   ?= $(PREFIX)/bin
 MANDIR   ?= $(PREFIX)/share/man/man1
 ICONDIR  ?= $(PREFIX)/share/icons/hicolor/scalable/apps
+BASHCOMPDIR ?= $(PREFIX)/share/bash-completion/completions
+ZSHCOMPDIR ?= $(PREFIX)/share/zsh/site-functions
 REMIND_AT ?=
 
 CORE = src/util.c src/vault.c src/links.c src/search.c src/meta.c src/ops.c \
@@ -57,14 +59,18 @@ test:
 
 # make install [PREFIX=/usr/local] [DESTDIR=staging-dir]
 install: cnotes
-	install -d "$(DESTDIR)$(BINDIR)" "$(DESTDIR)$(MANDIR)" "$(DESTDIR)$(ICONDIR)"
+	install -d "$(DESTDIR)$(BINDIR)" "$(DESTDIR)$(MANDIR)" "$(DESTDIR)$(ICONDIR)" \
+	           "$(DESTDIR)$(BASHCOMPDIR)" "$(DESTDIR)$(ZSHCOMPDIR)"
 	install -m 755 cnotes "$(DESTDIR)$(BINDIR)/cnotes"
 	install -m 644 cnotes.1 "$(DESTDIR)$(MANDIR)/cnotes.1"
 	install -m 644 docs/icon/cnotes.svg "$(DESTDIR)$(ICONDIR)/cnotes.svg"
+	install -m 644 contrib/completion/cnotes.bash "$(DESTDIR)$(BASHCOMPDIR)/cnotes"
+	install -m 644 contrib/completion/_cnotes "$(DESTDIR)$(ZSHCOMPDIR)/_cnotes"
 
 uninstall:
 	rm -f "$(DESTDIR)$(BINDIR)/cnotes" "$(DESTDIR)$(MANDIR)/cnotes.1" \
-	      "$(DESTDIR)$(ICONDIR)/cnotes.svg"
+	      "$(DESTDIR)$(ICONDIR)/cnotes.svg" "$(DESTDIR)$(BASHCOMPDIR)/cnotes" \
+	      "$(DESTDIR)$(ZSHCOMPDIR)/_cnotes"
 
 # Desktop reminders: task times and a morning summary (systemd user timer
 # that checks every minute; no sudo):

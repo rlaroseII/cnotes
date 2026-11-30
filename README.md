@@ -42,7 +42,8 @@ it. `man cnotes` has the full reference.
     python3 tests/drive_tui.py   # terminal UI tests through a pty (pip install pyte)
     python3 tests/test_guide.py  # walks through docs/GUIDE.md and checks every step
     python3 tests/test_vim.py    # types into a real Vim with the plugin (needs vim)
-CI runs all five on Ubuntu and Fedora for every push.
+    python3 tests/test_completion.py  # presses Tab in real bash and zsh
+CI runs all six on Ubuntu and Fedora for every push.
 `python3 docs/make_screenshots.py` regenerates the screenshots from the real
 program (needs pyte and Pillow).
 
@@ -78,6 +79,8 @@ nothing matches. In prompts, Ctrl-U clears the line.
       remind                     desktop notification of tasks due today or overdue
       remind --scheduled         the reminder timer's per-minute check
       config                     settings in effect and where they came from
+Tab completion for bash and zsh (commands, options, note names, tags) is
+installed by `make install`; the scripts are in `contrib/completion/`.
 NOTE can be a title, a path inside the vault, or an alias. `--json` output is
 always valid UTF-8 JSON. Handy combinations:
 

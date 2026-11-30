@@ -15,7 +15,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libncurses-dev vim
+          sudo apt-get install -y libncurses-dev vim zsh
           python3 -m pip install --break-system-packages pyte
       - name: Build with warnings as errors
         run: make CFLAGS="-std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -g"
@@ -27,12 +27,16 @@ jobs:
         run: python3 tests/test_guide.py
       - name: Vim completion plugin
         run: python3 tests/test_vim.py
+      - name: Shell completion (bash, zsh)
+        run: python3 tests/test_completion.py
       - name: Install into a staging directory
         run: |
           make clean && make
           make install DESTDIR="$PWD/stage" PREFIX=/usr
           test -x stage/usr/bin/cnotes
           test -f stage/usr/share/man/man1/cnotes.1
+          test -f stage/usr/share/bash-completion/completions/cnotes
+          test -f stage/usr/share/zsh/site-functions/_cnotes
           stage/usr/bin/cnotes --version
 
   fedora:
@@ -43,7 +47,7 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
-          dnf install -y gcc make ncurses-devel libasan libubsan python3 python3-pip findutils vim-enhanced
+          dnf install -y gcc make ncurses-devel libasan libubsan python3 python3-pip findutils vim-enhanced zsh
           python3 -m pip install pyte
       - uses: actions/checkout@v4
       - name: Build with warnings as errors
@@ -56,3 +60,5 @@ jobs:
         run: python3 tests/test_guide.py
       - name: Vim completion plugin
         run: python3 tests/test_vim.py
+      - name: Shell completion (bash, zsh)
+        run: python3 tests/test_completion.py

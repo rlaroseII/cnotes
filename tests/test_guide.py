@@ -279,6 +279,13 @@ check("3", "make install-vim installs the plugin",
       r.returncode == 0 and os.path.exists(os.path.join(vd, "pack/cnotes/start/cnotes/autoload/cnotes.vim")),
       r.stdout + r.stderr)
 
+# 13. The completion scripts the guide promises are installed
+st = os.path.join(tmp, "stage")
+r = subprocess.run(["make", "-s", "install", "DESTDIR=" + st, "PREFIX=/usr/local"], capture_output=True, text=True)
+check("13", "make install puts Tab completion in place",
+      os.path.exists(st + "/usr/local/share/bash-completion/completions/cnotes") and
+      os.path.exists(st + "/usr/local/share/zsh/site-functions/_cnotes"), r.stdout + r.stderr)
+
 # 9. The task example in the guide: two open tasks, one dated, one done
 guide = open("docs/GUIDE.md").read()
 sec9 = guide.split("## 9. Tasks and reminders", 1)[1]

@@ -404,6 +404,17 @@ when that variable is set).
 .TP
 .I ~/.config/systemd/user/cnotes\-remind.timer\fR, \fPcnotes\-remind.service
 The reminder timer, when installed.
+.TP
+.I /usr/local/share/bash\-completion/completions/cnotes\fR, \fP/usr/local/share/zsh/site\-functions/_cnotes
+Tab completion for bash and zsh: commands, options, note names and tags
+(installed by
+.BR "make install" ).
+.TP
+.I ~/.vim/pack/cnotes/start/cnotes/
+The Vim completion plugin, when installed with
+.BR "make install\-vim" ;
+see
+.BR ":help cnotes" .
 .SH EXIT STATUS
 0 on success; 1 on failure, or when
 .B check

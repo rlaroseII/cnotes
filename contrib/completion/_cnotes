@@ -1,0 +1,104 @@
+#compdef cnotes
+# zsh completion for cnotes. Installed by `make install` into
+# site-functions; or put this file in a folder on your $fpath.
+
+# The --vault given on the line, as arguments for cnotes (one per line).
+_cnotes_vault() {
+  local i
+  for (( i = 2; i < CURRENT; i++ )); do
+    case ${words[i]} in
+      -V|--vault) print -rl -- --vault ${~words[i+1]}; return ;;
+      --vault=*) print -rl -- --vault ${~${words[i]#--vault=}}; return ;;
+    esac
+  done
+}
+
+_cnotes_notes() {
+  local -a notes
+  notes=(${(f)"$(cnotes $_cnotes_v list 2>/dev/null)"})
+  # ignore case, and match the name without its folder too
+  _wanted notes expl note compadd -M 'm:{a-zA-Z}={A-Za-z} l:|=* r:|=*' -a notes
+}
+
+_cnotes_query() {
+  if [[ $PREFIX == (\\|)\#* ]]; then    # #tag, or \#tag as written for bash
+    local -a tags
+    tags=(${(f)"$(cnotes $_cnotes_v tags 2>/dev/null | cut -f1)"})
+    compset -P '*\#'                     # keep what was typed before the name
+    _wanted tags expl tag compadd -a tags
+  else
+    local -a ops=(tag: file: path: content: line: task: task-todo: task-done:)
+    _wanted operators expl operator compadd -S '' -a ops
+  fi
+}
+
+_cnotes_templates() {
+  local -a t
+  t=(${(f)"$(cnotes $_cnotes_v list 2>/dev/null | sed -n 's|^templates/||p')"})
+  _wanted templates expl template compadd -a t
+}
+
+_cnotes() {
+  local -a _cnotes_v                    # seen by the helpers above
+  _cnotes_v=(${(f)"$(_cnotes_vault)"})
+  local -a commands common
+  commands=(
+    'list:every note'
+    'search:notes matching a query'
+    'links:outgoing links of a note'
+    'backlinks:notes that link to a note'
+    'mentions:unlinked mentions of a note'
+    'headings:headings and block ids of a note'
+    'tags:tags with note counts'
+    "daily:create today's daily note, print its path"
+    'new:create a note, print its path'
+    'rename:rename a note and rewrite links to it'
+    'delete:move a note to the trash'
+    'check:broken links and orphan notes'
+    'tasks:open tasks by due date'
+    'done:complete the task on a line'
+    'remind:desktop notification of tasks due'
+    'config:settings in effect'
+    'dump:everything, for debugging'
+  )
+  common=(
+    '(-V --vault)'{-V,--vault}'[vault to use]:vault:_files -/'
+    '--json[machine-readable output]'
+  )
+  local curcontext=$curcontext state line
+  typeset -A opt_args
+  _arguments -C $common \
+    '(- *)'{-h,--help}'[help]' \
+    '(- *)--version[print the version]' \
+    '1: :->first' \
+    '*:: :->args' && return
+  case $state in
+    first)
+      _describe -t commands command commands
+      _files -/ ;;
+    args)
+      curcontext=${curcontext%:*:*}:cnotes-${line[1]}:
+      case ${line[1]} in
+        links|backlinks|mentions|headings)
+          _arguments $common '1:note:_cnotes_notes' ;;
+        delete)
+          _arguments $common '--dry-run[show what would change]' '1:note:_cnotes_notes' ;;
+        rename)
+          _arguments $common '--dry-run[show what would change]' '1:note:_cnotes_notes' '2:new name: ' ;;
+        done)
+          _arguments $common '1:note:_cnotes_notes' '2:line number: ' ;;
+        new)
+          _arguments $common '--template[template for the note]:template:_cnotes_templates' '1:name: ' ;;
+        tasks)
+          _arguments $common '--all[include finished tasks]' ;;
+        remind)
+          _arguments $common "--scheduled[the reminder timer's check]" '--at[summary time]:time (HH\:MM): ' ;;
+        search)
+          _arguments $common '1:query:_cnotes_query' ;;
+        *)
+          _arguments $common ;;
+      esac ;;
+  esac
+}
+
+_cnotes "$@"

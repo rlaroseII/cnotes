@@ -367,6 +367,14 @@ make -s install-vim VIMDIR="$U" FORCE_ROOT=1 >/dev/null 2>&1
     && ok "install-vim copies the plugin" || bad "install-vim"
 make -s uninstall-vim VIMDIR="$U" >/dev/null 2>&1; [ ! -d "$U/pack/cnotes" ] && ok "uninstall-vim removes it" || bad "uninstall-vim"
 
+# shell completion: every command in --help is offered by both scripts
+HC=$(./cnotes --help | sed -n '/^commands:/,/^options:/p' | sed -n 's/^  \([a-z][a-z]*\) .*/\1/p' | sort -u)
+BC=$(sed -n 's/^_cnotes_commands="\(.*\)"/\1/p' contrib/completion/cnotes.bash | tr ' ' '\n' | sort -u)
+ZC=$(sed -n "s/^    ['\"]\([a-z]*\):.*/\1/p" contrib/completion/_cnotes | sort -u)
+[ -n "$HC" ] && [ "$HC" = "$BC" ] && ok "bash completion knows every command" || bad "bash commands differ: $(echo $HC) / $(echo $BC)"
+[ "$HC" = "$ZC" ] && ok "zsh completion knows every command" || bad "zsh commands differ: $(echo $HC) / $(echo $ZC)"
+bash -n contrib/completion/cnotes.bash && ok "bash completion parses" || bad "bash completion syntax"
+
 # unlinked mentions
 mkdir -p "$T/mn"
 printf '# Plan\n' > "$T/mn/Plan.md"

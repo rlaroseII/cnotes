@@ -539,6 +539,12 @@ Add `--json` to any of them for output other programs can read, and
 `--vault ~/other-notes` to use a different vault. `cnotes --help` lists them
 all.
 
+**Tab completes** commands, options, note names and tags in bash and zsh:
+`cnotes back` then `Tab` gives `cnotes backlinks`, and `cnotes backlinks gro`
+then `Tab` gives `cnotes backlinks Groceries`. Note names match without their
+folder and ignoring case. `sudo make install` sets it up; open a new terminal
+afterwards. (bash needs the `bash-completion` package, which Fedora has.)
+
 ## 14. Using it with Obsidian
 
 cnotes understands Obsidian vaults: point it at the same folder and both

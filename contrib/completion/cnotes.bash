@@ -1,0 +1,95 @@
+# bash completion for cnotes. Installed by `make install`; or source it from
+# ~/.bashrc:  . /path/to/cnotes/contrib/completion/cnotes.bash
+# Completes commands, options, note names, tags and the vault directory.
+
+_cnotes_commands="list search links backlinks mentions headings tags daily new rename delete check tasks done remind config dump"
+
+# The --vault given so far on the line, as arguments for cnotes.
+_cnotes_vault_args() {
+    local i
+    for ((i = 1; i < COMP_CWORD; i++)); do
+        case "${COMP_WORDS[i]}" in
+            -V|--vault) printf '%s\n' --vault "${COMP_WORDS[i+1]/#\~/$HOME}"; return ;;
+            --vault=*) local v=${COMP_WORDS[i]#--vault=}; printf '%s\n' --vault "${v/#\~/$HOME}"; return ;;
+        esac
+    done
+}
+
+# Adds the lines of "$1" that start with the word being completed (ignoring
+# case; for a path, its last part counts too), quoted for the shell.
+_cnotes_add() {
+    local cur=$2 line
+    cur=${cur//\\/}                       # "C\ No" as typed -> "C No"
+    cur=${cur#[\"\']}
+    cur=${cur,,}
+    while IFS= read -r line; do
+        [[ -n $line ]] || continue
+        local low=${line,,}
+        if [[ $low == "$cur"* || ${low##*/} == "$cur"* ]]; then
+            COMPREPLY+=("$(printf '%q' "$line")")
+        fi
+    done <<< "$1"
+}
+
+_cnotes() {
+    local cur=${COMP_WORDS[COMP_CWORD]} prev=${COMP_WORDS[COMP_CWORD-1]}
+    local -a vault
+    mapfile -t vault < <(_cnotes_vault_args)
+    COMPREPLY=()
+
+    case $prev in
+        -V|--vault)
+            compopt -o dirnames 2>/dev/null
+            COMPREPLY=($(compgen -d -- "$cur"))
+            return ;;
+        --template)
+            _cnotes_add "$(cnotes "${vault[@]}" list 2>/dev/null | sed -n 's|^templates/||p')" "$cur"
+            return ;;
+        --at) return ;;
+    esac
+
+    # the command and the arguments after it
+    local cmd= i nargs=0
+    for ((i = 1; i < COMP_CWORD; i++)); do
+        case ${COMP_WORDS[i]} in
+            -V|--vault) ((i++)) ;;
+            --template|--at) ((i++)) ;;
+            -*) ;;
+            *) if [[ -z $cmd ]]; then cmd=${COMP_WORDS[i]}; else ((nargs++)); fi ;;
+        esac
+    done
+
+    if [[ $cur == -* ]]; then
+        local opts="--vault --json --help --version"
+        case $cmd in
+            rename|delete) opts+=" --dry-run" ;;
+            tasks) opts+=" --all" ;;
+            new) opts+=" --template" ;;
+            remind) opts+=" --scheduled --at" ;;
+        esac
+        COMPREPLY=($(compgen -W "$opts" -- "$cur"))
+        return
+    fi
+
+    if [[ -z $cmd ]]; then
+        COMPREPLY=($(compgen -W "$_cnotes_commands" -- "$cur"))
+        [[ ${#COMPREPLY[@]} -eq 0 ]] && { compopt -o dirnames 2>/dev/null; COMPREPLY=($(compgen -d -- "$cur")); }
+        return
+    fi
+
+    case $cmd in
+        links|backlinks|mentions|headings|delete)
+            ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" list 2>/dev/null)" "$cur" ;;
+        rename|done)
+            ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" list 2>/dev/null)" "$cur" ;;
+        search)
+            if [[ ${cur#\\} == \#* ]]; then
+                _cnotes_add "$(cnotes "${vault[@]}" tags 2>/dev/null | cut -f1 | sed 's/^/#/')" "$cur"
+            else
+                COMPREPLY=($(compgen -W "tag: file: path: content: line: task: task-todo: task-done:" -- "$cur"))
+                compopt -o nospace 2>/dev/null
+            fi ;;
+    esac
+}
+
+complete -F _cnotes cnotes

@@ -38,6 +38,9 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   `[[Note#` its headings, `[[Note#^` its block ids, `[[#` the current note's
   headings, and `#` after a space your tags. It is active in notes cnotes
   opens and in Markdown files inside a vault; `:help cnotes`.
+- **Tab completion** in bash and zsh for commands, options, note names (with
+  or without their folder, ignoring case), templates, tags and search
+  operators. `make install` installs it.
 - `cnotes headings NOTE [--json]` lists a note's headings and block ids.
 - cnotes sets `CNOTES_VAULT` for the editor it starts.
 
