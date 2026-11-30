@@ -334,7 +334,7 @@ static int cmd_daily(const Ctx *c, const Vault *v)
         return 2;
     char rel[512], err[400] = "";
     int created;
-    if (ops_daily_note(v, c->set, time(NULL), rel, sizeof rel, &created,
+    if (ops_daily_note(v, c->set, cn_now(), rel, sizeof rel, &created,
                        err, sizeof err) != 0) {
         fprintf(stderr, "cnotes: %s\n", err);
         return 1;
@@ -448,7 +448,7 @@ static int cmd_tasks(const Ctx *c, const Vault *v)
         return 2;
     TaskVec tv = {0};
     tasks_collect(v, c->set->template_folder, c->all, &tv);
-    int today = tasks_today(time(NULL));
+    int today = tasks_today(cn_now());
     if (c->json)
         putchar('[');
     for (size_t i = 0; i < tv.len; i++) {
@@ -505,13 +505,6 @@ static int cmd_tasks(const Ctx *c, const Vault *v)
     return 0;
 }
 
-/* The clock; CNOTES_NOW (seconds since 1970) fakes it for tests. */
-static time_t now_time(void)
-{
-    const char *fake = getenv("CNOTES_NOW");
-    return fake && *fake ? (time_t)strtoll(fake, NULL, 10) : time(NULL);
-}
-
 static int cmd_done(const Ctx *c, const Vault *v)
 {
     if (need_args(c, 2, "done") != 0)
@@ -538,7 +531,7 @@ static int cmd_done(const Ctx *c, const Vault *v)
     } else {
         char err[400] = "";
         int next;
-        int today = tasks_today(now_time());
+        int today = tasks_today(cn_now());
         if (tasks_complete(v, t, today, &next, err, sizeof err) != 0) {
             fprintf(stderr, "cnotes: %s\n", err);
             rc = 1;
@@ -774,7 +767,7 @@ static int cmd_remind(const Ctx *c, const Vault *v)
 {
     if (need_args(c, 0, "remind") != 0)
         return 2;
-    time_t now = now_time();
+    time_t now = cn_now();
     if (c->scheduled)
         return remind_scheduled(c, v, now);
 

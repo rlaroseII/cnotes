@@ -363,3 +363,9 @@ const char *str_istr(const char *h, const char *q)
 {
     return str_ifind(h, q, NULL);
 }
+
+time_t cn_now(void)
+{
+    const char *fake = getenv("CNOTES_NOW");
+    return fake && *fake ? (time_t)strtoll(fake, NULL, 10) : time(NULL);
+}

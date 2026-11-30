@@ -247,7 +247,7 @@ int ops_new_note(const Vault *v, const Settings *s, const char *rel,
             seterr(err, errlen, "template '%s' not found", use);
             return -1;
         }
-        content = ops_template_expand(tpl, base_of(rel), time(NULL), s);
+        content = ops_template_expand(tpl, base_of(rel), cn_now(), s);
         free(tpl);
     }
     int r = ops_create_note(v->root, rel, content, err, errlen);

@@ -22,7 +22,10 @@ has()   { printf '%s' "$2" | grep -qF -- "$3" && ok "$1" || bad "$1 (missing: $3
 hasnt() { printf '%s' "$2" | grep -qF -- "$3" && bad "$1 (unexpected: $3)" || ok "$1"; }
 json()  { printf '%s' "$2" | python3 -c 'import json,sys; json.load(sys.stdin)' 2>/dev/null \
             && ok "$1" || bad "$1 (invalid JSON)"; }
-today=$(date +%F)
+# One clock for the whole run, so a run that crosses midnight still agrees
+# with itself about what "today" is. cnotes reads CNOTES_NOW too.
+: "${CNOTES_NOW:=$(date +%s)}"; export CNOTES_NOW
+today=$(date -d "@$CNOTES_NOW" +%F)
 
 # ---------------------------------------------------------------- parsing
 D=$($N dump 2>&1)
@@ -98,7 +101,7 @@ has  "daily second run not created" "$J" '"created":false'
 NP=$($N new Standup --template meeting)
 [ "$NP" = "$V/Standup.md" ] && ok "new note path" || bad "new path ($NP)"
 has  "template title"        "$(cat "$NP")" "# Standup"
-has  "template {{date:dddd}}" "$(cat "$NP")" "($(LC_ALL=C date +%A))"
+has  "template {{date:dddd}}" "$(cat "$NP")" "($(LC_ALL=C date -d "@$CNOTES_NOW" +%A))"
 J=$($N new Standup --json)
 has  "new on existing finds it" "$J" '"created":false'
 $N new X --template nope >/dev/null 2>&1 && bad "missing template accepted" || ok "missing template refused"
@@ -122,7 +125,7 @@ daily_format = "YYYY/MM/[Day] DD"
 new_note_template = meeting
 CONF
 DL=$(CNOTES_CONFIG="$T/c.conf" ./cnotes --vault "$T/plain" daily)
-want="$T/plain/journal/$(date +%Y)/$(date +%m)/Day $(date +%d).md"
+want="$T/plain/journal/$(date -d "@$CNOTES_NOW" +%Y/%m)/Day $(date -d "@$CNOTES_NOW" +%d).md"
 [ "$DL" = "$want" ] && ok "config daily folder + format" || bad "config daily ($DL)"
 NP=$(CNOTES_CONFIG="$T/c.conf" ./cnotes --vault "$T/plain" new Weekly)
 has "config new_note_template" "$(cat "$NP")" "Attendees:"
@@ -225,7 +228,7 @@ has "uppercase link rewritten"    "$(cat "$T/u/Notes.md")" "[[Bistro#Menu]]"
 
 # ------------------------------------------------------------------- tasks
 mkdir -p "$T/k/templates"
-Y=$(date -d yesterday +%F); N=$(date -d '+3 days' +%F)
+Y=$(date -d "$today 12:00 1 day ago" +%F); N=$(date -d "$today 12:00 3 days" +%F)
 cat > "$T/k/To-do.md" <<EOF2
 ---
 tags: [todo]
@@ -292,7 +295,14 @@ has   "same day sorted by time" "$(printf '%s\n' "$K" | sed -n 3p)" "Call the pl
 has   "bad time left as text"   "$K" "Bad time [remind:: 25:00]"
 has   "remind in --json"        "$($RV tasks --json)" '"remind":"14:30"'
 printf '#!/bin/sh\nprintf "%%s\\n" "$3" >> "%s/sent"\n' "$T" > "$T/bin/notify-send"   # records titles
-at() { date -d "$1" +%s; }
+at() {      # seconds for a time; "today"/"yesterday"/"N days ago" mean the pinned day
+    case "$1" in
+    today\ *)       date -d "$today ${1#today }" +%s ;;
+    yesterday\ *)   date -d "$Y ${1#yesterday }" +%s ;;
+    *" days ago "*) date -d "$today ${1#* days ago } ${1%% ago *} ago" +%s ;;
+    *)              date -d "$1" +%s ;;
+    esac
+}
 sched() {   # sched TIME [args]: one scheduled run at TIME; prints the titles sent
     : > "$T/sent"
     CNOTES_NOW=$(at "$1") PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" \

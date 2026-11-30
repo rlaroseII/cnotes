@@ -7,6 +7,11 @@ import datetime, fcntl, json, os, pty, select, shutil, stat, struct, subprocess,
 import tempfile, termios, time
 import pyte
 
+# One clock for the whole run (cnotes reads CNOTES_NOW), so a run that
+# crosses midnight still agrees with itself about what "today" is.
+os.environ.setdefault("CNOTES_NOW", str(int(time.time())))
+TODAY = time.strftime("%Y-%m-%d", time.localtime(int(os.environ["CNOTES_NOW"])))
+
 ROWS, COLS = 34, 112
 tmp = tempfile.mkdtemp()
 vault = os.path.join(tmp, "notes")
@@ -94,7 +99,7 @@ def check(section, what, cond, detail=""):
     fails += 0 if cond else 1
 
 ENTER, TAB, ESC = "\r", "\t", "\x1b"
-today = time.strftime("%Y-%m-%d")
+today = TODAY
 drain(0.8)
 
 check("2", "empty vault message", "No notes here. Press n to create one." in text())

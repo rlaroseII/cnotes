@@ -5,6 +5,11 @@ Needs: pip install pyte"""
 import fcntl, os, pty, select, shutil, struct, sys, tempfile, termios, time
 import pyte
 
+# One clock for the whole run (cnotes reads CNOTES_NOW), so a run that
+# crosses midnight still agrees with itself about what "today" is.
+os.environ.setdefault("CNOTES_NOW", str(int(time.time())))
+TODAY = time.strftime("%Y-%m-%d", time.localtime(int(os.environ["CNOTES_NOW"])))
+
 ROWS, COLS = 34, 112
 tmp = tempfile.mkdtemp()
 vault = os.path.join(tmp, "v")
@@ -131,7 +136,7 @@ check("title and weekday expanded", body.startswith("# Standup") and "{{" not in
 
 # daily note from .obsidian/daily-notes.json
 send("d", 0.5)
-today = time.strftime("%Y-%m-%d")
+today = TODAY
 dpath = os.path.join(vault, "daily", today + ".md")
 check("daily note created", os.path.exists(dpath))
 check("daily template applied", os.path.exists(dpath) and "## Tasks" in open(dpath).read())
@@ -194,7 +199,7 @@ check("accented search highlights ÉTÉ for été", bool(pos), text()[:300])
 send(ESC)
 
 # task list: a opens it, x ticks a task off in the file, Enter opens the note
-today_iso = time.strftime("%Y-%m-%d")
+today_iso = TODAY
 open(os.path.join(vault, "Chores.md"), "w").write(
     "# Chores\n- [ ] Take out the bins [due:: %s]\n- [ ] Fix the gate\n" % today_iso)
 send("r", 0.4)

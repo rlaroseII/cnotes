@@ -2,6 +2,7 @@
 #define UTIL_H
 
 #include <stddef.h>
+#include <time.h>
 
 /* Allocation helpers: abort with a message instead of returning NULL. */
 void *xmalloc(size_t n);
@@ -68,5 +69,9 @@ int sv_has_i(const StrVec *v, const char *s);    /* case-insensitive membership 
 /* Writes through a temp file + rename, so a crash never leaves a half-written
  * note. Keeps the original file's permissions. Returns 0 on success. */
 int write_file_atomic(const char *path, const char *data, size_t len);
+
+/* The current time. CNOTES_NOW (seconds since 1970) overrides it, so tests
+ * can pin the clock: every "today" in one run is then the same day. */
+time_t cn_now(void);
 
 #endif

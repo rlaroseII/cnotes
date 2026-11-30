@@ -349,7 +349,7 @@ static void open_daily(App *a)
 {
     char rel[512], err[400] = "";
     int created;
-    if (ops_daily_note(&a->vault, a->set, time(NULL), rel, sizeof rel, &created,
+    if (ops_daily_note(&a->vault, a->set, cn_now(), rel, sizeof rel, &created,
                        err, sizeof err) != 0) {
         snprintf(a->msg, sizeof a->msg, "daily note: %s", err);
         return;
@@ -860,7 +860,7 @@ static void due_summary(App *a, char *out, size_t n)
 {
     TaskVec tv = {0};
     tasks_collect(&a->vault, a->set->template_folder, 0, &tv);
-    int today = tasks_today(time(NULL));
+    int today = tasks_today(cn_now());
     size_t due = 0, late = 0;
     for (size_t i = 0; i < tv.len; i++) {
         if (tv.items[i].due && tv.items[i].due < today)
@@ -886,7 +886,7 @@ static void tick_task(App *a)
     char err[400] = "", *text = xstrdup(t->text);
     char *rel = xstrdup(a->vault.notes[t->note].rel);
     int next;
-    if (tasks_complete(&a->vault, t, tasks_today(time(NULL)), &next, err, sizeof err) != 0) {
+    if (tasks_complete(&a->vault, t, tasks_today(cn_now()), &next, err, sizeof err) != 0) {
         snprintf(a->msg, sizeof a->msg, "%s", err);
     } else {
         reload(a, rel);
@@ -922,7 +922,7 @@ static void draw_agenda(const App *a, int rows, int cols)
         attroff(COLOR_PAIR(CP_CODE));
         return;
     }
-    int today = tasks_today(time(NULL));
+    int today = tasks_today(cn_now());
     size_t first = a->agsel >= (size_t)shown ? a->agsel - (size_t)shown + 1 : 0;
     for (int r = 0; r < shown && first + (size_t)r < a->agenda.len; r++) {
         size_t i = first + (size_t)r;
