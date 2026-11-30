@@ -96,7 +96,7 @@ static const Note *current(const App *a)
 
 static int text_query(const App *a)
 {
-    return a->query[0] && !search_is_tag(a->query);
+    return a->query[0] && search_text_terms(a->query, NULL) > 0;
 }
 
 static void refilter(App *a)

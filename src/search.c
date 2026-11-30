@@ -12,37 +12,421 @@ int search_is_tag(const char *q)
     return q[0] == '#' && q[1] != '\0';
 }
 
+/* ------------------------------------------------------------ queries */
+
+enum { Q_TRUE, Q_AND, Q_OR, Q_NOT, Q_TERM };
+enum { OP_ANY, OP_FILE, OP_PATH, OP_TAG, OP_CONTENT, OP_LINE, OP_TASK, OP_TODO, OP_DONE };
+
+typedef struct QNode {
+    int kind, op;
+    char *word;             /* Q_TERM with a word value */
+    struct QNode *a, *b;    /* children; for OP_LINE and tasks, a is the scoped query */
+} QNode;
+
+typedef struct {
+    const char *p;
+} Lex;
+
+static QNode *qnew(int kind)
+{
+    QNode *n = xmalloc(sizeof *n);
+    memset(n, 0, sizeof *n);
+    n->kind = kind;
+    return n;
+}
+
+static void qfree(QNode *n)
+{
+    if (!n)
+        return;
+    qfree(n->a);
+    qfree(n->b);
+    free(n->word);
+    free(n);
+}
+
+static void skip_ws(Lex *l)
+{
+    while (*l->p == ' ' || *l->p == '\t')
+        l->p++;
+}
+
+static const struct { const char *name; int op; } OPS[] = {
+    { "file:", OP_FILE }, { "path:", OP_PATH }, { "tag:", OP_TAG },
+    { "content:", OP_CONTENT }, { "line:", OP_LINE }, { "task-todo:", OP_TODO },
+    { "task-done:", OP_DONE }, { "task:", OP_TASK },
+};
+
+static QNode *parse_or(Lex *l, int depth);
+
+/* A word ends at a space or parenthesis; a "phrase" at its closing quote. */
+static char *read_word(Lex *l)
+{
+    if (*l->p == '"') {
+        const char *s = ++l->p;
+        while (*l->p && *l->p != '"')
+            l->p++;
+        char *w = xstrndup(s, (size_t)(l->p - s));
+        if (*l->p == '"')
+            l->p++;
+        return w;
+    }
+    const char *s = l->p;
+    while (*l->p && *l->p != ' ' && *l->p != '\t' && *l->p != '(' && *l->p != ')')
+        l->p++;
+    return xstrndup(s, (size_t)(l->p - s));
+}
+
+static int at_or(const Lex *l)
+{
+    return strncmp(l->p, "OR", 2) == 0 && (l->p[2] == ' ' || l->p[2] == '\t' ||
+                                           l->p[2] == '(' || l->p[2] == '"');
+}
+
+static QNode *parse_unary(Lex *l, int depth)
+{
+    skip_ws(l);
+    if (!*l->p || *l->p == ')')
+        return NULL;
+    if (*l->p == '-' && l->p[1] && l->p[1] != ' ' && l->p[1] != '\t') {
+        l->p++;
+        QNode *x = parse_unary(l, depth);
+        if (!x)
+            return NULL;
+        QNode *n = qnew(Q_NOT);
+        n->a = x;
+        return n;
+    }
+    if (*l->p == '(') {
+        l->p++;
+        QNode *x = depth < 20 ? parse_or(l, depth + 1) : NULL;
+        skip_ws(l);
+        if (*l->p == ')')
+            l->p++;
+        return x ? x : qnew(Q_TRUE);
+    }
+    for (size_t k = 0; k < sizeof OPS / sizeof OPS[0]; k++) {
+        size_t nl = strlen(OPS[k].name);
+        if (strncasecmp(l->p, OPS[k].name, nl) != 0)
+            continue;
+        l->p += nl;
+        QNode *n = qnew(Q_TERM);
+        n->op = OPS[k].op;
+        int scoped = n->op == OP_LINE || n->op == OP_TASK || n->op == OP_TODO || n->op == OP_DONE;
+        if (*l->p == '(') {
+            l->p++;
+            QNode *x = depth < 20 ? parse_or(l, depth + 1) : NULL;
+            skip_ws(l);
+            if (*l->p == ')')
+                l->p++;
+            n->a = x;                   /* file:(a b) means both words in the name */
+        } else if (*l->p && *l->p != ' ' && *l->p != '\t' && *l->p != ')') {
+            char *w = read_word(l);
+            if (scoped) {
+                QNode *t = qnew(Q_TERM);
+                t->op = OP_ANY;
+                t->word = w;
+                n->a = t;
+            } else {
+                n->word = w;
+            }
+        }
+        if (n->op == OP_TAG && n->word && n->word[0] == '#')
+            memmove(n->word, n->word + 1, strlen(n->word));
+        return n;
+    }
+    QNode *n = qnew(Q_TERM);
+    if (l->p[0] == '#' && l->p[1] && l->p[1] != ' ' && l->p[1] != '(' && l->p[1] != ')') {
+        l->p++;
+        n->op = OP_TAG;
+    } else {
+        n->op = OP_ANY;
+    }
+    n->word = read_word(l);
+    return n;
+}
+
+static QNode *parse_and(Lex *l, int depth)
+{
+    QNode *left = NULL;
+    for (;;) {
+        skip_ws(l);
+        if (!*l->p || *l->p == ')' || at_or(l))
+            break;
+        QNode *x = parse_unary(l, depth);
+        if (!x)
+            break;
+        if (!left) {
+            left = x;
+        } else {
+            QNode *n = qnew(Q_AND);
+            n->a = left;
+            n->b = x;
+            left = n;
+        }
+    }
+    return left;
+}
+
+static QNode *parse_or(Lex *l, int depth)
+{
+    QNode *left = parse_and(l, depth);
+    for (;;) {
+        skip_ws(l);
+        if (!at_or(l))
+            break;
+        l->p += 2;
+        QNode *right = parse_and(l, depth);
+        if (!right)
+            continue;
+        if (!left) {
+            left = right;
+            continue;
+        }
+        QNode *n = qnew(Q_OR);
+        n->a = left;
+        n->b = right;
+        left = n;
+    }
+    return left;
+}
+
+static QNode *parse_query(const char *q)
+{
+    Lex l = { q };
+    QNode *root = NULL;
+    while (*l.p) {                      /* stray ')' are skipped */
+        QNode *x = parse_or(&l, 0);
+        if (x) {
+            if (!root) {
+                root = x;
+            } else {
+                QNode *n = qnew(Q_AND);
+                n->a = root;
+                n->b = x;
+                root = n;
+            }
+        }
+        skip_ws(&l);
+        if (*l.p == ')')
+            l.p++;
+        else if (!x)
+            break;
+    }
+    return root;
+}
+
+/* Does [s, e) contain `word`, ignoring case? */
+static int range_has(const char *s, const char *e, const char *word, Buf *tmp)
+{
+    if (!*word)
+        return 1;
+    tmp->len = 0;
+    buf_add(tmp, s, (size_t)(e - s));
+    return str_istr(tmp->s, word) != NULL;
+}
+
+/* A scope for matching: the whole note, or one line of it. */
+typedef struct {
+    const Note *n;
+    const char *lo, *hi;    /* the line, or NULL for the whole note */
+    Buf *tmp;
+} Scope;
+
+static int qmatch(const QNode *q, const Scope *sc);
+
+/* All of a term group's words joined, for file:(a b) and path:(...). */
+static int names_match(const QNode *q, const char *name)
+{
+    if (!q)
+        return 1;
+    switch (q->kind) {
+    case Q_AND: return names_match(q->a, name) && names_match(q->b, name);
+    case Q_OR:  return names_match(q->a, name) || names_match(q->b, name);
+    case Q_NOT: return !names_match(q->a, name);
+    case Q_TERM: return !q->word || str_istr(name, q->word) != NULL;
+    default:    return 1;
+    }
+}
+
+/* Status of a task line, or 0 if the line is not one. */
+static char task_status(const char *s, const char *e)
+{
+    while (s < e && (*s == ' ' || *s == '\t' || *s == '>'))
+        s++;
+    if (s < e && (*s == '-' || *s == '*' || *s == '+')) {
+        s++;
+    } else {
+        const char *d = s;
+        while (d < e && isdigit((unsigned char)*d))
+            d++;
+        if (d == s || d >= e || (*d != '.' && *d != ')'))
+            return 0;
+        s = d + 1;
+    }
+    if (e - s < 4 || s[0] != ' ' || s[1] != '[' || s[3] != ']')
+        return 0;
+    if (s + 4 < e && s[4] != ' ' && s[4] != '\t' && s[4] != '\r')
+        return 0;
+    return s[2];
+}
+
+static int each_line(const QNode *q, const Scope *sc, int task)
+{
+    const Note *n = sc->n;
+    for (const char *p = n->text + n->body_off; *p; ) {
+        const char *e = strchr(p, '\n');
+        if (!e)
+            e = p + strlen(p);
+        int ok = 1;
+        if (task) {
+            char st = task_status(p, e);
+            ok = st && (task == OP_TASK || (task == OP_TODO) == (st == ' '));
+        }
+        if (ok) {
+            Scope ls = { n, p, e, sc->tmp };
+            if (!q || qmatch(q, &ls))
+                return 1;
+        }
+        p = *e ? e + 1 : e;
+    }
+    return 0;
+}
+
+static int qmatch(const QNode *q, const Scope *sc)
+{
+    const Note *n = sc->n;
+    switch (q->kind) {
+    case Q_TRUE: return 1;
+    case Q_AND:  return qmatch(q->a, sc) && qmatch(q->b, sc);
+    case Q_OR:   return qmatch(q->a, sc) || qmatch(q->b, sc);
+    case Q_NOT:  return !qmatch(q->a, sc);
+    default:     break;
+    }
+    const char *w = q->word ? q->word : "";
+    switch (q->op) {
+    case OP_FILE:
+        return q->word ? str_istr(n->title, w) != NULL : names_match(q->a, n->title);
+    case OP_PATH:
+        return q->word ? str_istr(n->rel, w) != NULL : names_match(q->a, n->rel);
+    case OP_TAG: {
+        if (!*w)
+            return n->tags.len > 0;
+        char *t = str_lower(w);
+        int r = note_has_tag(n, t);
+        free(t);
+        return r;
+    }
+    case OP_LINE:
+        return sc->lo ? (!q->a || qmatch(q->a, sc)) : each_line(q->a, sc, 0);
+    case OP_TASK: case OP_TODO: case OP_DONE:
+        if (sc->lo) {
+            char st = task_status(sc->lo, sc->hi);
+            if (!st || (q->op != OP_TASK && (q->op == OP_TODO) != (st == ' ')))
+                return 0;
+            return !q->a || qmatch(q->a, sc);
+        }
+        return each_line(q->a, sc, q->op);
+    case OP_CONTENT:
+        if (sc->lo)
+            return range_has(sc->lo, sc->hi, w, sc->tmp);
+        return str_istr(n->text, w) != NULL;
+    default:                            /* OP_ANY */
+        if (sc->lo)
+            return range_has(sc->lo, sc->hi, w, sc->tmp);
+        if (str_istr(n->title, w) || str_istr(n->text, w))
+            return 1;
+        for (size_t k = 0; k < n->aliases.len; k++)
+            if (str_istr(n->aliases.items[k], w))
+                return 1;
+        return 0;
+    }
+}
+
 void search_notes(const Vault *v, const char *query, IdxVec *out)
 {
-    if (search_is_tag(query)) {
-        char *tag = str_lower(query + 1);
-        for (size_t i = 0; i < v->count; i++)
-            if (note_has_tag(&v->notes[i], tag))
-                iv_push(out, i);
-        free(tag);
-        return;
-    }
+    QNode *q = parse_query(query);
+    Buf tmp = {0};
     for (size_t i = 0; i < v->count; i++) {
-        const Note *n = &v->notes[i];
-        int hit = str_istr(n->title, query) || str_istr(n->text, query);
-        for (size_t k = 0; !hit && k < n->aliases.len; k++)
-            hit = str_istr(n->aliases.items[k], query) != NULL;
-        if (hit)
+        Scope sc = { &v->notes[i], NULL, NULL, &tmp };
+        if (!q || qmatch(q, &sc))
             iv_push(out, i);
     }
+    buf_free(&tmp);
+    qfree(q);
+}
+
+static void collect_terms(const QNode *q, StrVec *out, size_t *count)
+{
+    if (!q)
+        return;
+    switch (q->kind) {
+    case Q_AND: case Q_OR:
+        collect_terms(q->a, out, count);
+        collect_terms(q->b, out, count);
+        return;
+    case Q_TERM:
+        if (q->op == OP_ANY || q->op == OP_CONTENT) {
+            if (q->word && *q->word) {
+                if (out && !sv_has_i(out, q->word))
+                    sv_push(out, xstrdup(q->word));
+                (*count)++;
+            }
+        } else if (q->op == OP_LINE || q->op == OP_TASK || q->op == OP_TODO ||
+                   q->op == OP_DONE) {
+            collect_terms(q->a, out, count);
+        }
+        return;
+    default:                            /* negated or empty: nothing to show */
+        return;
+    }
+}
+
+size_t search_text_terms(const char *query, StrVec *out)
+{
+    QNode *q = parse_query(query);
+    size_t count = 0;
+    collect_terms(q, out, &count);
+    qfree(q);
+    return count;
+}
+
+static int cmp_pair(const void *a, const void *b)
+{
+    const size_t *x = a, *y = b;
+    if (x[0] != y[0])
+        return x[0] < y[0] ? -1 : 1;
+    return x[1] > y[1] ? -1 : x[1] < y[1];     /* longer first */
 }
 
 void search_hits(const char *text, const char *query, IdxVec *out)
 {
-    if (!*query)
-        return;
-    size_t len;
-    for (const char *p = text; (p = str_ifind(p, query, &len)) != NULL; p += len) {
-        iv_push(out, (size_t)(p - text));
-        iv_push(out, (size_t)(p - text) + len);
-        if (len == 0)
-            break;
+    StrVec terms = {0};
+    search_text_terms(query, &terms);
+    IdxVec all = {0};
+    for (size_t t = 0; t < terms.len; t++) {
+        size_t len;
+        for (const char *p = text; (p = str_ifind(p, terms.items[t], &len)) != NULL; p += len) {
+            iv_push(&all, (size_t)(p - text));
+            iv_push(&all, (size_t)(p - text) + len);
+            if (len == 0)
+                break;
+        }
     }
+    if (all.len > 2)
+        qsort(all.items, all.len / 2, 2 * sizeof *all.items, cmp_pair);
+    size_t end = 0;
+    int any = 0;
+    for (size_t k = 0; k + 1 < all.len; k += 2) {
+        if (any && all.items[k] < end)
+            continue;                   /* overlaps the previous match */
+        any = 1;
+        iv_push(out, all.items[k]);
+        iv_push(out, all.items[k + 1]);
+        end = all.items[k + 1];
+    }
+    iv_free(&all);
+    sv_free(&terms);
 }
 
 /* Decodes `s` into code points: *orig as written, *low case-folded.

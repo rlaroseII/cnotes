@@ -365,6 +365,18 @@ M=$(./cnotes --vault "$T/mn" mentions Plan)
 has  "mentions --json"          "$(./cnotes --vault "$T/mn" mentions Plan --json)" '"line":1,"text":"plan","context":"about the plan"'
 json "mentions --json valid"    "$(./cnotes --vault "$T/mn" mentions Plan --json)"
 
+# search operators
+mkdir -p "$T/sq/projects"
+printf 'The budget review is Friday.\n- [ ] email Sam about budget\n- [x] call bank\n' > "$T/sq/projects/Budget.md"
+printf 'review of the draft\nbudget comes later\n' > "$T/sq/Review.md"
+SQ="./cnotes --vault $T/sq search"
+has   "words in any order, one line each" "$($SQ 'review budget')" "Review:2:budget comes later"
+hasnt "exact phrase"            "$($SQ '"budget review"')" "Review"
+has   "operators combine"       "$($SQ 'task-todo:email path:projects')" "projects/Budget:2:- [ ] email Sam about budget"
+[ -z "$($SQ -- '-path:projects budget friday')" ] && ok "negation" || bad "negation"
+E=$($SQ '-draft' 2>&1); has "dash hint" "$E" "cnotes search -- '-draft'"
+json  "search --json with operators" "$($SQ 'line:(budget later) OR friday' --json)"
+
 # repeating tasks and routines
 mkdir -p "$T/rp"
 cat > "$T/rp/Life.md" <<'EOF2'

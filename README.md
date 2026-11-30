@@ -49,7 +49,7 @@ program (needs pyte and Pillow).
     j/k, arrows   move in the focused pane     Tab / Shift-Tab  switch pane
     o, Ctrl-P     quick switcher (fuzzy)       PgUp / PgDn      scroll preview
     Enter         notes: edit  backlinks: jump  links: follow (creates it if missing)
-    /             search text or #tag; matches highlighted, preview jumps to the first
+    /             search (words, "phrase", -word, #tag, path:, task-todo: ...); matches highlighted
     t             tag pane (Enter filters)     Esc              clear search / close tags
     e             edit                         n / N            new note / from template
     d             today's daily note           R                rename + update links
@@ -62,7 +62,7 @@ nothing matches. In prompts, Ctrl-U clears the line.
 ## Command line
     cnotes [--vault DIR] COMMAND [args] [--json]
       list                       every note (path inside the vault)
-      search QUERY               text matches as note:line:text, or #tag
+      search QUERY               matches as note:line:text (query language below)
       links NOTE                 outgoing links: note, (missing) or (attachment)
       backlinks NOTE             notes linking to NOTE
       mentions NOTE              unlinked mentions: NOTE named in plain text, as note:line:text
@@ -126,6 +126,12 @@ Read from the vault's `.obsidian` folder when present:
 Names, links, tags and search ignore case in every script, not just English:
 `[[café]]` finds `Café.md`, `#Été` and `#été` are one tag, and a search for
 `ПРИВЕТ` finds `привет`. Emoji and East Asian text display at their real width.
+
+Search works like Obsidian's: `budget review` finds notes with both words,
+`"budget review"` the phrase, `-draft` excludes, `OR` and parentheses combine,
+and `#tag`, `tag:`, `file:`, `path:`, `content:`, `line:(…)`, `task:`,
+`task-todo:` and `task-done:` narrow it down, in the TUI (`/`) and with
+`cnotes search`.
 
 Heading and block links work as in Obsidian: `[[Note#Heading]]` and
 `[[Note#^id]]` open the note at that spot, `[[#Heading]]` jumps within the

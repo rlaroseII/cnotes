@@ -3,7 +3,7 @@
 outcome it promises really happens. A fake editor plays the user's typing.
 From the project root, after `make` or `make debug`:  python3 tests/test_guide.py
 Needs: pip install pyte"""
-import datetime, fcntl, json, os, pty, select, shutil, stat, struct, subprocess, sys
+import datetime, re, fcntl, json, os, pty, select, shutil, stat, struct, subprocess, sys
 import tempfile, termios, time
 import pyte
 
@@ -240,6 +240,36 @@ r = subprocess.run(["./cnotes", "--vault", hv, "mentions", "Groceries"], capture
 check("5", "plain 'groceries' is an unlinked mention", r.stdout == "Errands:1: pick up groceries on the way\n",
       r.stdout + r.stderr)
 
+# 7. Every query in the guide's search table finds what its row says
+sec7 = guide.split("## 7. Finding things", 1)[1].split("## 8. Daily notes", 1)[0]
+qv = os.path.join(tmp, "queries")
+os.makedirs(os.path.join(qv, "projects"))
+open(os.path.join(qv, "projects", "Plan 2026.md"), "w").write(
+    "budget review on friday\n- [ ] call the bank\n- [x] email Ann\n#work\n")
+open(os.path.join(qv, "Draft.md"), "w").write("budget draft\nmeeting notes\n- [x] call Sam\n")
+open(os.path.join(qv, "Other.md"), "w").write("nothing here plan\n")
+expect = {   # query -> the notes it should find
+    "budget review": {"projects/Plan 2026"}, '"budget review"': {"projects/Plan 2026"},
+    "budget -draft": {"projects/Plan 2026"}, "meeting OR call": {"projects/Plan 2026", "Draft"},
+    "(meeting OR call) budget": {"projects/Plan 2026", "Draft"},
+    "#work": {"projects/Plan 2026"}, "tag:work": {"projects/Plan 2026"},
+    "file:2026": {"projects/Plan 2026"}, "path:projects": {"projects/Plan 2026"},
+    "content:plan": {"Other"}, "line:(budget friday)": {"projects/Plan 2026"},
+    "task-todo:": {"projects/Plan 2026"}, "task-todo:call": {"projects/Plan 2026"},
+    "task-done:call": {"Draft"}, "task:(call OR email)": {"projects/Plan 2026", "Draft"},
+}
+rows = re.findall(r"^\| `([^|]+?)`(?: or `([^`]+)`)? \|", sec7, re.M)
+seen = set()
+for a, b in rows:
+    for qq in (a, b):
+        if not qq:
+            continue
+        seen.add(qq)
+        r = subprocess.run(["./cnotes", "--vault", qv, "search", "--", qq], capture_output=True, text=True)
+        found = {line.split(":")[0] for line in r.stdout.splitlines()}
+        check("7", "search '%s'" % qq, found == expect.get(qq, {"?"}), "%s (want %s)" % (found, expect.get(qq)))
+check("7", "every row of the table was tried", seen == set(expect), seen ^ set(expect))
+
 # 9. The task example in the guide: two open tasks, one dated, one done
 guide = open("docs/GUIDE.md").read()
 sec9 = guide.split("## 9. Tasks and reminders", 1)[1]
@@ -270,7 +300,6 @@ r = subprocess.run(["./cnotes", "--vault", vault, "done", "Rent", "1"], capture_
 check("9", "ticking off the rent gives what the guide shows",
       open(os.path.join(vault, "Rent.md")).read() == after, r.stdout + r.stderr)
 table = sec9.split("| Schedule | Means |")[1].split("\n\n")[0]
-import re
 for rule in re.findall(r"`([^`]+)`", table):
     open(os.path.join(vault, "Rule.md"), "w").write("- [ ] x [due:: 2026-12-01] [repeat:: %s]\n" % rule)
     out = cli("tasks")

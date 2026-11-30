@@ -170,7 +170,7 @@ static int cmd_search(const Ctx *c, const Vault *v)
     if (need_args(c, 1, "search") != 0)
         return 2;
     const char *q = c->argv[0];
-    int tag = search_is_tag(q);
+    int tag = search_text_terms(q, NULL) == 0;    /* nothing to show per line */
     IdxVec res = {0}, hits = {0};
     search_notes(v, q, &res);
 
@@ -1094,6 +1094,9 @@ int main(int argc, char **argv)
             return 0;
         } else {
             fprintf(stderr, "cnotes: unknown option '%s' (see cnotes --help)\n", a);
+            if (a[1] != '-')
+                fprintf(stderr, "cnotes: to search for it, put -- first: "
+                                "cnotes search -- '%s'\n", a);
             free(pos);
             return 2;
         }

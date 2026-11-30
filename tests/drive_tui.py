@@ -248,6 +248,21 @@ check("routine is not ticked off", "- [ ] Bedtime" in open(rp).read()
       and "never ticked off" in status(), status())
 send(ESC)
 
+# search operators in the TUI: the list narrows, both words are highlighted
+os.makedirs(os.path.join(vault, "qx"), exist_ok=True)
+open(os.path.join(vault, "qx", "Alpha.md"), "w").write("# Alpha\nzebra and quagga\n")
+open(os.path.join(vault, "Beta.md"), "w").write("# Beta\nzebra only\n")
+send("r", 0.4)
+send("/"); typ("quagga zebra"); send(ENTER, 0.3)
+check("two words: notes with both", "Notes (1)" in row(0) and "Alpha" in text(), row(0))
+lit = {scr.buffer[2][x].data for x in range(37, COLS) if scr.buffer[2][x].bg != "default"}
+check("both words highlighted", {"z", "q"} <= lit, repr(row(2)))
+send(ESC)
+send("/"); typ("zebra -path:qx"); send(ENTER, 0.3)
+check("negated path", "Notes (1)" in row(0) and any(r_.strip().startswith("Beta") for r_ in
+      (row(y)[:35] for y in range(1, 5))), text()[:300])
+send(ESC)
+
 # heading links jump to the heading; embeds show the embedded text
 open(os.path.join(vault, "Long.md"), "w").write(
     "# Long\n" + "filler line\n" * 60 + "## Far heading\nfar text ^blk\n" + "more\n" * 40)

@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "datefmt.h"
@@ -354,6 +355,94 @@ static void test_mentions(void)
     rmdir(dir);
 }
 
+/* names of the notes a query finds, space-separated, in vault order */
+static void query_is(const Vault *v, const char *q, const char *want)
+{
+    IdxVec r = {0};
+    search_notes(v, q, &r);
+    char got[512] = "";
+    for (size_t k = 0; k < r.len; k++) {
+        if (k)
+            strcat(got, " ");
+        strncat(got, v->notes[r.items[k]].title, 100);
+    }
+    CHECK(strcmp(got, want) == 0, "query [%s] -> '%s', want '%s'", q, got, want);
+    iv_free(&r);
+}
+
+static void test_queries(void)
+{
+    char dir[] = "/tmp/cnotes-unit-XXXXXX", sub[600];
+    if (!mkdtemp(dir)) {
+        CHECK(0, "mkdtemp");
+        return;
+    }
+    snprintf(sub, sizeof sub, "%s/projects", dir);
+    mkdir(sub, 0700);
+    write_note(sub, "Budget", "The budget review is Friday.\n- [ ] email Sam about budget\n"
+                              "- [x] call bank\n#work\n");
+    write_note(dir, "Review", "review of the draft\nbudget comes later\n1. [ ] call Ann\n");
+    write_note(dir, "Old", "---\naliases: [Ancient]\n---\nbudget review 2020 draft\n#work/old\n");
+    Vault v;
+    vault_load(&v, dir);
+    query_is(&v, "", "Budget Old Review");
+    query_is(&v, "budget review", "Budget Old Review");         /* both words */
+    query_is(&v, "review budget", "Budget Old Review");         /* any order */
+    query_is(&v, "\"budget review\"", "Budget Old");            /* phrase */
+    query_is(&v, "BUDGET -draft", "Budget");
+    query_is(&v, "draft OR friday", "Budget Old Review");
+    query_is(&v, "friday OR (draft -2020)", "Budget Review");
+    query_is(&v, "draft or friday", "");                        /* lowercase or is a word */
+    query_is(&v, "path:projects", "Budget");
+    query_is(&v, "file:rev", "Review");
+    query_is(&v, "file:(re view)", "Review");
+    query_is(&v, "-path:projects", "Old Review");
+    query_is(&v, "#work", "Budget Old");
+    query_is(&v, "tag:work/old", "Old");
+    query_is(&v, "tag:#WORK", "Budget Old");
+    query_is(&v, "ancient", "Old");                             /* alias */
+    query_is(&v, "content:ancient", "Old");     /* frontmatter is text, as in Obsidian */
+    query_is(&v, "content:rev -content:draft", "Budget");
+    query_is(&v, "line:(budget review)", "Budget Old");
+    query_is(&v, "line:(budget later)", "Review");
+    query_is(&v, "line:(budget friday later)", "");
+    query_is(&v, "task-todo:", "Budget Review");
+    query_is(&v, "task-todo:call", "Review");                   /* numbered list task */
+    query_is(&v, "task-done:call", "Budget");
+    query_is(&v, "task:call", "Budget Review");
+    query_is(&v, "task:(call OR email) -file:review", "Budget");
+    query_is(&v, "task:\"call bank\"", "Budget");
+    query_is(&v, "10:30", "");                                  /* not an operator */
+    const char *odd[] = { "(((", ")))", "\"", "-", "- -", "OR OR", "line:", "line:(", "file:)",
+                          "((a OR) b", "-(", "task-todo:()", "\"\"", "#", "tag:" };
+    for (size_t k = 0; k < sizeof odd / sizeof odd[0]; k++) {
+        IdxVec r = {0};
+        search_notes(&v, odd[k], &r);           /* must not crash or hang */
+        iv_free(&r);
+    }
+    CHECK(1, "odd queries survive");
+    StrVec terms = {0};
+    size_t n = search_text_terms("budget \"a b\" -draft #work file:x line:(c OR d) task-todo:e", &terms);
+    CHECK(n == 5 && terms.len == 5 && strcmp(terms.items[1], "a b") == 0 &&
+          strcmp(terms.items[4], "e") == 0, "text terms: %zu", n);
+    sv_free(&terms);
+    IdxVec h = {0};
+    search_hits("a budget, a review; Budget", "review budget", &h);
+    CHECK(h.len == 6 && h.items[0] == 2 && h.items[2] == 12 && h.items[4] == 20,
+          "hits for both words, in order (%zu)", h.len / 2);
+    iv_free(&h);
+    search_hits("abcd", "abc bc", &h);
+    CHECK(h.len == 2 && h.items[0] == 0 && h.items[1] == 3, "overlapping hits merged");
+    iv_free(&h);
+    vault_free(&v);
+    char p[700];
+    snprintf(p, sizeof p, "%s/Budget.md", sub); unlink(p);
+    snprintf(p, sizeof p, "%s/Review.md", dir); unlink(p);
+    snprintf(p, sizeof p, "%s/Old.md", dir); unlink(p);
+    rmdir(sub);
+    rmdir(dir);
+}
+
 static void test_search(void)
 {
     IdxVec h = {0};
@@ -532,6 +621,7 @@ int main(void)
     test_recur();
     test_anchors();
     test_mentions();
+    test_queries();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

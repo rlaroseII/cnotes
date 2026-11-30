@@ -10,17 +10,32 @@
 int search_is_tag(const char *query);
 
 /*
- * Appends the indices of matching notes to `out`.
- *   "#tag"  notes tagged tag or a nested tag/sub (exact tag, not a prefix)
- *   other   case-insensitive substring of the title, an alias, or the text
- * An empty query matches every note.
+ * Appends the indices of matching notes to `out`. Queries work as in
+ * Obsidian, ignoring case:
+ *   budget review       both words, anywhere in the note (title and aliases too)
+ *   "budget review"     the exact phrase
+ *   -draft              notes without the word
+ *   a OR b, (a OR b) c  either; parentheses group
+ *   #tag, tag:tag       tagged tag, or a nested tag/sub
+ *   file:WORDS          in the file name      path:WORDS  in the path
+ *   content:WORDS       in the text only
+ *   line:(a b)          a and b on the same line
+ *   task:X, task-todo:X, task-done:X   in a task, an open one, a finished one;
+ *                       with no X, notes that have such a task
+ * An operator's value is a word, a "phrase" or a (group). An empty query
+ * matches every note.
  */
 void search_notes(const Vault *v, const char *query, IdxVec *out);
 
-/* Every non-overlapping, case-insensitive occurrence of `query` in `text`,
- * as pairs of byte offsets: out[2k] is where match k starts, out[2k+1] where
- * it ends (a match can be longer or shorter than the query in bytes, e.g.
- * "ſ" matches "s"). An empty query finds nothing. */
+/* Collects the words and phrases of a query that are looked for in a note's
+ * text (not negated ones, tags or file and path names), for highlighting.
+ * Returns how many; `out` may be NULL. */
+size_t search_text_terms(const char *query, StrVec *out);
+
+/* Every non-overlapping, case-insensitive occurrence in `text` of the
+ * query's text terms, as pairs of byte offsets: out[2k] is where match k
+ * starts, out[2k+1] where it ends (a match can be longer or shorter than the
+ * term in bytes, e.g. "ſ" matches "s"). */
 void search_hits(const char *text, const char *query, IdxVec *out);
 
 #define FUZZY_NONE INT_MIN

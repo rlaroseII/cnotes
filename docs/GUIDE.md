@@ -226,6 +226,35 @@ while you look around; `Esc` clears it.
 
 Search for `#home` to list every note with that tag. Searching ignores case.
 
+Several words find notes containing **all** of them, anywhere and in any
+order. To narrow it down further:
+
+| You type | Finds notes |
+|---|---|
+| `budget review` | with both words, anywhere in the note |
+| `"budget review"` | with that exact phrase |
+| `budget -draft` | with "budget" but not "draft" |
+| `meeting OR call` | with either word |
+| `(meeting OR call) budget` | with either word, and "budget" |
+| `#work` or `tag:work` | tagged `#work` (or `#work/anything`) |
+| `file:2026` | whose name contains "2026" |
+| `path:projects` | in the `projects` folder (or a path containing it) |
+| `content:plan` | with "plan" in the text, not just the name |
+| `line:(budget friday)` | with both words on the same line |
+| `task-todo:` | with an open task |
+| `task-todo:call` | with an open task mentioning "call" |
+| `task-done:call` | with a finished task mentioning "call" |
+| `task:(call OR email)` | with any task mentioning either |
+
+These combine: `task-todo:call path:projects -#someday` is the open tasks
+about calls in your projects folder, leaving out ones tagged `#someday`. They
+are the same as in Obsidian's search. `OR` must be in capitals; a lowercase
+"or" is just a word.
+
+The same queries work from the command line, in quotes:
+`cnotes search 'task-todo:call path:projects'`. If the query starts with `-`,
+put `--` before it: `cnotes search -- '-draft budget'`.
+
 ## 8. Daily notes
 
 Press `d` to open today's note, named after the date, for example
@@ -546,7 +575,7 @@ what you expected, and what happened.
 | `d` | today's daily note |
 | `a` | tasks; `x` ticks one off |
 | `o` or `Ctrl-P` | jump to a note by name |
-| `/` | search text, or `#tag` |
+| `/` | search: words, `"phrase"`, `-word`, `#tag`, `path:`, `task-todo:` … ([section 7](#7-finding-things)) |
 | `t` | tag list |
 | `Esc` | clear the search, close the tag list |
 | `R` | rename, updating every link |

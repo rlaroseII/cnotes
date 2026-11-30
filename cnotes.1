@@ -34,12 +34,15 @@ Every note, as its path inside the vault.
 .TP
 .BI search " query"
 Notes matching
-.IR query .
+.I query
+(see
+.BR SEARCH ).
 Text matches print as
-.IB note : line : text\fR.
-A query of the form
-.BI # tag
-lists notes with that tag or a nested child tag.
+.IB note : line : text\fR;
+notes matched only by name or tag print as their path. Put
+.B \-\-
+before a query that starts with
+.BR \- .
 .TP
 .BI links " note"
 Outgoing links and what each resolves to, or
@@ -200,6 +203,46 @@ ticks the selected one off, Enter opens its note.
 .B e n N d R D r q
 Edit, new note, new note from a template, daily note, rename, delete (asks
 first), reload, quit.
+.SH SEARCH
+The same queries work in the
+.B /
+prompt and in
+.BR "cnotes search" ,
+as in Obsidian, ignoring case. Words separated by spaces must all appear,
+anywhere in the note (its name and aliases count).
+.B \(dqtwo words\(dq
+is a phrase,
+.BI \- word
+excludes,
+.B OR
+(in capitals) gives either side, and parentheses group.
+.TP
+.BI # tag "\fR, \fPtag:" tag
+Tagged
+.I tag
+or a nested
+.IB tag /child\fR.
+.TP
+.BI file: words "\fR, \fPpath:" words
+In the file name; in the path inside the vault.
+.TP
+.BI content: words
+In the text only.
+.TP
+.BI line:( query )
+Matched by one line.
+.TP
+.BI task: x "\fR, \fPtask\-todo:" x "\fR, \fPtask\-done:" x
+In a task; an open one; a finished one. With no
+.IR x ,
+notes that have such a task.
+.PP
+A value is a word, a
+.B \(dqphrase\(dq
+or a
+.BR ( group ),
+for example
+.BR "task\-todo:(call OR email) path:projects \-#someday" .
 .SH LINKS
 .B [[Note]]
 matches a note's file name, ignoring case in any script

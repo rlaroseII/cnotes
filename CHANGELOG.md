@@ -17,6 +17,10 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   shows the mention in its note, highlighted; `L` turns it into a link,
   keeping the words (`[[plan]]`, or `[[Plan|Big Plan]]` for an alias).
 - `cnotes mentions NOTE [--json]` lists unlinked mentions.
+- **Search operators**, as in Obsidian, in the `/` prompt and `cnotes search`:
+  `"exact phrase"`, `-word`, `OR`, parentheses, `tag:`, `file:`, `path:`,
+  `content:`, `line:(…)`, `task:`, `task-todo:` and `task-done:`. Every word
+  of the query is highlighted.
 - **Things that repeat.** `[repeat:: every day]`, or `🔁 every day` as
   Obsidian's Tasks plugin writes it.
   - A **repeating task** has a due date: ticking it off marks it done with
@@ -30,6 +34,9 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - `cnotes done NOTE LINE` completes a task from the command line.
 
 ### Changed
+- Searching for several words now finds notes containing all of them in any
+  order, as Obsidian does, instead of only that exact phrase; put the words in
+  quotes for the old behaviour.
 - New note (`n`, `N`) and rename (`R`) ask in a box in the middle of the
   screen, like delete, instead of on the bottom line. Rename says how many
   notes link to the note before you confirm.
