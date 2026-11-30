@@ -151,6 +151,14 @@ keys(ESC)
 check("12", "cnotes search milk", "Groceries:3:- milk" in cli("search", "milk"), cli("search", "milk"))
 check("12", "cnotes backlinks Groceries", cli("backlinks", "Groceries").strip() == "Welcome")
 check("12", "cnotes tags", "home\t1" in cli("tags"))
+check("12", "cnotes mentions Groceries", subprocess.run(["./cnotes", "--vault", vault, "mentions", "Groceries"],
+      capture_output=True).returncode == 0)
+check("12", "cnotes headings Groceries", cli("headings", "Groceries").strip() == "# Groceries",
+      cli("headings", "Groceries"))
+check("12", "cnotes properties", subprocess.run(["./cnotes", "--vault", vault, "properties"],
+      capture_output=True).returncode == 0)
+check("12", "cnotes properties Groceries", subprocess.run(["./cnotes", "--vault", vault, "properties", "Groceries"],
+      capture_output=True).returncode == 0)
 out = cli("new", "Call the plumber").strip()
 check("12", "cnotes new prints the path", out == os.path.join(vault, "Call the plumber.md"), out)
 out = cli("delete", "Call the plumber")
@@ -312,6 +320,24 @@ for written, kind in rows:
 os.remove(os.path.join(pv, "Row.md"))
 r = subprocess.run(["./cnotes", "--vault", pv, "backlinks", "Sarah"], capture_output=True, text=True)
 check("6", "a link in a property is a backlink", r.stdout.strip() == "Shop", r.stdout)
+
+# 13. done and rename-property, as the scripts examples write them
+sv = os.path.join(tmp, "scripts")
+os.makedirs(sv)
+open(os.path.join(sv, "Chores.md"), "w").write("# Chores\n- [ ] Bins\n- [ ] Gate\n")
+open(os.path.join(sv, "Draft.md"), "w").write("---\nstatus: draft\n---\n")
+sec13 = guide.split("## 13. Using cnotes from scripts", 1)[1].split("```", 2)[1]
+for line in sec13.splitlines():
+    cmd = line.split("#")[0].strip()
+    if cmd.startswith("cnotes done") or cmd.startswith("cnotes rename-property"):
+        r = subprocess.run(["./cnotes", "--vault", sv] + cmd.split()[1:], capture_output=True, text=True)
+        check("13", cmd, r.returncode == 0, r.stdout + r.stderr)
+check("13", "done ticked line 3", "- [x] Gate" in open(os.path.join(sv, "Chores.md")).read())
+check("13", "rename-property renamed it", "state: draft" in open(os.path.join(sv, "Draft.md")).read())
+
+# Troubleshooting: the Vim omnifunc the guide tells people to look for
+check("T", "omnifunc name matches the plugin", "setlocal omnifunc=cnotes#complete" in
+      open("contrib/vim/autoload/cnotes.vim").read())
 
 # 9. The task example in the guide: two open tasks, one dated, one done
 guide = open("docs/GUIDE.md").read()

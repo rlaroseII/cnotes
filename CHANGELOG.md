@@ -81,6 +81,12 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - All of them take `--json`. cnotes sets `CNOTES_VAULT` for the editor it
   starts, so editor plugins know the vault.
 
+**Documentation**
+- The beginner's guide covers every new feature with tested examples, its
+  script examples include the new commands, troubleshooting covers Vim and
+  shell completion, search and properties, and the screenshots show the
+  current program.
+
 ### Changed
 - Searching for several words now finds notes containing all of them in any
   order, as Obsidian does, instead of only that exact phrase; put the words in

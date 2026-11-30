@@ -44,6 +44,10 @@ Daily notes live in `daily/`; templates in `templates/`.
 #index
 """,
     "Project Atlas.md": """---
+status: active
+owner: "[[Priya]]"
+due: 2027-03-31
+public: false
 tags: [project, work]
 aliases: [Atlas]
 ---
@@ -62,6 +66,10 @@ Rebuild the internal **service catalogue** as a static site.
 > Keep it boring. Plain files first, tooling later.
 
 Related: [[Reading list]], [[Design notes]] #planning
+""",
+    "Priya.md": """# Priya
+Platform team. Owns the `services.yaml` schema for [[Project Atlas]].
+#people
 """,
     "Meeting 2026-11-24.md": """# Meeting 2026-11-24
 Attendees: Dana, Luis, Priya

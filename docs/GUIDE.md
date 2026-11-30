@@ -604,11 +604,17 @@ nano "$(cnotes daily)"           # ...and open it straight away
 cnotes new "Call the plumber"    # make a note, print its path
 cnotes search milk               # Groceries:3:- milk  (note:line:text)
 cnotes backlinks Groceries       # which notes link here
+cnotes mentions Groceries        # which notes say "groceries" without a link
+cnotes headings Groceries        # its headings and ^block ids
 cnotes tags                      # every tag and how many notes have it
+cnotes properties                # every property, its type and how often used
+cnotes properties Groceries      # one note's properties and values
 cnotes check                     # broken links, and notes nothing links to
 cnotes rename Groceries "Shopping list"
 cnotes delete "Call the plumber" # moves it to .trash
 cnotes tasks                     # open tasks, overdue and today's first
+cnotes done Chores 3             # tick off the task on line 3 of Chores
+cnotes rename-property status state   # rename a property in every note
 ```
 
 Add `--json` to any of them for output other programs can read, and
@@ -625,9 +631,15 @@ afterwards. (bash needs the `bash-completion` package, which Fedora has.)
 
 cnotes understands Obsidian vaults: point it at the same folder and both
 programs work on the same files. It reads Obsidian's own settings for daily
-notes, templates, where new notes go and what deleting does, so notes made or
-removed by either program end up in the same place. Those vault settings take priority over your cnotes settings
-file; `cnotes config` shows which applied.
+notes, templates, where new notes go, what deleting does, how properties are
+shown and the types you gave them, so notes made or removed by either program
+end up in the same place and look the same. Those vault settings take priority
+over your cnotes settings file; `cnotes config` shows which applied.
+
+Most of what you write means the same in both: links to notes, headings and
+blocks, embeds, tags, aliases, properties, tasks with `📅` dates and `🔁`
+repeats (the Tasks plugin's format), and searches, including `path:`,
+`task-todo:` and `[property:value]`.
 
 Two things Obsidian does that cnotes doesn't yet: links written as
 `[text](Note.md)` instead of `[[Note]]`, and showing images. Image links such as
@@ -663,6 +675,27 @@ add `export LANG=C.UTF-8` to `~/.bashrc`. If the borders are still letters, add
 
 **Daily notes or new notes appear in an unexpected folder**
 Run `cnotes config`. If the vault has Obsidian settings, those apply.
+
+**In Vim, nothing pops up after `[[`**
+Run `make install-vim` once (without `sudo`), and check `:echo &omnifunc` in
+a note shows `cnotes#complete`. The plugin works only in notes inside a vault:
+ones cnotes opened, or inside a folder that has `.obsidian`, or inside your
+default vault (`vault =` in the settings). Pasted text never opens the list;
+`Ctrl-X` then `Ctrl-O` opens it by hand.
+
+**`Tab` doesn't complete cnotes commands in the shell**
+Open a new terminal after `sudo make install`. bash needs the
+`bash-completion` package (`sudo dnf install bash-completion`).
+
+**`cnotes search -draft` says "unknown option"**
+A search starting with `-` needs `--` before it: `cnotes search -- '-draft'`.
+
+**A property shows the wrong type, or is ignored**
+Check the frontmatter starts on the very first line with `---` and ends with
+`---` on its own line, with nothing else on those lines. Put text in quotes
+when it looks like a number or date (`year: "1977"`). `cnotes properties
+NOTE` shows how each property was read, and `cnotes check` points out the old
+`tag:` and `alias:` names.
 
 **Something else**
 Open an issue at https://github.com/rlaroseII/cnotes/issues with what you did,
