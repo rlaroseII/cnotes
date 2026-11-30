@@ -810,26 +810,50 @@ static int cmd_check(const Ctx *c, const Vault *v)
         const char *counted = n->text;
         links_scan_init(&sc, n->text);
         while (links_scan_next(&sc, &sp)) {
-            char *t = links_clean_target(sp.inner, (size_t)(sp.inner_end - sp.inner));
-            if (!t)
-                continue;
-            if (vault_resolve(v, t) < 0 && vault_resolve_attachment(v, t) < 0) {
+            size_t len = (size_t)(sp.inner_end - sp.inner);
+            char *t = links_clean_target(sp.inner, len);
+            char *an = links_anchor(sp.inner, len);
+            long to = t ? vault_resolve(v, t) : (long)i;
+            const char *why = NULL;
+            if (!t && !an) {
+                why = NULL;                         /* [[]]: nothing to check */
+            } else if (to < 0) {
+                if (vault_resolve_attachment(v, t) < 0)
+                    why = "no such note";
+            } else if (an) {
+                size_t at, lo, hi;
+                const Note *tn = &v->notes[to];
+                if (links_find_anchor(tn->text, tn->body_off, an, &at, &lo, &hi) != 0)
+                    why = an[0] == '^' ? "no such block" : "no such heading";
+            }
+            if (why) {
                 for (; counted < sp.open; counted++)
                     line += *counted == '\n';
+                Buf full = {0};
+                buf_adds(&full, t ? t : "");
+                if (an) {
+                    buf_adds(&full, "#");
+                    buf_adds(&full, an);
+                }
                 if (c->json) {
                     if (broken)
                         putchar(',');
                     putchar('{');
                     jkey("note", 1); jstr(n->rel);
                     printf(",\"line\":%zu", line);
-                    jkey("target", 0); jstr(t);
+                    jkey("target", 0); jstr(full.s);
+                    jkey("reason", 0); jstr(why);
                     putchar('}');
+                } else if (an) {
+                    printf("broken: %s:%zu: [[%s]] (%s)\n", n->rel, line, full.s, why);
                 } else {
-                    printf("broken: %s:%zu: [[%s]]\n", n->rel, line, t);
+                    printf("broken: %s:%zu: [[%s]]\n", n->rel, line, full.s);
                 }
+                buf_free(&full);
                 broken++;
             }
             free(t);
+            free(an);
         }
     }
     if (c->json)

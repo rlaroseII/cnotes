@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "datefmt.h"
 #include "json.h"
@@ -158,6 +159,112 @@ static void test_links(void)
     CHECK(!links_is_attachment_name("v1.2"), "v1.2 is a note name");
     CHECK(!links_is_attachment_name(".png"), "dotfile is not");
     CHECK(!links_is_attachment_name("Meeting 11.27"), "dated note is not");
+}
+
+/* section [lo, hi) of anchor in text, as a string; "-" if not found */
+static void anchor_is(const char *text, const char *anchor, const char *want_at,
+                      const char *want_section)
+{
+    size_t at, lo, hi;
+    int rc = links_find_anchor(text, 0, anchor, &at, &lo, &hi);
+    if (!want_at) {
+        CHECK(rc != 0, "anchor '%s' should not be found", anchor);
+        return;
+    }
+    if (rc != 0) {
+        CHECK(0, "anchor '%s' not found", anchor);
+        return;
+    }
+    CHECK(strncmp(text + at, want_at, strlen(want_at)) == 0, "anchor '%s' at '%.20s'",
+          anchor, text + at);
+    char got[512];
+    snprintf(got, sizeof got, "%.*s", (int)(hi - lo), text + lo);
+    CHECK(strcmp(got, want_section) == 0, "anchor '%s' section '%s', want '%s'",
+          anchor, got, want_section);
+}
+
+static void write_note(const char *dir, const char *name, const char *text)
+{
+    char p[512];
+    snprintf(p, sizeof p, "%s/%s.md", dir, name);
+    FILE *f = fopen(p, "w");
+    fputs(text, f);
+    fclose(f);
+}
+
+static void test_anchors(void)
+{
+    struct { const char *in, *want; } an[] = {
+        { "Note#Plan", "Plan" }, { "Note#^q1|see", "^q1" }, { "#Plan", "Plan" },
+        { "Note", NULL }, { "Note|a#b", NULL }, { "Note# ", NULL },
+        { "Note#H\\|alias", "H" }, { "Note#Top#Sub", "Top#Sub" },
+    };
+    for (size_t i = 0; i < sizeof an / sizeof an[0]; i++) {
+        char *a = links_anchor(an[i].in, strlen(an[i].in));
+        CHECK(an[i].want ? a && strcmp(a, an[i].want) == 0 : a == NULL,
+              "links_anchor(%s) = %s", an[i].in, a ? a : "NULL");
+        free(a);
+    }
+
+    const char *doc =
+        "# Top\nintro\n\n## Plan: Q1\nstep one\n### Detail\nmore\n"
+        "```\n## Not a heading\n```\n## Next ##\nlast para line one\nline two ^p2\n\n"
+        "- item a ^ia\n- item b\n\n| t | t |\n^tbl\n";
+    anchor_is(doc, "Plan: Q1", "## Plan: Q1",
+              "## Plan: Q1\nstep one\n### Detail\nmore\n```\n## Not a heading\n```\n");
+    anchor_is(doc, "plan q1", "## Plan: Q1", "## Plan: Q1\nstep one\n### Detail\nmore\n"
+              "```\n## Not a heading\n```\n");                      /* case, ':' ignored */
+    anchor_is(doc, "Top#Plan Q1", "## Plan", "## Plan: Q1\nstep one\n### Detail\nmore\n"
+              "```\n## Not a heading\n```\n");                      /* last part counts */
+    anchor_is(doc, "Detail", "### Detail", "### Detail\nmore\n```\n## Not a heading\n```\n");
+    anchor_is(doc, "Not a heading", NULL, NULL);                    /* inside a fence */
+    anchor_is(doc, "Next", "## Next ##", "## Next ##\nlast para line one\nline two ^p2\n\n"
+              "- item a ^ia\n- item b\n\n| t | t |\n^tbl\n");       /* closing #s dropped */
+    anchor_is(doc, "^p2", "line two", "last para line one\nline two ^p2\n");
+    anchor_is(doc, "^ia", "- item a", "- item a ^ia\n");
+    anchor_is(doc, "^tbl", "^tbl", "| t | t |\n");
+    anchor_is(doc, "^nope", NULL, NULL);
+    anchor_is(doc, "Missing", NULL, NULL);
+    anchor_is("text^x\n", "^x", NULL, NULL);                        /* needs a space before */
+
+    /* embeds, through a real vault */
+    char dir[] = "/tmp/cnotes-unit-XXXXXX";
+    if (!mkdtemp(dir)) {
+        CHECK(0, "mkdtemp");
+        return;
+    }
+    write_note(dir, "Plan", "# Plan\nintro\n\n## Budget\nless\n\n## Later\nmaybe\n");
+    write_note(dir, "Home", "top\n![[Plan#Budget]]\n```\n![[Plan]]\n```\n![[Loop]]\n"
+                            "![[Plan#Gone]]\n![[pic.png]]\nend\n");
+    write_note(dir, "Loop", "loop\n![[Home]]\n");
+    Vault v;
+    CHECK(vault_load(&v, dir) == 0, "vault loads");
+    long home = vault_resolve(&v, "Home");
+    Buf out = {0};
+    IdxVec map = {0};
+    links_expand(&v, (size_t)home, &out, &map);
+    const char *want =
+        "top\n![[Plan#Budget]]\n\x01## Budget\n\x01less\n```\n![[Plan]]\n```\n![[Loop]]\n"
+        "\x01loop\n\x01![[Home]]\n\x01\x01(Home is already shown here)\n"
+        "![[Plan#Gone]]\n\x01(no heading 'Gone' in Plan)\n![[pic.png]]\nend\n";
+    CHECK(strcmp(out.s, want) == 0, "links_expand:\n%s", out.s);
+    const char *end = strstr(v.notes[home].text, "end");
+    CHECK(strcmp(out.s + links_map_offset(&map, (size_t)(end - v.notes[home].text)), "end\n") == 0,
+          "offset map lands on 'end'");
+    const Note *hn = &v.notes[home];
+    CHECK(hn->nrefs == 4 && hn->refs[0].embed && hn->refs[0].anchor &&
+          strcmp(hn->refs[0].anchor, "Budget") == 0, "refs keep anchors and embeds (%zu)",
+          hn->nrefs);
+    buf_free(&out);
+    iv_free(&map);
+    vault_free(&v);
+    const char *names[] = { "Plan", "Home", "Loop" };
+    for (int i = 0; i < 3; i++) {
+        char p[512];
+        snprintf(p, sizeof p, "%s/%s.md", dir, names[i]);
+        unlink(p);
+    }
+    rmdir(dir);
 }
 
 static void test_search(void)
@@ -336,6 +443,7 @@ int main(void)
     test_search();
     test_casefold();
     test_recur();
+    test_anchors();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

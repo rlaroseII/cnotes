@@ -38,7 +38,9 @@ typedef struct {
     IdxVec back;            /* notes linking to the current note */
     size_t bsel, lsel;      /* selection in backlinks / links panes */
     size_t pscroll;         /* preview scroll, in wrapped rows */
-    IdxVec hits;            /* text query: (start, end) offset pairs in the note */
+    Buf disp;               /* the note as the preview shows it: embeds filled in */
+    IdxVec dmap;            /* note offset -> disp offset (links_expand) */
+    IdxVec hits;            /* text query: (start, end) offset pairs in disp */
     int scroll_to_hit;      /* scroll the preview to the first hit when drawn */
     StrVec tagnames;        /* tag pane contents */
     IdxVec tagcounts;
@@ -121,12 +123,15 @@ static void recompute(App *a)
     a->hits.len = 0;
     a->bsel = a->lsel = a->pscroll = 0;
     a->scroll_to_hit = 0;
+    buf_free(&a->disp);
+    a->dmap.len = 0;
     const Note *n = current(a);
     if (!n)
         return;
     links_backlinks(&a->vault, a->view.items[a->sel], &a->back);
+    links_expand(&a->vault, a->view.items[a->sel], &a->disp, &a->dmap);
     if (text_query(a)) {
-        search_hits(n->text, a->query, &a->hits);
+        search_hits(a->disp.s, a->query, &a->hits);
         a->scroll_to_hit = a->hits.len > 0;
     }
 }
@@ -254,16 +259,63 @@ static int open_or_create(App *a, const char *raw)
     return 1;
 }
 
+static size_t wrap_row(const char *s, int w, const char *stop);
+
+static void preview_size(int *w, int *h)
+{
+    int rows, cols;
+    getmaxyx(stdscr, rows, cols);
+    Layout L;
+    layout(rows, cols, &L);
+    *w = L.pv_w;
+    *h = L.pv_h;
+}
+
+/* Scrolls the preview so the heading or block `anchor` of the current note
+ * is at the top. Returns 0, or -1 (with a message) if the note has none. */
+static int jump_to_anchor(App *a, const char *anchor)
+{
+    const Note *n = current(a);
+    size_t at, lo, hi;
+    if (!n)
+        return -1;
+    if (links_find_anchor(n->text, n->body_off, anchor, &at, &lo, &hi) != 0) {
+        snprintf(a->msg, sizeof a->msg, "no %s '%s' in %s",
+                 anchor[0] == '^' ? "block" : "heading",
+                 anchor[0] == '^' ? anchor + 1 : anchor, n->title);
+        return -1;
+    }
+    int w, h;
+    preview_size(&w, &h);
+    if (w < 1 || h < 1)
+        return 0;
+    size_t off = links_map_offset(&a->dmap, at);
+    size_t total = wrap_row(a->disp.s, w, NULL);
+    size_t max = total > (size_t)h ? total - (size_t)h : 0;
+    size_t row = off < a->disp.len ? wrap_row(a->disp.s, w, a->disp.s + off) : total;
+    a->pscroll = row < max ? row : max;
+    return 0;
+}
+
 static void follow_link(App *a)
 {
     const Note *n = current(a);
-    if (!n || a->lsel >= n->links.len)
+    if (!n || a->lsel >= n->nrefs)
         return;
-    long target = n->link_idx[a->lsel];
-    char *name = xstrdup(n->links.items[a->lsel]);   /* n dies on reload */
+    const LinkRef *ref = &n->refs[a->lsel];
+    char *anchor = ref->anchor ? xstrdup(ref->anchor) : NULL;
+    if (ref->link == LINKREF_SELF) {
+        jump_to_anchor(a, anchor);
+        free(anchor);
+        return;
+    }
+    long target = n->link_idx[ref->link];
+    char *name = xstrdup(n->links.items[ref->link]);   /* n dies on reload */
 
     if (target >= 0) {
         select_note(a, (size_t)target);
+        if (anchor)
+            jump_to_anchor(a, anchor);
     } else if (target == LINK_ATTACHMENT) {
         snprintf(a->msg, sizeof a->msg, "%s is an attachment, not a note", name);
     } else if (links_is_attachment_name(name)) {
@@ -272,6 +324,7 @@ static void follow_link(App *a)
         edit_note(a, current(a));
     }
     free(name);
+    free(anchor);
 }
 
 static void do_rename(App *a, const char *name)
@@ -468,6 +521,8 @@ static size_t wrap_row(const char *s, int w, const char *stop)
             p += n;
             continue;
         }
+        if (*p == LINKS_EMBED_MARK)         /* drawn as a 2-cell bar */
+            c = 2;
         if (c > 0 && col > 0 && col + c > w) {
             row++;
             col = 0;
@@ -533,11 +588,10 @@ static void pv_put(PV *pv, const char *p, size_t len, int cells, int attr)
 /* Markdown preview. Markers (#, **, *, `, list bullets) stay visible and are
  * only styled, so wrapped row counts never depend on the styling. Search
  * matches (`hits`: start, end offset pairs into n->text) are highlighted. */
-static void draw_preview(const Note *n, const IdxVec *hits,
+static void draw_preview(const char *start, const IdxVec *hits,
                          int y0, int x0, int w, int h, size_t scroll)
 {
     PV pv = { y0, x0, w, h, scroll, 0, 0 };
-    const char *start = n->text + n->body_off;
     int line_start = 1, heading = 0, quote = 0, fence = 0, fence_line = 0;
     int bold = 0, ital = 0, code = 0, link = 0;
     const char *mark_lo = NULL, *mark_hi = NULL;
@@ -561,6 +615,16 @@ static void draw_preview(const Note *n, const IdxVec *hits,
             continue;
         }
 
+        if (*p == LINKS_EMBED_MARK) {       /* embedded text: a bar per level */
+            if (pv.col > 0 && pv.col + 2 > pv.w) {  /* as wrap_row() does */
+                pv.row++;
+                pv.col = 0;
+            }
+            pv_put(&pv, "\xE2\x94\x82", 3, 1, COLOR_PAIR(CP_LINK));
+            pv_put(&pv, " ", 1, 1, A_NORMAL);
+            p++;
+            continue;
+        }
         if (line_start) {
             line_start = 0;
             const char *q = p;
@@ -643,7 +707,7 @@ static void draw_preview(const Note *n, const IdxVec *hits,
 
         for (size_t k = 0; k < toklen; k++) {
             int cells;
-            size_t l = char_cells(p, &cells), off = (size_t)(p - n->text);
+            size_t l = char_cells(p, &cells), off = (size_t)(p - start);
             int ca = attr;
             while (hi + 1 < hits->len && hits->items[hi + 1] <= off)
                 hi += 2;
@@ -691,10 +755,15 @@ static const char *label_back(const App *a, size_t i, int *style)
 
 static const char *label_link(const App *a, size_t i, int *style)
 {
+    static char buf[1100];
     const Note *n = current(a);
-    *style = n->link_idx[i] == LINK_MISSING ? STYLE_MISSING
-           : n->link_idx[i] == LINK_ATTACHMENT ? STYLE_ATTACH : STYLE_PLAIN;
-    return n->links.items[i];
+    const LinkRef *r = &n->refs[i];
+    long t = r->link == LINKREF_SELF ? 0 : n->link_idx[r->link];
+    *style = t == LINK_MISSING ? STYLE_MISSING
+           : t == LINK_ATTACHMENT ? STYLE_ATTACH : STYLE_PLAIN;
+    snprintf(buf, sizeof buf, "%s%s%s", r->link == LINKREF_SELF ? "" : n->links.items[r->link],
+             r->anchor ? "#" : "", r->anchor ? r->anchor : "");
+    return buf;
 }
 
 static const char *label_tag(const App *a, size_t i, int *style)
@@ -1180,21 +1249,19 @@ static void draw(App *a, int *cy, int *cx)
     }
 
     if (n) {
-        const char *body = n->text + n->body_off;
+        const char *body = a->disp.s;
         if (a->scroll_to_hit) {         /* first match at least 2 rows down */
             a->scroll_to_hit = 0;
             size_t k = 0;
-            while (k < a->hits.len && a->hits.items[k] < n->body_off)
-                k += 2;
-            if (k < a->hits.len) {
+            if (a->hits.len) {
                 size_t total = wrap_row(body, L.pv_w, NULL);
                 size_t max = total > (size_t)L.pv_h ? total - (size_t)L.pv_h : 0;
-                size_t row = wrap_row(body, L.pv_w, n->text + a->hits.items[k]);
+                size_t row = wrap_row(body, L.pv_w, body + a->hits.items[k]);
                 size_t want = row > 2 ? row - 2 : 0;
                 a->pscroll = want < max ? want : max;
             }
         }
-        draw_preview(n, &a->hits, 1, L.rx + 1, L.pv_w, L.pv_h,
+        draw_preview(body, &a->hits, 1, L.rx + 1, L.pv_w, L.pv_h,
                      a->pscroll);
     } else {
         put(2, L.rx + 1, L.pv_w, "No notes here. Press n to create one.");
@@ -1206,7 +1273,7 @@ static void draw(App *a, int *cy, int *cx)
               a->focus == FOCUS_BACK, label_back);
     mvvline(by, L.rx + half, ACS_VLINE, L.bh);
     draw_pane(a, by, L.rx + half + 1, L.rw - half - 1, L.bh, "Links",
-              n ? n->links.len : 0, a->lsel, a->focus == FOCUS_LINKS, label_link);
+              n ? n->nrefs : 0, a->lsel, a->focus == FOCUS_LINKS, label_link);
 
     /* status bar */
     char bar[1700];
@@ -1294,7 +1361,7 @@ static void move_selection(App *a, int delta)
     size_t *sel, count;
     switch (a->focus) {
     case FOCUS_BACK:  sel = &a->bsel; count = a->back.len; break;
-    case FOCUS_LINKS: sel = &a->lsel; count = current(a) ? current(a)->links.len : 0; break;
+    case FOCUS_LINKS: sel = &a->lsel; count = current(a) ? current(a)->nrefs : 0; break;
     default:
         if (a->tagview) {
             sel = &a->tsel;
@@ -1326,7 +1393,7 @@ static void scroll_preview(App *a, int dir)
     layout(rows, cols, &L);
     if (L.pv_w < 1 || L.pv_h < 1)
         return;
-    size_t total = wrap_row(n->text + n->body_off, L.pv_w, NULL);
+    size_t total = wrap_row(a->disp.s, L.pv_w, NULL);
     size_t max = total > (size_t)L.pv_h ? total - (size_t)L.pv_h : 0;
     size_t step = L.pv_h > 2 ? (size_t)L.pv_h - 1 : 1;
     if (dir > 0)
@@ -1612,6 +1679,8 @@ int tui_run(const char *root, const Settings *set)
     iv_free(&a.viewhits);
     iv_free(&a.back);
     iv_free(&a.hits);
+    buf_free(&a.disp);
+    iv_free(&a.dmap);
     iv_free(&a.sw);
     sv_free(&a.tagnames);
     iv_free(&a.tagcounts);

@@ -147,10 +147,47 @@ Other ways to write a link:
 | `[[groceries]]` | the same note: case doesn't matter | groceries |
 | `[[Groceries\|shopping list]]` | `Groceries` | shopping list |
 | `[[Groceries#Monday]]` | the `## Monday` heading in `Groceries` | Groceries#Monday |
+| `[[Groceries#^milk]]` | the line in `Groceries` that ends with `^milk` | Groceries#^milk |
+| `[[#Monday]]` | the `## Monday` heading in this note | #Monday |
 | `[[recipes/Soup]]` | `Soup` in the `recipes` folder | recipes/Soup |
 
 Inside a Markdown table, write the `|` as `\|` so it doesn't end the table
 cell: `[[Groceries\|shopping list]]`. cnotes understands both forms.
+
+### Links to a heading or a line
+
+Following `[[Groceries#Monday]]` opens Groceries scrolled to its `## Monday`
+heading. The Links pane lists each heading separately, so `Groceries#Monday`
+and `Groceries#Friday` are two entries. Case and punctuation in the heading
+don't matter: `[[Groceries#monday list]]` finds `## Monday: list`.
+
+To link to one line rather than a heading, end that line with a space, `^`
+and a short name of your choosing (letters, digits and `-`):
+
+```markdown
+- oat milk, the blue carton ^milk
+```
+
+`[[Groceries#^milk]]` then links to exactly that line.
+
+### Showing one note inside another
+
+Put `!` in front of a link, on a line of its own, and the preview shows that
+note's text right below it, marked with a bar:
+
+```markdown
+![[Groceries]]
+![[Groceries#Monday]]
+![[Groceries#^milk]]
+```
+
+The first shows the whole note, the second just the Monday section (up to the
+next heading of the same size), the third just that line. This is how
+Obsidian embeds work; the text stays in Groceries, so editing it there
+changes what every note embedding it shows.
+
+If you rename a heading, links to it break: `cnotes check` lists them
+([section 13](#13-using-cnotes-from-scripts)).
 
 ## 6. Tags
 
@@ -452,7 +489,9 @@ file; `cnotes config` shows which applied.
 
 Two things Obsidian does that cnotes doesn't yet: links written as
 `[text](Note.md)` instead of `[[Note]]`, and showing images. Image links such as
-`![[photo.png]]` are recognised and listed, just not displayed.
+`![[photo.png]]` are recognised and listed, just not displayed. Embeds of notes
+(`![[Note]]`) are shown when they are on a line of their own, which is how
+Obsidian writes them.
 
 ## Troubleshooting
 

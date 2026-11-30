@@ -11,6 +11,16 @@ struct NameIndex;
 #define LINK_MISSING    (-1L)   /* nothing by that name: shown in red */
 #define LINK_ATTACHMENT (-2L)   /* a non-markdown file in the vault */
 
+/* One distinct link as the Links pane shows it: a target and the heading or
+ * block it points to. link is an index into Note.links, or LINKREF_SELF for
+ * [[#Heading]] links within the note. */
+#define LINKREF_SELF ((size_t)-1)
+typedef struct {
+    size_t link;
+    char *anchor;    /* "Plan", "^q1", or NULL */
+    int embed;       /* written as ![[...]] somewhere */
+} LinkRef;
+
 typedef struct {
     char *path;      /* "vault/projects/Ideas.md" */
     char *rel;       /* "projects/Ideas": location inside the vault, no ".md" */
@@ -19,6 +29,8 @@ typedef struct {
     size_t body_off; /* offset where the text starts, after any frontmatter */
     StrVec links;    /* distinct [[link]] targets as written (folder kept) */
     long *link_idx;  /* parallel to links: note index or LINK_* */
+    LinkRef *refs;   /* each distinct target + anchor, in order of appearance */
+    size_t nrefs;
     StrVec tags;     /* lowercase, no '#': frontmatter and inline tags */
     StrVec aliases;  /* from frontmatter */
     int dup_title;   /* another note has the same title */

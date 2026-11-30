@@ -36,6 +36,38 @@ int links_scan_next(LinkScan *s, LinkSpan *out);
  */
 char *links_clean_target(const char *s, size_t len);
 
+/*
+ * The part after '#' in the inside of a [[...]], without any alias; NULL if
+ * there is none. Caller frees.
+ *   Note#Plan -> "Plan"   Note#^q1|see -> "^q1"   #Plan -> "Plan"   Note -> NULL
+ */
+char *links_anchor(const char *s, size_t len);
+
+/*
+ * Finds a heading ("Plan", or "Top#Plan": the last part counts) or a block
+ * ("^q1") in a note's text, from body_off on. Headings match ignoring case,
+ * spacing and the characters # | ^ : [ ] % that Obsidian drops from links.
+ * Sets *at to the start of the heading or block line and [*lo, *hi) to what
+ * an embed shows: a heading's section up to the next heading of the same or
+ * higher level, a block's paragraph or list item. Returns 0, or -1 if absent.
+ */
+int links_find_anchor(const char *text, size_t body_off, const char *anchor,
+                      size_t *at, size_t *lo, size_t *hi);
+
+/*
+ * The note's text from its body on, with each line that is just an embed,
+ * ![[Note]] or ![[Note#Heading]], followed by the embedded lines. Every
+ * embedded line starts with one LINKS_EMBED_MARK per level of nesting (at
+ * most 3; an embed of a note already being shown is not repeated). Embeds
+ * of attachments are left as they are. `map` receives (offset in the note,
+ * offset in out) pairs, one per line of the note, for links_map_offset().
+ */
+#define LINKS_EMBED_MARK '\x01'
+void links_expand(const Vault *v, size_t note, Buf *out, IdxVec *map);
+
+/* Translates an offset in the note's text to one in the expanded text. */
+size_t links_map_offset(const IdxVec *map, size_t off);
+
 /* Extracts the distinct link targets of `text` into `out`. */
 void links_parse(const char *text, StrVec *out);
 

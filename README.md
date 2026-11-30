@@ -125,6 +125,12 @@ Names, links, tags and search ignore case in every script, not just English:
 `[[café]]` finds `Café.md`, `#Été` and `#été` are one tag, and a search for
 `ПРИВЕТ` finds `привет`. Emoji and East Asian text display at their real width.
 
+Heading and block links work as in Obsidian: `[[Note#Heading]]` and
+`[[Note#^id]]` open the note at that spot, `[[#Heading]]` jumps within the
+note, and an embed on its own line, `![[Note]]` or `![[Note#Heading]]`, shows
+the embedded text in the preview (nested up to three deep). `cnotes check`
+reports links to headings and blocks that don't exist.
+
 Templates support `{{title}}`, `{{date}}`, `{{time}}`, `{{date:FORMAT}}` and
 `{{time:FORMAT}}`. Links to attachments (`![[image.png]]`, PDFs, canvases) are
 recognised and never turned into notes. `[[links]]` inside code blocks and

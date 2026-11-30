@@ -221,6 +221,20 @@ check("T", "missing folder message",
       "is not a command, and there is no folder by that name" in r.stderr and "mkdir -p" in r.stderr,
       r.stderr)
 
+# 5. Heading links, block ids and embeds: the guide's examples check clean
+guide = open("docs/GUIDE.md").read()
+sec5 = guide.split("### Links to a heading or a line", 1)[1].split("## 6. Tags", 1)[0]
+blocks = sec5.split("```markdown\n")
+milk = blocks[1].split("```", 1)[0]
+embeds = blocks[2].split("```", 1)[0]
+hv = os.path.join(tmp, "headings")
+os.makedirs(hv)
+open(os.path.join(hv, "Groceries.md"), "w").write("# Groceries\n## Monday\n" + milk + "## Monday: list\n## Friday\n")
+open(os.path.join(hv, "Week.md"), "w").write(
+    embeds + "[[Groceries#Monday]] [[Groceries#monday list]] [[Groceries#^milk]] [[#Plans]]\n## Plans\n")
+r = subprocess.run(["./cnotes", "--vault", hv, "check"], capture_output=True, text=True)
+check("5", "heading, block and embed examples all resolve", "0 broken links" in r.stderr, r.stdout + r.stderr)
+
 # 9. The task example in the guide: two open tasks, one dated, one done
 guide = open("docs/GUIDE.md").read()
 sec9 = guide.split("## 9. Tasks and reminders", 1)[1]

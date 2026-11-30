@@ -1,6 +1,7 @@
 #include "links.h"
 
 #include <ctype.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -190,4 +191,359 @@ int links_is_attachment_name(const char *target)
         if (strcasecmp(dot + 1, ext[i]) == 0)
             return 1;
     return 0;
+}
+
+char *links_anchor(const char *s, size_t len)
+{
+    size_t i = 0;
+    while (i < len && s[i] != '#' && s[i] != '|')
+        i++;
+    if (i >= len || s[i] != '#')
+        return NULL;
+    const char *a = s + i + 1;
+    size_t n = 0;
+    while (a + n < s + len && a[n] != '|')
+        n++;
+    if (n > 0 && a[n - 1] == '\\' && a + n < s + len)
+        n--;                                /* [[Note#H\|alias]] in tables */
+    while (n > 0 && isspace((unsigned char)*a)) {
+        a++;
+        n--;
+    }
+    while (n > 0 && isspace((unsigned char)a[n - 1]))
+        n--;
+    return n ? xstrndup(a, n) : NULL;
+}
+
+/* Heading text as compared for links: folded, the characters Obsidian drops
+ * become spaces, runs of spaces become one, and the ends are trimmed. */
+static char *heading_key(const char *s, size_t len)
+{
+    Buf b = {0};
+    int space = 1;
+    for (const char *p = s, *e = s + len; p < e; ) {
+        unsigned cp;
+        size_t n = utf8_decode(p, &cp);
+        if (n == 0 || p + n > e)
+            n = 1, cp = (unsigned char)*p;
+        p += n;
+        if (cp == ' ' || cp == '\t' || cp == '\r' || cp == '#' || cp == '|' || cp == '^' ||
+            cp == ':' || cp == '[' || cp == ']' || cp == '%') {
+            space = 1;
+            continue;
+        }
+        if (space && b.len)
+            buf_add(&b, " ", 1);
+        space = 0;
+        cp = fold_cp(cp);
+        char u[4];
+        size_t k;
+        if (cp < 0x80) { u[0] = (char)cp; k = 1; }
+        else if (cp < 0x800) { u[0] = (char)(0xC0 | cp >> 6); u[1] = (char)(0x80 | (cp & 63)); k = 2; }
+        else if (cp < 0x10000) { u[0] = (char)(0xE0 | cp >> 12); u[1] = (char)(0x80 | (cp >> 6 & 63));
+                                 u[2] = (char)(0x80 | (cp & 63)); k = 3; }
+        else { u[0] = (char)(0xF0 | cp >> 18); u[1] = (char)(0x80 | (cp >> 12 & 63));
+               u[2] = (char)(0x80 | (cp >> 6 & 63)); u[3] = (char)(0x80 | (cp & 63)); k = 4; }
+        buf_add(&b, u, k);
+    }
+    if (!b.s)
+        buf_add(&b, "", 0);
+    return buf_take(&b);
+}
+
+/* ATX heading level of the line at p (1-6), or 0; sets its text and length. */
+static int heading_at(const char *p, const char **txt, size_t *tlen)
+{
+    int sp = 0;
+    while (*p == ' ' && sp < 4)
+        p++, sp++;
+    if (sp > 3 || *p != '#')
+        return 0;
+    int lvl = 0;
+    while (p[lvl] == '#')
+        lvl++;
+    if (lvl > 6 || (p[lvl] != ' ' && p[lvl] != '\t' && p[lvl] != '\n' &&
+                    p[lvl] != '\r' && p[lvl] != '\0'))
+        return 0;
+    const char *t = p + lvl, *e = t;
+    while (*e && *e != '\n')
+        e++;
+    while (t < e && (*t == ' ' || *t == '\t'))
+        t++;
+    const char *z = e;
+    while (z > t && (z[-1] == ' ' || z[-1] == '\t' || z[-1] == '\r'))
+        z--;
+    const char *h = z;                       /* optional closing #s */
+    while (h > t && h[-1] == '#')
+        h--;
+    if (h < z && (h == t || h[-1] == ' ' || h[-1] == '\t')) {
+        z = h;
+        while (z > t && (z[-1] == ' ' || z[-1] == '\t'))
+            z--;
+    }
+    *txt = t;
+    *tlen = (size_t)(z - t);
+    return lvl;
+}
+
+static int blank_line(const char *p)
+{
+    while (*p == ' ' || *p == '\t' || *p == '\r')
+        p++;
+    return *p == '\n' || *p == '\0';
+}
+
+static int list_line(const char *p)
+{
+    while (*p == ' ' || *p == '\t')
+        p++;
+    if ((*p == '-' || *p == '*' || *p == '+') && (p[1] == ' ' || p[1] == '\t'))
+        return 1;
+    const char *q = p;
+    while (isdigit((unsigned char)*q))
+        q++;
+    return q > p && (*q == '.' || *q == ')') && (q[1] == ' ' || q[1] == '\t');
+}
+
+/* If the line at p ends with " ^id" (or is just "^id") for this id. */
+static int block_line(const char *p, const char *id, size_t idlen, int *alone)
+{
+    const char *e = p;
+    while (*e && *e != '\n')
+        e++;
+    while (e > p && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r'))
+        e--;
+    if ((size_t)(e - p) < idlen + 1)
+        return 0;
+    const char *c = e - idlen - 1;
+    if (*c != '^' || !str_ieq_n(c + 1, idlen, id))
+        return 0;
+    for (size_t k = 0; k < idlen; k++)
+        if (!(isalnum((unsigned char)id[k]) || id[k] == '-'))
+            return 0;
+    if (c > p && c[-1] != ' ' && c[-1] != '\t')
+        return 0;
+    const char *b = p;
+    while (b < c && (*b == ' ' || *b == '\t'))
+        b++;
+    *alone = b == c;
+    return 1;
+}
+
+static const char *line_end_of(const char *p)
+{
+    while (*p && *p != '\n')
+        p++;
+    return *p ? p + 1 : p;
+}
+
+int links_find_anchor(const char *text, size_t body_off, const char *anchor,
+                      size_t *at, size_t *lo, size_t *hi)
+{
+    const char *body = text + body_off;
+    int block = anchor[0] == '^';
+    char *want = NULL;
+    const char *id = NULL;
+    size_t idlen = 0;
+    if (block) {
+        id = anchor + 1;
+        idlen = strlen(id);
+        if (!idlen)
+            return -1;
+    } else {
+        const char *last = strrchr(anchor, '#');
+        last = last ? last + 1 : anchor;
+        want = heading_key(last, strlen(last));
+        if (!*want) {
+            free(want);
+            return -1;
+        }
+    }
+
+    char fch = 0;
+    size_t flen = 0;
+    int found = -1, flevel = 0;
+    const char *prev_blank = body;          /* start of the current paragraph */
+    for (const char *p = body; *p; p = line_end_of(p)) {
+        size_t run;
+        char fc = fence_at(p, &run);
+        if (fc && (!fch || (fc == fch && run >= flen))) {
+            if (fch)
+                fch = 0;
+            else
+                fch = fc, flen = run;
+            continue;
+        }
+        if (fch)
+            continue;
+        const char *t;
+        size_t tl;
+        int lvl = heading_at(p, &t, &tl);
+        if (found == 0) {                   /* looking for the section's end */
+            if (lvl && lvl <= flevel) {
+                *hi = (size_t)(p - text);
+                break;
+            }
+            continue;
+        }
+        if (block) {
+            int alone;
+            if (blank_line(p) || lvl) {
+                prev_blank = line_end_of(p);
+                continue;
+            }
+            if (block_line(p, id, idlen, &alone)) {
+                *at = (size_t)(p - text);
+                if (alone) {                /* "^id" under a paragraph or table */
+                    *lo = (size_t)(prev_blank - text);
+                    *hi = (size_t)(p - text);
+                    if (*lo == *hi)         /* nothing above: just the line */
+                        *hi = (size_t)(line_end_of(p) - text);
+                } else if (list_line(p)) {
+                    *lo = *at;
+                    *hi = (size_t)(line_end_of(p) - text);
+                } else {
+                    *lo = (size_t)(prev_blank - text);
+                    const char *q = line_end_of(p);
+                    *hi = (size_t)(q - text);
+                }
+                return 0;
+            }
+            if (list_line(p))
+                prev_blank = p;             /* each item is its own block */
+        } else if (lvl) {
+            char *k = heading_key(t, tl);
+            int eq = strcmp(k, want) == 0;
+            free(k);
+            if (eq) {
+                found = 0;
+                flevel = lvl;
+                *at = *lo = (size_t)(p - text);
+                *hi = strlen(text);
+            }
+        }
+    }
+    free(want);
+    return found;
+}
+
+size_t links_map_offset(const IdxVec *map, size_t off)
+{
+    size_t best = 0;
+    for (size_t k = 0; k + 1 < map->len; k += 2)
+        if (map->items[k] <= off)
+            best = k;
+        else
+            break;
+    if (map->len < 2)
+        return 0;
+    return map->items[best + 1] + (off - map->items[best]);
+}
+
+#define EMBED_DEPTH 3
+
+/* If the line [p, e) is just "![[...]]", sets the inside and returns 1. */
+static int embed_line(const char *p, const char *e, const char **in, size_t *inlen)
+{
+    while (p < e && (*p == ' ' || *p == '\t'))
+        p++;
+    while (e > p && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r'))
+        e--;
+    if (e - p < 6 || strncmp(p, "![[", 3) != 0 || e[-1] != ']' || e[-2] != ']')
+        return 0;
+    const char *s = p + 3, *z = e - 2;
+    for (const char *q = s; q + 1 < z; q++)
+        if (q[0] == ']' && q[1] == ']')
+            return 0;                       /* two links on the line */
+    *in = s;
+    *inlen = (size_t)(z - s);
+    return 1;
+}
+
+static void put_marked(Buf *out, int depth, const char *s, size_t n)
+{
+    for (int d = 0; d < depth; d++)
+        buf_add(out, (char[]){ LINKS_EMBED_MARK }, 1);
+    buf_add(out, s, n);
+    buf_add(out, "\n", 1);
+}
+
+static void expand_range(const Vault *v, size_t note, size_t lo, size_t hi, int depth,
+                         size_t *stack, Buf *out, IdxVec *map)
+{
+    const char *text = v->notes[note].text;
+    char fch = 0;
+    size_t flen = 0;
+    stack[depth] = note;
+    for (const char *p = text + lo, *end = text + hi; p < end; ) {
+        const char *e = p;
+        while (e < end && *e != '\n')
+            e++;
+        const char *z = e;
+        if (z > p && z[-1] == '\r')
+            z--;
+        if (map) {
+            iv_push(map, (size_t)(p - text));
+            iv_push(map, out->len);
+        }
+        put_marked(out, depth, p, (size_t)(z - p));
+
+        size_t run;
+        char fc = fence_at(p, &run);
+        if (fc && (!fch || (fc == fch && run >= flen))) {
+            if (fch)
+                fch = 0;
+            else
+                fch = fc, flen = run;
+        }
+        const char *in;
+        size_t inlen;
+        if (!fch && !fc && embed_line(p, z, &in, &inlen)) {
+            char *t = links_clean_target(in, inlen);
+            char *an = links_anchor(in, inlen);
+            long target = t ? vault_resolve(v, t) : (long)note;
+            char msg[600];
+            msg[0] = '\0';
+            if (target < 0) {
+                if (!t || (!links_is_attachment_name(t) && vault_resolve_attachment(v, t) < 0))
+                    snprintf(msg, sizeof msg, "(no note called '%s')", t ? t : "");
+            } else {
+                const Note *tn = &v->notes[target];
+                int seen = 0;
+                for (int d = 0; d <= depth; d++)
+                    seen |= stack[d] == (size_t)target;
+                size_t elo = tn->body_off, ehi = strlen(tn->text), at;
+                if (an && links_find_anchor(tn->text, tn->body_off, an, &at, &elo, &ehi) != 0) {
+                    snprintf(msg, sizeof msg, "(no %s '%s' in %s)",
+                             an[0] == '^' ? "block" : "heading", an[0] == '^' ? an + 1 : an,
+                             tn->title);
+                } else if (seen && !an) {
+                    snprintf(msg, sizeof msg, "(%s is already shown here)", tn->title);
+                } else if (depth + 1 >= EMBED_DEPTH) {
+                    snprintf(msg, sizeof msg, "(embeds nested too deep: %s)", tn->title);
+                } else if (an && (size_t)target == note && elo <= (size_t)(p - text) &&
+                           (size_t)(p - text) < ehi) {
+                    snprintf(msg, sizeof msg, "(the section this embed is in)");
+                } else {
+                    while (ehi > elo && isspace((unsigned char)tn->text[ehi - 1]))
+                        ehi--;                  /* no trailing blank lines */
+                    expand_range(v, (size_t)target, elo, ehi, depth + 1, stack, out, NULL);
+                }
+            }
+            if (msg[0])
+                put_marked(out, depth + 1, msg, strlen(msg));
+            free(t);
+            free(an);
+        }
+        p = e < end ? e + 1 : e;
+    }
+}
+
+void links_expand(const Vault *v, size_t note, Buf *out, IdxVec *map)
+{
+    size_t stack[EMBED_DEPTH + 1];
+    const Note *n = &v->notes[note];
+    expand_range(v, note, n->body_off, strlen(n->text), 0, stack, out, map);
+    if (!out->s)
+        buf_add(out, "", 0);
 }

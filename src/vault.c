@@ -226,6 +226,51 @@ static const char *rel_of(const Vault *v, const char *path)
     return rel;
 }
 
+static void parse_refs(Note *n)
+{
+    LinkScan sc;
+    LinkSpan sp;
+    size_t cap = 0;
+    links_scan_init(&sc, n->text);
+    while (links_scan_next(&sc, &sp)) {
+        size_t len = (size_t)(sp.inner_end - sp.inner);
+        char *t = links_clean_target(sp.inner, len);
+        char *an = links_anchor(sp.inner, len);
+        size_t link = LINKREF_SELF;
+        if (t) {
+            for (size_t k = 0; k < n->links.len; k++)
+                if (str_ieq(n->links.items[k], t)) {
+                    link = k;
+                    break;
+                }
+        }
+        int named = t != NULL;
+        free(t);
+        if (link == LINKREF_SELF && (named || !an)) {
+            free(an);                       /* empty link */
+            continue;
+        }
+        int embed = sp.open > n->text && sp.open[-1] == '!';
+        size_t k;
+        for (k = 0; k < n->nrefs; k++) {
+            const LinkRef *r = &n->refs[k];
+            if (r->link == link && ((!r->anchor && !an) ||
+                                    (r->anchor && an && str_ieq(r->anchor, an))))
+                break;
+        }
+        if (k < n->nrefs) {
+            n->refs[k].embed |= embed;
+            free(an);
+            continue;
+        }
+        if (n->nrefs == cap) {
+            cap = cap ? cap * 2 : 8;
+            n->refs = xrealloc(n->refs, cap * sizeof *n->refs);
+        }
+        n->refs[n->nrefs++] = (LinkRef){ link, an, embed };
+    }
+}
+
 static void add_note(Vault *v, char *path, const char *filename)
 {
     char *text = read_file(path);
@@ -247,6 +292,7 @@ static void add_note(Vault *v, char *path, const char *filename)
     n->text = text;
     meta_parse(n);
     links_parse(text, &n->links);
+    parse_refs(n);
 }
 
 static void scan_dir(Vault *v, const char *dir)
@@ -321,6 +367,9 @@ void vault_free(Vault *v)
         free(n->title);
         free(n->text);
         free(n->link_idx);
+        for (size_t k = 0; k < n->nrefs; k++)
+            free(n->refs[k].anchor);
+        free(n->refs);
         sv_free(&n->links);
         sv_free(&n->tags);
         sv_free(&n->aliases);

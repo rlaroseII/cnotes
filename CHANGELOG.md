@@ -5,6 +5,12 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 ## [Unreleased]
 
 ### Added
+- **Heading and block links.** Following `[[Note#Heading]]` or
+  `[[Note#^id]]` opens the note at that heading or line; `[[#Heading]]` jumps
+  within the note. The Links pane lists each heading as its own entry.
+- **Embeds.** A line that is just `![[Note]]`, `![[Note#Heading]]` or
+  `![[Note#^id]]` shows that text in the preview, nested up to three deep.
+- `cnotes check` reports links to headings and blocks that don't exist.
 - **Things that repeat.** `[repeat:: every day]`, or `🔁 every day` as
   Obsidian's Tasks plugin writes it.
   - A **repeating task** has a due date: ticking it off marks it done with

@@ -205,7 +205,7 @@ has "folder link rewritten" "$(cat "$V/Index.md")" "[[archive/Retired]]"
 
 # --------------------------------------------------------------- Unicode case
 mkdir -p "$T/u"
-printf '# Caf\303\251\n#\303\211t\303\251\n' > "$T/u/$(printf 'Caf\303\251').md"
+printf '# Caf\303\251\n#\303\211t\303\251\n## Menu\n' > "$T/u/$(printf 'Caf\303\251').md"
 printf 'Voir [[caf\303\251]] et [[CAF\303\211#Menu]].\n\303\211T\303\211 2026. #\303\251t\303\251\n[[\316\225\316\233\316\233\316\206\316\224\316\221]] [[\320\277\321\200\320\270\320\262\320\265\321\202]]\n' > "$T/u/Notes.md"
 printf '# Greek\n' > "$T/u/$(printf '\316\225\316\273\316\273\316\254\316\264\316\261').md"
 printf '# Russian\n' > "$T/u/$(printf '\320\237\321\200\320\270\320\262\320\265\321\202').md"
@@ -343,6 +343,18 @@ E=$(CNOTES_NOW=$(at "today 14:30:20") PATH=/nonexistent XDG_STATE_HOME="$T/s2" \
 [ $rc -eq 1 ] && ok "scheduled: failure exits 1" || bad "scheduled failure exit $rc"
 has "scheduled: error at journal error level" "$E" "<3>cnotes: notify-send not found"
 ./cnotes remind --at 25:00 >/dev/null 2>&1; [ $? -eq 2 ] && ok "--at checked" || bad "--at not checked"
+
+# heading and block links
+mkdir -p "$T/hl"
+printf '# Plan\n## Budget\nless ^b1\n' > "$T/hl/Plan.md"
+printf 'ok [[Plan#Budget]] [[plan#budget]] [[Plan#^b1]] [[#Mine]]\n## Mine\nbad [[Plan#Nope]] [[Plan#^zz]] [[#Gone]]\n![[Plan#Budget]]\n' > "$T/hl/Home.md"
+E=$(./cnotes --vault "$T/hl" check 2>&1); rc=$?
+[ $rc -eq 1 ] && ok "check fails on a missing heading" || bad "check exit $rc"
+has   "missing heading reported" "$E" "broken: Home:3: [[Plan#Nope]] (no such heading)"
+has   "missing block reported"   "$E" "broken: Home:3: [[Plan#^zz]] (no such block)"
+has   "missing own heading"      "$E" "broken: Home:3: [[#Gone]] (no such heading)"
+has   "only those three"         "$E" "3 broken links"
+has   "reason in --json"         "$(./cnotes --vault "$T/hl" check --json 2>/dev/null)" '"target":"Plan#Nope","reason":"no such heading"'
 
 # repeating tasks and routines
 mkdir -p "$T/rp"

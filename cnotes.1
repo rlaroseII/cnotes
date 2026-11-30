@@ -81,7 +81,7 @@ it is removed for good. Prints how many notes linked to it.
 .TP
 .B check
 Lists broken links (with line numbers) and orphan notes. Exits 1 if any link
-is broken.
+is broken. A link to a heading or block that does not exist counts as broken.
 .TP
 .B tasks
 Open tasks, dated ones first by due date, each with its note and line number
@@ -198,6 +198,21 @@ matches the end of its path. A frontmatter alias matches only when no file
 name does. When several notes match, the one with the shortest path wins.
 Links to images, PDFs, audio, video and canvases are attachments. Links in
 code blocks and inline code are ignored.
+.PP
+.B [[Note#Heading]]
+opens the note at that heading (case and the characters
+.B #|^:[]%
+are ignored);
+.B [[Note#^id]]
+at the line ending in
+.BR \(dq\ ^id\(dq ;
+.B [[#Heading]]
+within the same note. A line that is only
+.B ![[Note]]
+or
+.B ![[Note#Heading]]
+is an embed: the preview shows the note, or the heading's section, below it,
+nested at most three deep.
 .SH TASKS
 A task is a checkbox line in any note:
 .B "\- [ ] text"

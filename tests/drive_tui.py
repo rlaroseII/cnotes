@@ -248,6 +248,56 @@ check("routine is not ticked off", "- [ ] Bedtime" in open(rp).read()
       and "never ticked off" in status(), status())
 send(ESC)
 
+# heading links jump to the heading; embeds show the embedded text
+open(os.path.join(vault, "Long.md"), "w").write(
+    "# Long\n" + "filler line\n" * 60 + "## Far heading\nfar text ^blk\n" + "more\n" * 40)
+open(os.path.join(vault, "Jumps.md"), "w").write(
+    "# Jumps\n[[Long#Far heading]] [[Long#^blk]] [[#Down here]] [[Long#Missing]]\n"
+    "![[Long#Far heading]]\n" + "pad\n" * 50 + "## Down here\nbottom\n" + "tail\n" * 30)
+send("r", 0.4)
+send("o"); typ("Jumps"); send(ENTER, 0.3)
+check("embed shows the section under the line",
+      any("\u2502 ## Far heading" in row(y) for y in range(ROWS))
+      and any("\u2502 far text" in row(y) for y in range(ROWS)), text()[:900])
+check("links pane lists headings", "Long#Far heading" in text() and "#Down here" in text())
+def link_to(label):                         # focus the Links pane and select a link
+    for _ in range(3):
+        if any(" Links (" in row(y) and scr.buffer[y][row(y).find(" Links (") + 1].reverse
+               for y in range(ROWS)):
+            break
+        send(TAB, 0.1)
+    for _ in range(10):
+        send("k", 0.03)                     # to the top of the list, then down
+    for _ in range(10):
+        if pick_row(label):
+            return
+        send("j", 0.05)
+def pick_row(label):
+    return any(label in row(y) and scr.buffer[y][row(y).find(label)].reverse for y in range(ROWS))
+def preview_top():
+    return row(1)[37:].strip()
+link_to("#Down here")
+send(ENTER, 0.3)
+check("[[#heading]] scrolls this note", preview_top().startswith("## Down here"), preview_top())
+link_to("Long#Far heading")
+send(ENTER, 0.3)
+check("[[Note#heading]] opens the note at the heading",
+      row(0)[37:].lstrip().startswith("Long") and preview_top().startswith("## Far heading"),
+      row(0) + " / " + preview_top())
+send("o"); typ("Jumps"); send(ENTER, 0.3)
+link_to("Long#^blk")
+send(ENTER, 0.3)
+check("[[Note#^block]] opens at the block", preview_top().startswith("far text"), preview_top())
+send("o"); typ("Jumps"); send(ENTER, 0.3)
+link_to("Long#Missing")
+send(ENTER, 0.3)
+check("missing heading: opens the note and says so",
+      row(0)[37:].lstrip().startswith("Long") and "no heading 'Missing' in Long" in status(), status())
+for _ in range(3):                          # back to the notes list
+    if " Notes (" in row(0) and scr.buffer[0][1].reverse:
+        break
+    send(TAB, 0.1)
+
 # new note and rename open a centred box; Esc cancels without changes
 send("n")
 long_title = "Box test \u00e9t\u00e9 \u4f1a\u8bae " + "x" * 80 + " END"
