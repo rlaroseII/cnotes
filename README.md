@@ -50,7 +50,8 @@ it. `man cnotes` has the full reference.
     python3 tests/test_vim.py    # types into a real Vim with the plugin (needs vim)
     python3 tests/test_completion.py  # presses Tab in real bash and zsh
     python3 tests/test_ssh.py         # cnotes ssh in a private tmux, with a stand-in ssh
-CI runs all seven on Ubuntu and Fedora for every push.
+    python3 tests/test_mouse.py       # clicks, drags and the wheel, as tmux reports them
+CI runs all eight on Ubuntu and Fedora for every push.
 `python3 docs/make_screenshots.py` regenerates the screenshots from the real
 program (needs pyte and Pillow).
 
@@ -66,6 +67,8 @@ program (needs pyte and Pillow).
     u             undo the last delete         T                trash: Enter put back, D for good
     L             backlinks pane: link the selected unlinked mention
     c / !         beside cnotes ssh: capture the session's screen / run the code block
+    mouse         drag in the text copies exactly that; double-click: a word or open
+                  a note; wheel scrolls; Shift+drag is the terminal's own selection
     :20, :5-15    jump to a line; select lines (then y)     #   line numbers (and Vim's)
     +             keep a chunk; y copies all kept chunks    :5-15 20-25 40  keep several
     p             all properties (counts, types); Enter: notes with it, R: rename it
@@ -211,6 +214,7 @@ named by `$CNOTES_CONFIG`). `key = value`, `#` comments:
     ssh_folder        = hosts           # cnotes ssh: a note per host here
     ssh_command       = ssh             # what cnotes ssh runs
     ssh_record        = off             # record sessions (or --record each time)
+    mouse             = on              # off: the terminal keeps the mouse
     remind_at         = 08:00           # morning task summary
 
 Order: built-in defaults, then this file, then the vault's `.obsidian`

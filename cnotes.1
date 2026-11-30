@@ -357,6 +357,16 @@ Enter shows the notes that have the selected one;
 .B R
 renames it in every note.
 .TP
+.B mouse
+In the note's text, a drag selects exactly the characters it passes over and
+copies them when released (property rows as
+.IR "name: value" );
+a double-click copies a word; a click moves the bar. Elsewhere a click
+selects, a double-click opens, and the wheel scrolls the pane under the
+pointer. Shift with the mouse gives the terminal's own selection;
+.B "mouse = off"
+leaves the mouse to the terminal.
+.TP
 .B c
 Beside a
 .B cnotes ssh
@@ -574,6 +584,7 @@ line_numbers      = on            # number the preview and Vim
 ssh_folder        = hosts         # cnotes ssh: a note per host
 ssh_command       = ssh           # what cnotes ssh runs
 ssh_record        = off           # record cnotes ssh sessions
+mouse             = on            # off: the terminal keeps the mouse
 .fi
 .RE
 .PP

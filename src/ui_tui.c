@@ -79,6 +79,10 @@ typedef struct {
     char ssh_note[600];     /*   and the host's note */
     StrVec run;             /* !: commands waiting for a yes */
     int help_top, help_next;  /* ?: first line shown, and of the next page (0: none) */
+    int msel, mdrag;        /* the mouse: text selected in the preview, and dragging */
+    size_t manchor, mlo, mhi; /*   where the drag began; the selection, both ends in */
+    long long mlast_ms;     /*   the last click, for double-clicks */
+    size_t mlast_off;
     size_t delback;         /* how many notes link to it */
     TaskVec agenda;         /* open tasks, while the task list is open */
     size_t agsel;
@@ -901,6 +905,81 @@ static size_t wrap_row(const char *s, int w, const char *stop)
     return stop ? row : row + 1;
 }
 
+/* Where `stop` is drawn: its row (from the top of the text) and column. */
+static void wrap_pos(const char *s, int w, const char *stop, size_t *row_out, int *col_out)
+{
+    size_t row = 0;
+    int col = 0;
+    for (const char *p = s; *p && p < stop; ) {
+        int c;
+        size_t n = char_cells(p, &c);
+        if (*p == '\n') {
+            row++;
+            col = 0;
+        } else if (*p != '\r' && *p != PROP_ROW && *p != PROP_NAME_END) {
+            if (*p == LINKS_EMBED_MARK)
+                c = 2;
+            if (c > 0 && col > 0 && col + c > w) {
+                row++;
+                col = 0;
+            }
+            col += c;
+        }
+        p += n;
+    }
+    if (*stop && *stop != '\n' && *stop != PROP_ROW && *stop != PROP_NAME_END) {
+        int c;                              /* stop itself may start the next row */
+        char_cells(stop, &c);
+        if (*stop == LINKS_EMBED_MARK)
+            c = 2;
+        if (c > 0 && col > 0 && col + c > w) {
+            row++;
+            col = 0;
+        }
+    }
+    *row_out = row;
+    *col_out = col;
+}
+
+/* The text drawn at row `trow` (from the top of the text), column `tcol`:
+ * the character there, or the end of that row if the click is past it. */
+static size_t text_at(const char *s, int w, size_t trow, int tcol)
+{
+    size_t row = 0, prev = 0;
+    int col = 0;
+    const char *p = s;
+    while (*p) {
+        int c;
+        size_t n = char_cells(p, &c);
+        if (*p == '\n') {
+            if (row == trow)
+                return (size_t)(p - s);
+            row++;
+            col = 0;
+            p += n;
+            continue;
+        }
+        if (*p == '\r' || *p == PROP_ROW || *p == PROP_NAME_END) {
+            p += n;
+            continue;
+        }
+        if (*p == LINKS_EMBED_MARK)
+            c = 2;
+        if (c > 0 && col > 0 && col + c > w) {
+            if (row == trow)                /* past the end of a wrapped row */
+                return prev;
+            row++;
+            col = 0;
+        }
+        if (row > trow || (row == trow && col + c > tcol))
+            return (size_t)(p - s);
+        col += c;
+        prev = (size_t)(p - s);
+        p += n;
+    }
+    return (size_t)(p - s);
+}
+
 /* True if `tok` occurs later on the same line as `p`. */
 static int line_has(const char *p, const char *tok)
 {
@@ -1339,6 +1418,9 @@ static const char *const HELP[] = {
     "  p                all properties, with counts and types (Enter: notes with it,",
     "                   R: rename it in every note)",
     "  PgUp, PgDn       scroll the preview",
+    "  mouse            click: select; double-click: open; wheel: scroll; in the",
+    "                   text, drag copies exactly what it covers, double-click a word",
+    "                   (Shift+drag: your terminal's own selection)",
     "  o, Ctrl-P        quick switcher: type to fuzzy-find a note",
     "  Enter            notes: edit   backlinks: jump   links: follow",
     "Find",
@@ -1627,6 +1709,27 @@ static void draw_text_pane(App *a, const IdxVec *hits, int y0, int x0, int w, in
     g_lnum = a->trashview ? NULL : &a->lnum;
     draw_preview(preview_text(a), hits, y0, x0 + g, w - g, h, a->pscroll);
     g_gutter = 0;
+    if (a->msel) {                          /* text selected with the mouse */
+        const char *t = preview_text(a);
+        int tw = w - g > 0 ? w - g : 1;
+        size_t r0, r1;
+        int c0, c1, cells = 1;
+        wrap_pos(t, tw, t + a->mlo, &r0, &c0);
+        wrap_pos(t, tw, t + a->mhi, &r1, &c1);
+        if (t[a->mhi] && t[a->mhi] != '\n')
+            char_cells(t + a->mhi, &cells);
+        c1 += t[a->mhi] == LINKS_EMBED_MARK ? 2 : cells > 0 ? cells : 1;
+        for (size_t r = r0; r <= r1; r++) {
+            if (r < a->pscroll || r >= a->pscroll + (size_t)h)
+                continue;
+            int xs = r == r0 ? c0 : 0, xe = r == r1 ? c1 : tw;
+            if (xe > tw)
+                xe = tw;
+            if (xe > xs)
+                mvchgat(y0 + (int)(r - a->pscroll), x0 + g + xs, xe - xs, A_REVERSE, 0, NULL);
+        }
+        return;
+    }
     if (a->focus != FOCUS_PREVIEW && !a->zoom)
         return;
     size_t first, last, f2, l2;
@@ -2923,10 +3026,274 @@ static void key_prompt(App *a, int ch)
         a->renaming_prop = a->restoring = 0;
 }
 
+/* ----------------------------------------------------------------- mouse */
+
+static long long now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* Text selected with the mouse, as shown: without the preview's marks, and
+ * a property row as "name: value". */
+static char *mouse_text(const char *lo, const char *hi)
+{
+    Buf b = {0};
+    for (const char *p = lo; p < hi; p++) {
+        if (*p == PROP_NAME_END) {
+            while (b.len && b.s[b.len - 1] == ' ')
+                b.len--;
+            buf_adds(&b, ": ");
+            for (int k = 0; k < 2 && p + 1 < hi && p[1] == ' '; k++)
+                p++;
+        } else if (*p != LINKS_EMBED_MARK && *p != PROP_ROW && *p != '\r') {
+            buf_add(&b, p, 1);
+        }
+    }
+    if (!b.s)
+        buf_add(&b, "", 0);
+    else
+        b.s[b.len] = '\0';
+    return buf_take(&b);
+}
+
+/* Copies what the mouse selected, and says what it was. */
+static void mouse_copy(App *a)
+{
+    const char *t = preview_text(a);
+    int c;
+    const char *end = t + a->mhi + (t[a->mhi] ? char_cells(t + a->mhi, &c) : 0);
+    char *text = mouse_text(t + a->mlo, end);
+    size_t nl = 0, n = strlen(text);
+    for (size_t i = 0; i < n; i++)
+        nl += text[i] == '\n';
+    char what[96];
+    if (nl == 0 || (nl == 1 && text[n - 1] == '\n')) {
+        char shown[64];
+        size_t k = 0;
+        for (const char *p = text; *p && *p != '\n' && k < 40; p++)
+            shown[k++] = *p;
+        while (k && ((unsigned char)shown[k - 1] & 0xc0) == 0x80)
+            k--;                            /* not half a character */
+        if (k && (unsigned char)shown[k - 1] >= 0xc0)
+            k--;
+        shown[k] = '\0';
+        snprintf(what, sizeof what, "\"%s%s\"", shown, strlen(text) - nl > k ? "..." : "");
+    } else {
+        size_t lines = nl + (text[n - 1] != '\n');
+        snprintf(what, sizeof what, "%zu lines", lines);
+    }
+    const char *via = "";
+    int rc = copy_text(a, text, &via);
+    if (rc < 0)
+        snprintf(a->msg, sizeof a->msg, "copy failed: '%s' did not work", a->set->clipboard);
+    else if (rc > 0)
+        snprintf(a->msg, sizeof a->msg, "copied %s via %s; if pasting gives nothing, "
+                 "install wl-clipboard", what, via);
+    else
+        snprintf(a->msg, sizeof a->msg, "copied %s (%s)", what, via);
+    free(text);
+}
+
+/* The word around offset `off` of the preview: a double-click selects it. */
+static void word_at(const char *t, size_t off, size_t *lo, size_t *hi)
+{
+    static const char *const stop = " \t\n\r\"'()[]{}<>,;|`\x01\x02\x03";
+    *lo = *hi = off;
+    if (!t[off] || strchr(stop, t[off]))
+        return;
+    while (*lo > 0 && !strchr(stop, t[*lo - 1]))
+        (*lo)--;
+    size_t e = off;
+    while (t[e + 1] && !strchr(stop, t[e + 1]))
+        e++;
+    while (e > *lo && ((unsigned char)t[e] & 0xc0) == 0x80)
+        e--;                                /* the start of the last character */
+    *hi = e;
+}
+
+/* The pane at (y, x), outside the preview text: FOCUS_*, the item row in
+ * it (-1 for its title), or -1 if none. */
+static int pane_at(const App *a, int y, int x, int rows, const Layout *L, int *item)
+{
+    *item = -1;
+    if (a->zoom)
+        return -1;
+    if (x < L->lw && y < rows - 1) {
+        *item = y - 1;
+        return FOCUS_LIST;
+    }
+    if (x <= L->rx)
+        return -1;
+    if (y == 0)
+        return FOCUS_PREVIEW;
+    int by = 2 + L->pv_h, half = L->rw / 2;
+    if (a->trashview || y < by || y >= by + L->bh)
+        return -1;
+    *item = y - by - 1;
+    return x < L->rx + half ? FOCUS_BACK : x > L->rx + half ? FOCUS_LINKS : -1;
+}
+
+static int key_normal(App *a, int ch);
+
+/* The selected item and the number of items of a pane. */
+static void pane_sel(const App *a, int pane, size_t *sel, size_t *count)
+{
+    const Note *n = current(a);
+    switch (pane) {
+    case FOCUS_BACK:
+        *sel = a->bsel;
+        *count = a->back.len + a->ment.len;
+        break;
+    case FOCUS_LINKS:
+        *sel = a->lsel;
+        *count = n ? n->nrefs : 0;
+        break;
+    default:
+        *sel = a->trashview ? a->trsel : a->propview ? a->prsel : a->tagview ? a->tsel : a->sel;
+        *count = a->trashview ? a->trash.len : a->propview ? a->propnames.len
+               : a->tagview ? a->tagnames.len : a->view.len;
+    }
+}
+
+/* Clicks, drags and the wheel. In the note's text a drag selects exactly
+ * the characters it passes over and copies them on release; a double-click
+ * selects a word. Elsewhere a click selects, a double-click opens. */
+static void mouse_event(App *a)
+{
+    MEVENT ev;
+    if (getmouse(&ev) != OK)
+        return;
+    int rows, cols;
+    getmaxyx(stdscr, rows, cols);
+    Layout L;
+    layout(rows, cols, &L);
+    int py = 1, px = a->zoom ? 0 : L.rx + 1, pw = a->zoom ? cols : L.pv_w,
+        ph = a->zoom ? rows - 2 : L.pv_h;
+    int g = gutter_width(a), tw = pw - g > 0 ? pw - g : 1;
+    int have = current(a) || trash_cur(a);
+    int in_pv = have && ev.y >= py && ev.y < py + ph && ev.x >= px && ev.x < px + pw;
+    const char *t = preview_text(a);
+    size_t off = 0;
+    if (in_pv || a->mdrag) {
+        int y = ev.y;
+        if (y < py) {                       /* dragged past the edge: scroll */
+            y = py;
+            if (a->mdrag)
+                scroll_rows(a, -1);
+        } else if (y >= py + ph) {
+            y = py + ph - 1;
+            if (a->mdrag)
+                scroll_rows(a, 1);
+        }
+        int col = ev.x - px - g;
+        off = text_at(t, tw, a->pscroll + (size_t)(y - py), col < 0 ? 0 : col);
+    }
+    mmask_t b = ev.bstate;
+    int item = -1, pane = in_pv ? FOCUS_PREVIEW : pane_at(a, ev.y, ev.x, rows, &L, &item);
+
+    if (b & (BUTTON4_PRESSED | BUTTON5_PRESSED)) {     /* the wheel */
+        int dir = b & BUTTON4_PRESSED ? -1 : 1;
+        if (in_pv || (pane == FOCUS_PREVIEW)) {
+            scroll_rows(a, dir * 3);
+            size_t top, bottom;
+            line_rows(a, a->cur, &top, &bottom);
+            if (top < a->pscroll || top >= a->pscroll + (size_t)ph)
+                cursor_to_top(a);           /* the bar stays in view */
+        } else if (pane >= 0) {
+            a->focus = pane;
+            for (int k = 0; k < 3; k++)
+                key_normal(a, dir > 0 ? KEY_DOWN : KEY_UP);
+        }
+        return;
+    }
+    if (b & REPORT_MOUSE_POSITION) {        /* dragging */
+        if (a->mdrag) {
+            a->mlo = off < a->manchor ? off : a->manchor;
+            a->mhi = off < a->manchor ? a->manchor : off;
+            a->msel = a->msel || off != a->manchor;
+        }
+        return;
+    }
+    if (b & BUTTON1_PRESSED) {
+        a->msel = 0;
+        a->msg[0] = '\0';
+        if (in_pv) {
+            a->focus = FOCUS_PREVIEW;
+            a->selecting = 0;
+            a->kept.len = 0;
+            a->mdrag = 1;
+            a->manchor = a->mlo = a->mhi = off;
+        }
+        return;
+    }
+    if (!(b & (BUTTON1_RELEASED | BUTTON1_CLICKED)))
+        return;
+    long long tnow = now_ms();
+    size_t key = in_pv ? off : ((size_t)1 << 40) + ((size_t)ev.y << 16) + (size_t)ev.x;
+    int dbl = tnow - a->mlast_ms < 400 && a->mlast_off == key;
+    a->mlast_ms = dbl ? 0 : tnow;
+    a->mlast_off = key;
+    if (a->mdrag) {
+        a->mdrag = 0;
+        if (a->msel) {                      /* a drag: copy what it covered */
+            a->mlo = off < a->manchor ? off : a->manchor;
+            a->mhi = off < a->manchor ? a->manchor : off;
+            a->mlast_ms = 0;
+            mouse_copy(a);
+            return;
+        }
+        if (dbl) {                          /* a double-click: the word */
+            word_at(t, off, &a->mlo, &a->mhi);
+            if (t[a->mlo] && t[a->mlo] != '\n' && !strchr(" \t", t[a->mlo])) {
+                a->msel = 1;
+                mouse_copy(a);
+            }
+            return;
+        }
+        size_t line = 0;                    /* a click: the bar goes there */
+        for (size_t i = 0; i < off && t[i]; i++)
+            line += t[i] == '\n';
+        a->cur = line;
+        return;
+    }
+    if (pane < 0)
+        return;
+    if (item < 0 || pane == FOCUS_PREVIEW) {   /* a pane's title: focus it */
+        if (pane == FOCUS_PREVIEW && (current(a) || a->trashview))
+            cursor_to_top(a);
+        if (pane != FOCUS_PREVIEW || current(a) || a->trashview)
+            a->focus = pane;
+        return;
+    }
+    a->focus = pane;
+    size_t sel, count;
+    pane_sel(a, pane, &sel, &count);
+    int vis = pane == FOCUS_LIST ? rows - 2 : L.bh - 1;
+    size_t first = sel >= (size_t)vis ? sel - (size_t)vis + 1 : 0, want = first + (size_t)item;
+    if (want >= count)
+        return;
+    while (sel != want) {                   /* step there, as the keys would */
+        key_normal(a, want > sel ? KEY_DOWN : KEY_UP);
+        size_t was = sel;
+        pane_sel(a, pane, &sel, &count);
+        if (sel == was)
+            break;
+    }
+    if (dbl)
+        key_normal(a, '\n');                /* a double-click opens it */
+}
+
 /* Handles a key in normal mode. Returns 0 to quit. */
 static int key_normal(App *a, int ch)
 {
+    if (ch == KEY_MOUSE) {
+        mouse_event(a);
+        return 1;
+    }
     a->msg[0] = '\0';
+    a->msel = 0;
     if ((a->focus == FOCUS_PREVIEW || a->zoom) && key_preview(a, ch))
         return 1;
     if (a->selecting && ch != '\n' && ch != KEY_ENTER)
@@ -3163,6 +3530,10 @@ int tui_run(const char *root, const Settings *set)
     noecho();
     keypad(stdscr, TRUE);
     set_escdelay(25);
+    if (set->mouse) {                       /* clicks, drags (Shift: the terminal's) */
+        mousemask(ALL_MOUSE_EVENTS | REPORT_MOUSE_POSITION, NULL);
+        mouseinterval(0);
+    }
     if (has_colors()) {
         start_color();
         use_default_colors();

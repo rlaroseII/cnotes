@@ -180,6 +180,17 @@ a bar marks the line you are on, and the bottom line lists the keys. There:
 `PgUp` and `PgDn` scroll the note from the list too, without moving in, and
 `:` works from the list as well.
 
+**With the mouse.** Drag over any part of the note's text, even half a line or
+a single IP address, and it is highlighted and copied as soon as you let go;
+the bottom line shows what was copied. Double-click a word to copy just that
+word (a path like `/etc/nginx/nginx.conf` counts as one word). Property rows
+copy as `name: value`. Elsewhere, click a note to show it, double-click to
+open it, and use the wheel to scroll whatever is under the pointer.
+
+Your terminal's own selection is still there: hold **Shift** while you drag.
+If you prefer the terminal to have the mouse all the time, set `mouse = off`
+([section 12](#12-settings)).
+
 Line numbers count the file's lines, properties included, so line 20 here is
 line 20 in Vim. Lines that only the preview shows, like the text of an embed,
 have no number. Copying lines copies them as written in the file: a property
@@ -636,6 +647,7 @@ clipboard         = wl-copy          # what y copies with (normally found for yo
 line_numbers      = on               # number the preview's lines, and Vim's
 ssh_folder        = hosts            # cnotes ssh: a note per host in ~/notes/hosts
 ssh_record        = on               # record every cnotes ssh session (default: off)
+mouse             = on               # select and copy with the mouse (off: the terminal's)
 ```
 
 Then check what cnotes understood:
@@ -724,7 +736,11 @@ Anything you would type after `ssh` works: `cnotes ssh ann@web01`, or
 from your host notes, and `Tab` completes them on the command line.
 
 tmux keys you will want: `Ctrl-b` then an arrow moves between the two sides,
-and `Ctrl-b z` makes one side fill the window (again to go back). When you
+and `Ctrl-b z` makes one side fill the window (again to go back). For the
+mouse, put `set -g mouse on` in `~/.tmux.conf`: then a click moves between the
+sides, the wheel scrolls back through the SSH output, and dragging in cnotes
+selects and copies as usual. Without it, move to the cnotes side first
+(`Ctrl-b` and an arrow) before using the mouse there. When you
 log out, the SSH side closes and your notes stay; `q` closes them.
 
 **Keep what the server showed you.** Press `c` in cnotes and the session's
@@ -835,6 +851,7 @@ what you expected, and what happened.
 | `→` / `←` | into the note's text, and back to the list |
 | in the note's text | `↑` `↓` move, `PgUp` `PgDn` page, `Home` `End`, `y` copy, `v` select lines, `Enter` edit |
 | `:20`, `:5-15` | jump to line 20; select lines 5 to 15 (then `y`) |
+| drag, double-click | in the text: copy exactly what you dragged over, or a word (Shift+drag: the terminal's) |
 | `+`, `:5-15 20-25` | keep chunks; `y` copies them all, a blank line between |
 | `#` | line numbers on or off, in the preview and in Vim |
 | `cnotes ssh HOST` | SSH beside the host's note; `c` captures the screen, `!` runs a code block |

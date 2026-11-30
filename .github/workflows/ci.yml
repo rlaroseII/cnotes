@@ -31,6 +31,8 @@ jobs:
         run: python3 tests/test_completion.py
       - name: cnotes ssh in tmux (sanitizers on)
         run: make debug && python3 tests/test_ssh.py
+      - name: The mouse, through tmux (sanitizers on)
+        run: python3 tests/test_mouse.py
       - name: Install into a staging directory
         run: |
           make clean && make
@@ -66,3 +68,5 @@ jobs:
         run: python3 tests/test_completion.py
       - name: cnotes ssh in tmux (sanitizers on)
         run: make debug && python3 tests/test_ssh.py
+      - name: The mouse, through tmux (sanitizers on)
+        run: python3 tests/test_mouse.py

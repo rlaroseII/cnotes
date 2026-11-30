@@ -1306,6 +1306,7 @@ static int cmd_config(const Ctx *c)
         { "delete_mode", s->delete_permanent ? "permanent" : "trash" },
         { "remind_at", remind_at },
         { "line_numbers", s->line_numbers == 1 ? "on" : "off" },
+        { "mouse", s->mouse ? "on" : "off" },
         { "ssh_folder", s->ssh_folder },
         { "ssh_command", s->ssh_command },
         { "ssh_record", s->ssh_record ? "on" : "off" },

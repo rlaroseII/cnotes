@@ -27,6 +27,7 @@ void settings_defaults(Settings *s)
 {
     memset(s, 0, sizeof *s);
     s->line_numbers = -1;               /* not chosen: Vim keeps its own */
+    s->mouse = 1;
     COPY(s->ssh_folder, "hosts");
     COPY(s->ssh_command, "ssh");
     COPY(s->daily_format, "YYYY-MM-DD");
@@ -135,6 +136,15 @@ static int set_key(Settings *s, const char *k, const char *v)
         if (t < 0 || v[n])
             return -5;
         s->remind_at = t;
+        return 0;
+    }
+    if (!strcmp(k, "mouse")) {
+        if (!strcmp(v, "on") || !strcmp(v, "true") || !strcmp(v, "yes"))
+            s->mouse = 1;
+        else if (!strcmp(v, "off") || !strcmp(v, "false") || !strcmp(v, "no"))
+            s->mouse = 0;
+        else
+            return -7;
         return 0;
     }
     if (!strcmp(k, "ssh_record")) {

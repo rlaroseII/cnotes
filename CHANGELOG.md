@@ -37,6 +37,12 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   the commands and the host. `--record` (or `ssh_record = on`) keeps the whole
   session as plain text in a note under `hosts/logs`, linked from the visit.
   New settings: `ssh_folder`, `ssh_command`, `ssh_record`.
+- **The mouse.** Drag over the note's text to select exactly those characters;
+  they are copied when you let go, and the bottom line shows what. A
+  double-click copies a word (a path or an address counts as one). Click a
+  note to show it, double-click to open it; the wheel scrolls the pane under
+  the pointer. Shift+drag still gives the terminal's own selection, and
+  `mouse = off` leaves the mouse to the terminal.
 - `cnotes trash [--json]` lists deleted notes; `cnotes restore NOTE [AS]
   [--dry-run]` puts one back. Both are in the shell completion.
 
