@@ -20,6 +20,7 @@ open(os.path.join(vault, "Restart nginx.md"), "w").write(
     "# Restart nginx\n\nFirst:\n\n```sh\n# restart it\n$ echo restarted > %s/ran.txt\n"
     "echo checked >> %s/ran.txt\n```\n\nThen look at the logs.\n" % (tmp, tmp))
 fake = os.path.join(tmp, "fakessh")            # prints a banner, then a shell
+# (Fedora's sh is bash, which says "exit" as it leaves; Ubuntu's dash doesn't)
 open(fake, "w").write('#!/bin/sh\necho "Welcome to $1"\nPS1="$1\\$ " exec sh -i\n')
 os.chmod(fake, 0o755)
 conf = os.path.join(tmp, "conf")
@@ -148,7 +149,8 @@ keys(ssh, "exit", "Enter", wait=1.0)
 log = open(glob.glob(os.path.join(vault, "hosts", "logs", "*.md"))[0]).read()
 check("the recording has the whole session, as plain text",
       log.startswith("# web01 session 2026-11-30 14:05\n\nRecorded by cnotes ssh, for [[hosts/web01]].\n\n~~~~~\n"
-                     "Welcome to web01\nweb01$ echo hello from web01\n") and "\nabd\nweb01$ exit\n~~~~~\n" in log
+                     "Welcome to web01\nweb01$ echo hello from web01\n") and "\nabd\nweb01$ exit\n" in log
+      and log.endswith("\n~~~~~\n")
       and "\x1b" not in log, log)
 keys(notes, "c", wait=0.5)
 check("c after the session ends says so", "the SSH session to web01 has ended" in status(notes),
