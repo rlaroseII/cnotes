@@ -2,25 +2,48 @@
 
 All notable changes to cnotes. Versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [0.8.0] - 2026-11-29
 
 ### Added
-- **Heading and block links.** Following `[[Note#Heading]]` or
-  `[[Note#^id]]` opens the note at that heading or line; `[[#Heading]]` jumps
-  within the note. The Links pane lists each heading as its own entry.
+
+**Links**
+- **Heading and block links.** Following `[[Note#Heading]]` or `[[Note#^id]]`
+  opens the note at that heading or line; `[[#Heading]]` jumps within the
+  note. The Links pane lists each heading as its own entry.
 - **Embeds.** A line that is just `![[Note]]`, `![[Note#Heading]]` or
   `![[Note#^id]]` shows that text in the preview, nested up to three deep.
-- `cnotes check` reports links to headings and blocks that don't exist.
 - **Unlinked mentions.** Under the backlinks, the Backlinks pane lists places
   that name the note in plain text without linking to it (its title or an
   alias, as a whole word, ignoring case; not in code, links or tags). Enter
   shows the mention in its note, highlighted; `L` turns it into a link,
   keeping the words (`[[plan]]`, or `[[Plan|Big Plan]]` for an alias).
-- `cnotes mentions NOTE [--json]` lists unlinked mentions.
+- `cnotes check` reports links to headings and blocks that don't exist.
+
+**Search**
 - **Search operators**, as in Obsidian, in the `/` prompt and `cnotes search`:
   `"exact phrase"`, `-word`, `OR`, parentheses, `tag:`, `file:`, `path:`,
   `content:`, `line:(…)`, `task:`, `task-todo:` and `task-done:`. Every word
   of the query is highlighted.
+- **Property search**: `[type]`, `[type:place]`, `[status:Draft OR
+  Published]` (values take any query), `[due:null]` for an empty property.
+
+**Properties**
+- Every frontmatter property is read with Obsidian's types: text, number,
+  checkbox, date, date & time, list (both YAML styles) and empty; quoted
+  values are text; nested maps are kept as written; JSON frontmatter works.
+  Types set in Obsidian (`.obsidian/types.json`) win.
+- Quoted `"[[links]]"` in properties count as links, and date properties link
+  to that day's daily note.
+- The preview opens with a table of the note's properties (☑/☐ for
+  checkboxes, lists with commas, — when empty). The new
+  `properties = visible | hidden | source` setting, or Obsidian's "Properties
+  in document", changes that.
+- `p` lists all properties with counts and types; Enter shows the notes with
+  one, `R` renames it in every note.
+- `cnotes check` flags `tag:`, `alias:` and `cssclass:`, which Obsidian 1.9
+  stopped reading.
+
+**Tasks**
 - **Things that repeat.** `[repeat:: every day]`, or `🔁 every day` as
   Obsidian's Tasks plugin writes it.
   - A **repeating task** has a due date: ticking it off marks it done with
@@ -31,53 +54,39 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
     at that time on each matching day, never ticked off.
   - Schedules: days, weekdays, weekends, named weekdays, every N weeks,
     monthly on a day (or the last day), yearly.
-- `cnotes done NOTE LINE` completes a task from the command line.
 
-- **Vim completion.** `make install-vim` (no sudo) installs a Vim plugin:
-  typing `[[` lists notes (and aliases, written `[[Title|Alias]]`),
-  `[[Note#` its headings, `[[Note#^` its block ids, `[[#` the current note's
-  headings, and `#` after a space your tags. It is active in notes cnotes
-  opens and in Markdown files inside a vault; `:help cnotes`.
-- **Tab completion** in bash and zsh for commands, options, note names (with
-  or without their folder, ignoring case), templates, tags and search
-  operators. `make install` installs it.
-- **Tab in the TUI's search and new-note boxes** completes tags, search
-  operators, `path:` folders, `file:` names and folders for a new note; with
-  several choices it lists them and further Tabs go through them.
-- `cnotes headings NOTE [--json]` lists a note's headings and block ids.
-- cnotes sets `CNOTES_VAULT` for the editor it starts.
+**Completion**
+- **Vim.** `make install-vim` (no sudo) installs a Vim plugin: typing `[[`
+  lists notes (and aliases, written `[[Title|Alias]]`), `[[Note#` its
+  headings, `[[Note#^` its block ids, `[[#` the current note's headings, and
+  `#` after a space your tags. Between the `---` lines it offers property
+  names and, after `name: ` or `- `, the values in use (true/false for
+  checkboxes, today for dates). Active in notes cnotes opens and in Markdown
+  files inside a vault; `:help cnotes`.
+- **Shell.** Tab completion in bash and zsh for commands, options, note names
+  (with or without their folder, ignoring case), templates, tags, properties
+  and search operators. `make install` installs it.
+- **TUI.** Tab in the search and new-note boxes completes tags, operators,
+  `[property:` names and values, `path:` folders, `file:` names and folders
+  for a new note; further Tabs go through the choices.
 
-- **Properties.** Every frontmatter property is read with Obsidian's types:
-  text, number, checkbox, date, date & time, list (both YAML styles) and
-  empty; quoted values are text; nested maps are kept as written; JSON
-  frontmatter works. Types set in Obsidian (`.obsidian/types.json`) win.
-  Quoted `"[[links]]"` in properties count as links, and date properties link
-  to that day's daily note.
-- **Properties in the TUI.** The preview opens with a table of the note's
-  properties (☑/☐ for checkboxes, lists with commas, — when empty); the new
-  `properties = visible | hidden | source` setting, or Obsidian's "Properties
-  in document", changes that. `p` lists all properties with counts and types;
-  Enter shows the notes with one, `R` renames it in every note.
-- **Vim: property completion.** Between the `---` lines, starting a line
-  offers the property names in use; picking one adds `: ` and offers the
-  values that property has in other notes (true/false for checkboxes, today
-  for dates, the vault's tags for `tags:`), as do `- ` list items. Links are
-  written quoted. `cnotes properties --json` now lists each property's values.
-- `cnotes rename-property OLD NEW [--dry-run]`, which also moves the
-  property's type in `.obsidian/types.json`.
-- **Property search**, as in Obsidian: `[type]`, `[type:place]`,
-  `[status:Draft OR Published]` (values take any query), `[due:null]` for an
-  empty property. Tab completes property names after `[`, then their values.
-- `cnotes properties [NOTE] [--json]`: every property with its type and count,
-  or one note's values. `cnotes check` flags `tag:`, `alias:` and `cssclass:`,
-  which Obsidian 1.9 stopped reading.
+**Command line**
+- `cnotes mentions NOTE` lists unlinked mentions.
+- `cnotes headings NOTE` lists a note's headings and block ids.
+- `cnotes properties [NOTE]` lists every property with its type, count and
+  values in use, or one note's values.
+- `cnotes rename-property OLD NEW [--dry-run]` renames a property in every
+  note, and its type in `.obsidian/types.json`.
+- `cnotes done NOTE LINE` completes a task, repeating ones included.
+- All of them take `--json`. cnotes sets `CNOTES_VAULT` for the editor it
+  starts, so editor plugins know the vault.
 
 ### Changed
-- `tag:` and `alias:` no longer add tags and aliases, matching Obsidian 1.9;
-  use `tags:` and `aliases:` (`cnotes check` lists any left).
 - Searching for several words now finds notes containing all of them in any
   order, as Obsidian does, instead of only that exact phrase; put the words in
   quotes for the old behaviour.
+- `tag:` and `alias:` no longer add tags and aliases, matching Obsidian 1.9;
+  use `tags:` and `aliases:` (`cnotes check` lists any left).
 - New note (`n`, `N`) and rename (`R`) ask in a box in the middle of the
   screen, like delete, instead of on the bottom line. Rename says how many
   notes link to the note before you confirm.
@@ -165,6 +174,7 @@ First public release.
 - Case-insensitive matching is ASCII only.
 - Wide characters (CJK, emoji) can misalign wrapping in the preview.
 
+[0.8.0]: https://github.com/rlaroseII/cnotes/releases/tag/v0.8.0
 [0.7.0]: https://github.com/rlaroseII/cnotes/releases/tag/v0.7.0
 [0.6.1]: https://github.com/rlaroseII/cnotes/releases/tag/v0.6.1
 [0.6.0]: https://github.com/rlaroseII/cnotes/releases/tag/v0.6.0
