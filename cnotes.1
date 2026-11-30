@@ -74,6 +74,20 @@ Notes that already have
 .I new
 are left alone.
 .TP
+.B trash
+Deleted notes in the vault's
+.IR .trash ,
+newest first, one per line: the time it was deleted, the path it had, and
+where it is in the trash, separated by tabs.
+.TP
+.BI restore " note" " \fR[\fPas\fR]\fP"
+Moves a deleted note back to the path it had, or to
+.IR as .
+.I note
+is its path or title, or its place in the trash when two deleted notes share
+a name. Refuses if a note is already there. Accepts
+.BR \-\-dry\-run .
+.TP
 .BI headings " note"
 The note's headings (as
 .BR "## text" )
@@ -107,7 +121,9 @@ and table-escaped
 Deletes a note. By default it moves to the hidden
 .I .trash
 folder inside the vault (keeping its folder path, with a numbered suffix if a
-deleted note of that name is already there), from where it can be moved back.
+deleted note of that name is already there), from where
+.B restore
+puts it back.
 With
 .B delete_mode = permanent
 it is removed for good. Prints how many notes linked to it.
@@ -229,6 +245,15 @@ Clear the search or close the tag pane.
 Task list: overdue, today's, upcoming and undated open tasks.
 .B x
 ticks the selected one off, Enter opens its note.
+.TP
+.B u
+Undoes the last delete: the note goes back where it was.
+.TP
+.B T
+The trash: deleted notes, newest first, with the selected one in the preview.
+Enter puts it back (a box shows where, and can be changed);
+.B D
+deletes it for good, after asking.
 .TP
 .B p
 All properties in the vault, with how many notes use each and its type.

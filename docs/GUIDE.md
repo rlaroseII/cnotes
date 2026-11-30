@@ -543,17 +543,21 @@ tells you how many notes link to it. Press `y` to delete; any other key
 cancels.
 
 Deleting doesn't destroy the note: it moves it into a hidden `.trash` folder
-inside your vault, the same place Obsidian uses. To get a note back, move it
-out again:
+inside your vault, the same place Obsidian uses, and you can get it back:
 
-```sh
-mv ~/notes/.trash/Groceries.md ~/notes/
-```
+- **Changed your mind straight away?** Press `u` to undo the delete.
+- **Later:** press `T` to see the trash, newest first, with each note's text
+  in the preview. Select one and press `Enter`: a box shows where it will go
+  back to (the folder it came from); press `Enter` again, or change the name
+  first to put it somewhere else. `D` in the trash deletes a note for good,
+  after asking. `Esc` takes you back to your notes.
+- **From the command line:** `cnotes trash` lists what's there, and
+  `cnotes restore Groceries` puts it back.
 
-then press `r` in cnotes to reload. Links to a deleted note turn red, and come
-back to life when the note does. To empty the trash, delete the `.trash`
-folder. If you'd rather delete for good straight away, see
-[section 12](#12-settings).
+Links to a deleted note turn red, and work again once the note is back. If
+two deleted notes have the same name, the second is kept as `Groceries 2` in
+the trash; both are listed, and putting one back gives it its old name. If
+you'd rather delete for good straight away, see [section 12](#12-settings).
 
 **Edits made elsewhere.** If you change notes outside cnotes, for example in
 another editor or with a sync tool, press `r` to reload.
@@ -697,6 +701,11 @@ when it looks like a number or date (`year: "1977"`). `cnotes properties
 NOTE` shows how each property was read, and `cnotes check` points out the old
 `tag:` and `alias:` names.
 
+**I deleted a note by mistake**
+Press `u` in cnotes right away, or `T` later to find it in the trash and
+`Enter` to put it back. Notes deleted with `delete_mode = permanent` can't be
+recovered by cnotes.
+
 **Something else**
 Open an issue at https://github.com/rlaroseII/cnotes/issues with what you did,
 what you expected, and what happened.
@@ -720,7 +729,9 @@ what you expected, and what happened.
 | `p` | all properties; `Enter` shows notes with one, `R` renames it everywhere |
 | `Esc` | clear the search, close the tag list |
 | `R` | rename, updating every link |
-| `D` | delete (moves the note to `.trash`) |
+| `D` | delete (moves the note to the trash) |
+| `u` | undo the last delete |
+| `T` | the trash: `Enter` puts a note back, `D` deletes it for good |
 | `PgUp` `PgDn` | scroll the note text |
 | `r` | reload from disk |
 | `?` | all keys |

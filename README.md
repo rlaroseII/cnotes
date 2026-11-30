@@ -56,6 +56,7 @@ program (needs pyte and Pillow).
     e             edit                         n / N            new note / from template
     d             today's daily note           R                rename + update links
     D             delete (to .trash; asks)     a                tasks; x ticks one off
+    u             undo the last delete         T                trash: Enter put back, D for good
     L             backlinks pane: link the selected unlinked mention
     p             all properties (counts, types); Enter: notes with it, R: rename it
     r             reload                       q                quit
@@ -78,6 +79,8 @@ new-note boxes, Tab completes tags, operators, folders and file names.
       new NAME [--template T]    create (or find) a note, print path
       rename OLD NEW [--dry-run] rename and rewrite links
       delete NOTE [--dry-run]    move to the vault's .trash (delete_mode = permanent: remove)
+      trash                      deleted notes, newest first: when, path, place in .trash
+      restore NOTE [AS]          put a deleted note back where it was, or at AS [--dry-run]
       check                      broken links and orphans; exit 1 if any broken
       tasks [--all]              open tasks by due date (--all adds done ones)
       remind                     desktop notification of tasks due today or overdue

@@ -101,4 +101,37 @@ int ops_link_mention(const Vault *v, const Mention *m, size_t target,
 int ops_rename_property(const Vault *v, const char *old, const char *new_name, int dry_run,
                         size_t *changed, size_t *skipped, char *err, size_t errlen);
 
+/* ------------------------------------------------------------- the trash */
+
+/* A note in <vault>/.trash. */
+typedef struct {
+    char *rel;          /* inside .trash, without .md: "projects/Ideas 2" */
+    char *restore_as;   /* where it came from, as a vault path: "projects/Ideas" */
+    long long deleted;  /* when it was moved there (seconds since 1970) */
+} TrashItem;
+
+typedef struct {
+    TrashItem *items;
+    size_t len, cap;
+} TrashVec;
+
+/*
+ * The notes in the vault's .trash, newest first. restore_as is the path the
+ * note had: its place inside .trash, less the " 2", " 3"... that cnotes adds
+ * when a deleted note of that name was already there.
+ */
+void ops_trash_list(const char *root, TrashVec *out);
+void trash_free(TrashVec *t);
+
+/*
+ * Moves .trash/<trash_rel>.md back into the vault as <as>.md (a vault path
+ * without .md; folders are made as needed) and removes folders left empty
+ * in .trash. Refuses if a note is already there. Reload the vault after.
+ */
+int ops_restore(const char *root, const char *trash_rel, const char *as,
+                char *err, size_t errlen);
+
+/* Deletes .trash/<trash_rel>.md for good, and folders it leaves empty. */
+int ops_trash_purge(const char *root, const char *trash_rel, char *err, size_t errlen);
+
 #endif

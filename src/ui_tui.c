@@ -52,6 +52,14 @@ typedef struct {
     size_t prsel;
     int propview;           /* left pane shows properties */
     int renaming_prop;      /* the rename box renames the selected property */
+    TrashVec trash;         /* the trash pane: deleted notes, newest first */
+    size_t trsel;
+    int trashview;          /* left pane shows the trash */
+    Buf trashtext;          /* the selected deleted note, for the preview */
+    int restoring;          /* the rename box restores the selected deleted note */
+    int purging;            /* the delete box deletes it from the trash for good */
+    char undo_rel[608];     /* u: the last note deleted, in .trash (no .md) */
+    char undo_as[608];      /*    and where it was */
     StrVec picks;           /* template names in the picker */
     size_t psel;
     char tpl[256];          /* template chosen for the note being created */
@@ -230,6 +238,60 @@ static void select_note(App *a, size_t note_idx)
     recompute(a);
 }
 
+static const TrashItem *trash_cur(const App *a)
+{
+    return a->trashview && a->trsel < a->trash.len ? &a->trash.items[a->trsel] : NULL;
+}
+
+/* Reads the selected deleted note for the preview. */
+static void trash_load(App *a)
+{
+    buf_free(&a->trashtext);
+    a->pscroll = 0;
+    const TrashItem *t = trash_cur(a);
+    if (!t)
+        return;
+    Buf rel = {0};
+    buf_adds(&rel, ".trash/");
+    buf_adds(&rel, t->rel);
+    char *path = ops_note_path(a->root, rel.s);
+    char *text = read_file(path);
+    if (text)
+        buf_adds(&a->trashtext, text);
+    free(text);
+    free(path);
+    buf_free(&rel);
+}
+
+static void trash_refresh(App *a)
+{
+    trash_free(&a->trash);
+    ops_trash_list(a->root, &a->trash);
+    if (a->trsel >= a->trash.len)
+        a->trsel = a->trash.len ? a->trash.len - 1 : 0;
+    trash_load(a);
+}
+
+/* "just now", "5 min ago", "3 h ago", "yesterday", or the date */
+static void age_of(long long when, char *buf, size_t n)
+{
+    long long d = (long long)cn_now() - when;
+    if (d < 60) {
+        snprintf(buf, n, "just now");
+    } else if (d < 3600) {
+        snprintf(buf, n, "%lld min ago", d / 60);
+    } else if (d < 86400) {
+        snprintf(buf, n, "%lld h ago", d / 3600);
+    } else if (d < 2 * 86400) {
+        snprintf(buf, n, "yesterday");
+    } else {
+        time_t t = (time_t)when;
+        struct tm tm;
+        localtime_r(&t, &tm);
+        strftime(buf, n, "%Y-%m-%d", &tm);
+    }
+}
+
 /* Re-reads the vault and tries to keep `keep` (a path in the vault, or a
  * name) selected. */
 static void reload(App *a, const char *keep)
@@ -240,6 +302,8 @@ static void reload(App *a, const char *keep)
     if (vault_load(&a->vault, a->root) != 0)
         snprintf(a->msg, sizeof a->msg, "cannot reopen vault '%s'", a->root);
     links_add_date_links(&a->vault, a->set->daily_folder, a->set->daily_format);
+    if (a->trashview)
+        trash_refresh(a);
 
     sv_free(&a->tagnames);
     iv_free(&a->tagcounts);
@@ -492,13 +556,14 @@ static void do_delete(App *a)
     if (!current(a))
         return;
     size_t keep = a->sel;
-    char *name = xstrdup(current(a)->title);
+    char *name = xstrdup(current(a)->title), *rel_was = xstrdup(current(a)->rel);
     DeleteReport rep;
     char err[400] = "";
     if (ops_delete(&a->vault, a->set, a->view.items[a->sel], 0, &rep, err,
                    sizeof err) != 0) {
         snprintf(a->msg, sizeof a->msg, "delete failed: %s", err);
         free(name);
+        free(rel_was);
         return;
     }
     reload(a, NULL);
@@ -510,12 +575,80 @@ static void do_delete(App *a)
     if (rep.backlinks)
         snprintf(broken, sizeof broken, "; %zu note%s linked to it",
                  rep.backlinks, rep.backlinks == 1 ? "" : "s");
-    if (rep.permanent)
+    if (rep.permanent) {
         snprintf(a->msg, sizeof a->msg, "deleted %s%s", name, broken);
-    else
-        snprintf(a->msg, sizeof a->msg, "moved %s to %s%s (move it back to restore)",
-                 name, rep.moved_to, broken);
+        a->undo_rel[0] = '\0';
+    } else {
+        snprintf(a->undo_rel, sizeof a->undo_rel, "%s", rep.moved_to + 7);   /* less .trash/ */
+        a->undo_rel[strlen(a->undo_rel) - 3] = '\0';                         /* and .md */
+        snprintf(a->undo_as, sizeof a->undo_as, "%s", rel_was);
+        snprintf(a->msg, sizeof a->msg, "moved %s to the trash%s; u: undo, T: trash",
+                 name, broken);
+    }
     free(name);
+    free(rel_was);
+}
+
+static void n_strip_md(char *s)
+{
+    size_t n = strlen(s);
+    if (n > 3 && strcmp(s + n - 3, ".md") == 0)
+        s[n - 3] = '\0';
+}
+
+/* Puts .trash/<rel> back at <as>, then shows it. */
+static void restore_note(App *a, const char *rel, const char *as)
+{
+    char err[400] = "", *r = xstrdup(rel), *dest = xstrdup(as);
+    size_t n = strlen(dest);
+    if (n > 3 && strcmp(dest + n - 3, ".md") == 0)
+        dest[n - 3] = '\0';
+    if (ops_restore(a->root, r, dest, err, sizeof err) != 0) {
+        snprintf(a->msg, sizeof a->msg, "%s", err);
+    } else {
+        Buf keep = {0};
+        buf_adds(&keep, dest);
+        buf_adds(&keep, ".md");
+        a->trashview = 0;
+        a->focus = FOCUS_LIST;
+        a->query[0] = '\0';
+        reload(a, keep.s);
+        buf_free(&keep);
+        snprintf(a->msg, sizeof a->msg, "restored %s", dest);
+        if (strcmp(r, a->undo_rel) == 0)
+            a->undo_rel[0] = '\0';
+    }
+    free(r);
+    free(dest);
+}
+
+static void undo_delete(App *a)
+{
+    if (!a->undo_rel[0]) {
+        snprintf(a->msg, sizeof a->msg, "nothing to undo (T shows the trash)");
+        return;
+    }
+    char rel[608], as[608];
+    snprintf(rel, sizeof rel, "%s", a->undo_rel);
+    snprintf(as, sizeof as, "%s", a->undo_as);
+    n_strip_md(as);
+    restore_note(a, rel, as);
+}
+
+static void purge_note(App *a)
+{
+    const TrashItem *t = trash_cur(a);
+    if (!t)
+        return;
+    char err[400] = "", *name = xstrdup(t->restore_as);
+    if (ops_trash_purge(a->root, t->rel, err, sizeof err) != 0)
+        snprintf(a->msg, sizeof a->msg, "%s", err);
+    else
+        snprintf(a->msg, sizeof a->msg, "deleted %s for good", name);
+    if (strcmp(t->rel, a->undo_rel) == 0)
+        a->undo_rel[0] = '\0';
+    free(name);
+    trash_refresh(a);
 }
 
 static void open_daily(App *a)
@@ -934,6 +1067,16 @@ static const char *label_tag(const App *a, size_t i, int *style)
     return buf;
 }
 
+static const char *label_trash(const App *a, size_t i, int *style)
+{
+    static char buf[700];
+    char age[32];
+    (void)style;
+    age_of(a->trash.items[i].deleted, age, sizeof age);
+    snprintf(buf, sizeof buf, "%s  %s", a->trash.items[i].restore_as, age);
+    return buf;
+}
+
 static const char *label_prop(const App *a, size_t i, int *style)
 {
     static char buf[400];
@@ -1066,6 +1209,8 @@ static const char *const HELP[] = {
     "  j/k, arrows      move in the focused pane",
     "  Tab, Shift-Tab   switch pane: notes, backlinks, links",
     "  L                backlinks: link the selected unlinked mention",
+    "  T                the trash: Enter puts a note back, D deletes it for good",
+    "  u                undo the last delete",
     "  p                all properties, with counts and types (Enter: notes with it,",
     "                   R: rename it in every note)",
     "  PgUp, PgDn       scroll the preview",
@@ -1264,9 +1409,9 @@ static void draw_delete(const App *a, int rows, int cols)
     if (a->delback)
         snprintf(links, sizeof links, "%zu note%s link%s to it.", a->delback,
                  a->delback == 1 ? "" : "s", a->delback == 1 ? "s" : "");
-    const char *what = a->set->delete_permanent
-        ? "It will be deleted for good."
-        : "It moves to the vault's .trash folder.";
+    const char *what = a->purging ? "It leaves the trash for good; this cannot be undone."
+        : a->set->delete_permanent ? "It will be deleted for good."
+        : "It moves to the trash: T shows it, u puts it back.";
     const char *keys = "y  delete        any other key  cancel";
 
     int w = ulen(a->delname) + 6;
@@ -1279,7 +1424,8 @@ static void draw_delete(const App *a, int rows, int cols)
     int y = (rows - h) / 2, x = (cols - w) / 2;
 
     attron(COLOR_PAIR(CP_MISSING));
-    draw_box(y, x, h, w, a->set->delete_permanent ? " Delete for good? " : " Delete note? ");
+    draw_box(y, x, h, w, a->set->delete_permanent || a->purging ? " Delete for good? "
+                                                                : " Delete note? ");
     attroff(COLOR_PAIR(CP_MISSING));
     int r = y + 1;
     attron(A_BOLD);
@@ -1304,7 +1450,11 @@ static void draw_input(const App *a, int rows, int cols, int *cy, int *cx)
     char title[600], info[600] = "";
     const char *keys = a->mode == MODE_RENAME ? "Enter  rename        Esc  cancel"
                                               : "Enter  create        Esc  cancel";
-    if (a->mode == MODE_RENAME && a->renaming_prop) {
+    if (a->mode == MODE_RENAME && a->restoring) {
+        snprintf(title, sizeof title, " Put back '%s' ", a->input[0] ? a->input : a->delname);
+        snprintf(info, sizeof info, "Where it goes; change it to put it elsewhere (Tab: folders).");
+        keys = "Enter  put back        Esc  cancel";
+    } else if (a->mode == MODE_RENAME && a->renaming_prop) {
         snprintf(title, sizeof title, " Rename property '%s' ", a->delname);
         snprintf(info, sizeof info, "In %zu note%s; links and values stay as they are.",
                  a->delback, a->delback == 1 ? "" : "s");
@@ -1401,7 +1551,10 @@ static void draw(App *a, int *cy, int *cx)
     layout(rows, cols, &L);
     const Note *n = current(a);
 
-    if (a->propview)
+    if (a->trashview)
+        draw_pane(a, 0, 0, L.lw, rows - 1, "Trash", a->trash.len, a->trsel,
+                  a->focus == FOCUS_LIST, label_trash);
+    else if (a->propview)
         draw_pane(a, 0, 0, L.lw, rows - 1, "Properties", a->propnames.len, a->prsel,
                   a->focus == FOCUS_LIST, label_prop);
     else if (a->tagview)
@@ -1411,6 +1564,38 @@ static void draw(App *a, int *cy, int *cx)
         draw_pane(a, 0, 0, L.lw, rows - 1, "Notes", a->view.len, a->sel,
                   a->focus == FOCUS_LIST, label_list);
     mvvline(0, L.lw, ACS_VLINE, rows - 1);
+
+    if (a->trashview) {                 /* the deleted note, and what to do */
+        const TrashItem *t = trash_cur(a);
+        attron(A_BOLD);
+        put(0, L.rx + 1, L.rw - 2, t ? t->restore_as : "The trash is empty");
+        attroff(A_BOLD);
+        if (t) {
+            char age[32], info[700];
+            age_of(t->deleted, age, sizeof age);
+            snprintf(info, sizeof info, "deleted %s, in .trash/%s.md", age, t->rel);
+            int tx = L.rx + 1 + ulen(t->restore_as) + 2;
+            attron(A_DIM);
+            if (tx < L.rx + L.rw - 4)
+                put(0, tx, L.rx + L.rw - 1 - tx, info);
+            attroff(A_DIM);
+            IdxVec none = {0};
+            draw_preview(a->trashtext.s ? a->trashtext.s : "", &none, 1, L.rx + 1, L.pv_w,
+                         L.pv_h, a->pscroll);
+        } else {
+            put(2, L.rx + 1, L.pv_w, a->set->delete_permanent
+                ? "Deleted notes are removed for good (delete_mode = permanent)."
+                : "Notes you delete with D land here, and can be put back.");
+        }
+        mvhline(1 + L.pv_h, L.rx, ACS_HLINE, L.rw);
+        int by = 2 + L.pv_h;
+        attron(A_DIM);
+        put(by + 1, L.rx + 1, L.rw - 2, "Enter  put it back (you can change where)");
+        put(by + 2, L.rx + 1, L.rw - 2, "D      delete it for good");
+        put(by + 3, L.rx + 1, L.rw - 2, "Esc    back to your notes");
+        attroff(A_DIM);
+        goto status;
+    }
 
     /* title row: name, then this note's tags */
     const char *ttl = n ? note_label(n) : "(no notes)";
@@ -1464,6 +1649,7 @@ static void draw(App *a, int *cy, int *cx)
     draw_pane(a, by, L.rx + half + 1, L.rw - half - 1, L.bh, "Links",
               n ? n->nrefs : 0, a->lsel, a->focus == FOCUS_LINKS, label_link);
 
+status:;
     /* status bar */
     char bar[1700];
     switch (a->mode) {
@@ -1488,6 +1674,9 @@ static void draw(App *a, int *cy, int *cx)
     default:
         if (a->msg[0])
             snprintf(bar, sizeof bar, " %s", a->msg);
+        else if (a->trashview && a->focus == FOCUS_LIST)
+            snprintf(bar, sizeof bar,
+                     " trash: Enter put back  D delete for good  Esc back to notes");
         else if (a->propview && a->focus == FOCUS_LIST)
             snprintf(bar, sizeof bar,
                      " properties: Enter notes with it  R rename it everywhere  Esc back");
@@ -1568,7 +1757,10 @@ static void move_selection(App *a, int delta)
     case FOCUS_BACK:  sel = &a->bsel; count = a->back.len + a->ment.len; break;
     case FOCUS_LINKS: sel = &a->lsel; count = current(a) ? current(a)->nrefs : 0; break;
     default:
-        if (a->propview) {
+        if (a->trashview) {
+            sel = &a->trsel;
+            count = a->trash.len;
+        } else if (a->propview) {
             sel = &a->prsel;
             count = a->propnames.len;
         } else if (a->tagview) {
@@ -1586,7 +1778,9 @@ static void move_selection(App *a, int delta)
         *sel = *sel >= (size_t)-delta ? *sel - (size_t)-delta : 0;
     else
         *sel = *sel + (size_t)delta < count ? *sel + (size_t)delta : count - 1;
-    if (a->focus == FOCUS_LIST && !a->tagview && !a->propview)
+    if (a->focus == FOCUS_LIST && a->trashview)
+        trash_load(a);
+    else if (a->focus == FOCUS_LIST && !a->tagview && !a->propview)
         recompute(a);
 }
 
@@ -1655,7 +1849,18 @@ static void activate(App *a)
     const Note *n = current(a);
     switch (a->focus) {
     case FOCUS_LIST:
-        if (a->propview) {                  /* Enter on a property: [name] */
+        if (a->trashview) {                 /* Enter on a deleted note: put it back */
+            const TrashItem *t = trash_cur(a);
+            if (t) {
+                snprintf(a->delname, sizeof a->delname, "%s", t->rel);
+                snprintf(a->input, sizeof a->input, "%s", t->restore_as);
+                a->restoring = 1;
+                a->renaming_prop = 0;
+                a->tabbing = 0;
+                a->tabhint[0] = '\0';
+                a->mode = MODE_RENAME;
+            }
+        } else if (a->propview) {           /* Enter on a property: [name] */
             if (a->prsel < a->propnames.len) {
                 const char *nm = a->propnames.items[a->prsel];
                 snprintf(a->query, sizeof a->query, strchr(nm, ' ') ? "[\"%s\"]" : "[%s]", nm);
@@ -1795,7 +2000,8 @@ static void tab_complete(App *a)
 
 static void key_prompt(App *a, int ch)
 {
-    if (ch == '\t' && (a->mode == MODE_SEARCH || a->mode == MODE_NEW)) {
+    if (ch == '\t' && (a->mode == MODE_SEARCH || a->mode == MODE_NEW ||
+                        (a->mode == MODE_RENAME && a->restoring))) {
         tab_complete(a);
         if (a->mode == MODE_SEARCH) {
             memcpy(a->query, a->input, sizeof a->query);
@@ -1824,13 +2030,17 @@ static void key_prompt(App *a, int ch)
         if (r == 1 && open_or_create(a, a->input) && current(a))
             edit_note(a, current(a));
         a->tpl[0] = '\0';
+    } else if (m == MODE_RENAME && r == 1 && a->restoring) {
+        char rel[608];
+        snprintf(rel, sizeof rel, "%s", a->delname);
+        restore_note(a, rel, a->input);
     } else if (m == MODE_RENAME && r == 1 && a->renaming_prop) {
         rename_property(a, a->delname, a->input);
     } else if (m == MODE_RENAME && r == 1) {
         do_rename(a, a->input);
     }
-    if (m == MODE_RENAME)
-        a->renaming_prop = 0;
+    if (m == MODE_RENAME && r != 0)
+        a->renaming_prop = a->restoring = 0;
 }
 
 /* Handles a key in normal mode. Returns 0 to quit. */
@@ -1889,7 +2099,18 @@ static int key_normal(App *a, int ch)
         }
         break;
     case 'D':
-        ask_delete(a);
+        if (a->trashview && a->focus == FOCUS_LIST) {
+            const TrashItem *t = trash_cur(a);
+            if (t) {
+                snprintf(a->delname, sizeof a->delname, "%s", t->restore_as);
+                a->delback = 0;
+                a->purging = 1;
+                a->mode = MODE_DELETE;
+            }
+        } else {
+            a->purging = 0;
+            ask_delete(a);
+        }
         break;
     case 'L':
         link_mention(a);
@@ -1917,13 +2138,25 @@ static int key_normal(App *a, int ch)
         break;
     case 't':
         a->tagview = !a->tagview;
-        a->propview = 0;
+        a->propview = a->trashview = 0;
         a->focus = FOCUS_LIST;
         break;
     case 'p':
         a->propview = !a->propview;
-        a->tagview = 0;
+        a->tagview = a->trashview = 0;
         a->focus = FOCUS_LIST;
+        break;
+    case 'T':
+        a->trashview = !a->trashview;
+        a->tagview = a->propview = 0;
+        a->focus = FOCUS_LIST;
+        if (a->trashview)
+            trash_refresh(a);
+        else
+            recompute(a);
+        break;
+    case 'u':
+        undo_delete(a);
         break;
     case 'a':
         a->agsel = 0;
@@ -1938,7 +2171,10 @@ static int key_normal(App *a, int ch)
         snprintf(a->msg, sizeof a->msg, "reloaded %zu notes", a->vault.count);
         break;
     case 27:                    /* Esc: leave tag pane, else clear the filter */
-        if (a->propview) {
+        if (a->trashview) {
+            a->trashview = 0;
+            recompute(a);
+        } else if (a->propview) {
             a->propview = 0;
         } else if (a->tagview) {
             a->tagview = 0;
@@ -2016,10 +2252,13 @@ int tui_run(const char *root, const Settings *set)
         case MODE_AGENDA: key_agenda(&a, ch); break;
         case MODE_DELETE:
             a.mode = MODE_NORMAL;
-            if (ch == 'y' || ch == 'Y')
+            if ((ch == 'y' || ch == 'Y') && a.purging)
+                purge_note(&a);
+            else if (ch == 'y' || ch == 'Y')
                 do_delete(&a);
             else
                 snprintf(a.msg, sizeof a.msg, "not deleted");
+            a.purging = 0;
             break;
         case MODE_PICK:   key_pick(&a, ch); break;
         case MODE_SWITCH: key_switch(&a, ch); break;
@@ -2038,6 +2277,8 @@ int tui_run(const char *root, const Settings *set)
     buf_free(&a.disp);
     iv_free(&a.dmap);
     sv_free(&a.tabc);
+    trash_free(&a.trash);
+    buf_free(&a.trashtext);
     iv_free(&a.sw);
     sv_free(&a.tagnames);
     sv_free(&a.propnames);

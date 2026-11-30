@@ -442,6 +442,31 @@ has   "operators combine"       "$($SQ 'task-todo:email path:projects')" "projec
 E=$($SQ '-draft' 2>&1); has "dash hint" "$E" "cnotes search -- '-draft'"
 json  "search --json with operators" "$($SQ 'line:(budget later) OR friday' --json)"
 
+# the trash: list, restore, restore elsewhere
+mkdir -p "$T/tr/projects"
+printf '# Ideas\n' > "$T/tr/projects/Ideas.md"; printf 'see [[Ideas]]\n' > "$T/tr/Home.md"; printf 'x\n' > "$T/tr/Old.md"
+TR="./cnotes --vault $T/tr"
+$TR delete Ideas >/dev/null; printf '# Ideas again\n' > "$T/tr/projects/Ideas.md"; $TR delete projects/Ideas >/dev/null
+$TR delete Old >/dev/null
+L=$($TR trash)
+[ "$(printf '%s\n' "$L" | wc -l)" = 3 ] && ok "trash lists deleted notes" || bad "trash: $L"
+has   "trash shows where it was" "$L" "$(printf '\tprojects/Ideas\t.trash/projects/Ideas 2.md')"
+json  "trash --json"            "$($TR trash --json)"
+E=$($TR restore Ideas 2>&1); rc=$?
+[ $rc -eq 1 ] && ok "two of the same name: asks which" || bad "ambiguous exit $rc"
+has   "and lists them"          "$E" "cnotes restore 'projects/Ideas 2'"
+has   "restore by place"        "$($TR restore 'projects/Ideas 2')" "restored .trash/projects/Ideas 2.md -> projects/Ideas.md"
+grep -q 'again' "$T/tr/projects/Ideas.md" && ok "the right one came back" || bad "wrong note restored"
+hasnt "its links work again"    "$($TR check 2>&1)" "broken:"
+E=$($TR restore projects/Ideas 2>&1); has "a clash is refused" "$E" "already there"
+has   "restore elsewhere"       "$($TR restore projects/Ideas 'archive/Ideas 2025')" "-> archive/Ideas 2025.md"
+[ -f "$T/tr/archive/Ideas 2025.md" ] && ok "folder made for it" || bad "not restored to archive"
+[ ! -d "$T/tr/.trash/projects" ] && ok "empty trash folders removed" || bad "projects left in .trash"
+has   "restore by title, any case" "$($TR restore old)" "-> Old.md"
+E=$($TR trash 2>&1); has "empty trash says so" "$E" "the trash is empty"
+E=$($TR restore nope 2>&1); has "unknown name" "$E" "'nope' is not in the trash"
+E=$($TR restore ../../etc/passwd 2>&1); has "no escaping the vault" "$E" "not in the trash"
+
 # repeating tasks and routines
 mkdir -p "$T/rp"
 cat > "$T/rp/Life.md" <<'EOF2'

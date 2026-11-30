@@ -211,11 +211,18 @@ check("10", "note moved into .trash", read(".trash/Shopping list.md") is not Non
 keys("o")
 keys("welcome" + ENTER)
 check("10", "link to the deleted note is red", red_somewhere("Shopping list"))
-os.rename(os.path.join(vault, ".trash", "Shopping list.md"),
-          os.path.join(vault, "Shopping list.md"))          # the guide's mv
-keys("r")
-check("10", "after moving it back and r, the link works again",
-      not red_somewhere("Shopping list"))
+keys("T")                                                   # the guide: T, Enter, Enter
+check("10", "T shows the trash", "Trash (" in text() and "Shopping list" in text(), text()[:500])
+keys(ENTER)
+check("10", "Enter shows where it goes back to", "Put back 'Shopping list'" in text(), text())
+keys(ENTER, 0.5)
+check("10", "it is back, and the link works again", read("Shopping list.md") is not None
+      and not red_somewhere("Shopping list"))
+keys("D")
+keys("y", 0.6)
+keys("u", 0.5)                                              # the guide: u undoes it
+check("10", "u undoes a delete", read("Shopping list.md") is not None
+      and read(".trash/Shopping list.md") is None)
 
 keys("q", 0.6)
 _, st = os.waitpid(pid, 0)

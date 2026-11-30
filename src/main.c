@@ -44,6 +44,8 @@ static void usage(FILE *f)
           "  tags                      tags with note counts\n"
           "  properties [NOTE]         property names, types and counts; or a note's values\n"
           "  rename-property OLD NEW [--dry-run]  rename a property in every note\n"
+          "  trash                     deleted notes, newest first: when, path, place in .trash\n"
+          "  restore NOTE [AS]         put a deleted note back where it was (or at AS)\n"
           "  daily                     create today's daily note if needed, print path\n"
           "  new NAME [--template T]   create a note (or find it), print path\n"
           "  rename OLD NEW [--dry-run]  rename a note and rewrite links to it\n"
@@ -512,6 +514,122 @@ static int cmd_rename_property(const Ctx *c, const Vault *v)
         putchar('\n');
     }
     return changed || !skipped ? 0 : 1;
+}
+
+static void fmt_when(long long t, char *buf, size_t n)
+{
+    time_t tt = (time_t)t;
+    struct tm tm;
+    localtime_r(&tt, &tm);
+    strftime(buf, n, "%Y-%m-%d %H:%M", &tm);
+}
+
+/* trash: deleted notes, newest first, as when<TAB>restore-as<TAB>.trash path */
+static int cmd_trash(const Ctx *c, const Vault *v)
+{
+    TrashVec tv = {0};
+    ops_trash_list(v->root, &tv);
+    if (c->json)
+        putchar('[');
+    for (size_t k = 0; k < tv.len; k++) {
+        const TrashItem *t = &tv.items[k];
+        char when[32];
+        fmt_when(t->deleted, when, sizeof when);
+        Buf path = {0};
+        buf_adds(&path, ".trash/");
+        buf_adds(&path, t->rel);
+        buf_adds(&path, ".md");
+        if (c->json) {
+            if (k)
+                putchar(',');
+            putchar('{');
+            jkey("restore_as", 1); jstr(t->restore_as);
+            jkey("trash", 0); jstr(path.s);
+            jkey("deleted", 0); jstr(when);
+            putchar('}');
+        } else {
+            printf("%s\t%s\t%s\n", when, t->restore_as, path.s);
+        }
+        buf_free(&path);
+    }
+    if (c->json)
+        puts("]");
+    else if (!tv.len)
+        fprintf(stderr, "the trash is empty\n");
+    trash_free(&tv);
+    return 0;
+}
+
+/* The trashed note NAME means: its place in .trash (with or without .trash/
+ * and .md), or the path or title it had. -1 if none, -2 if several. */
+static long find_trashed(const TrashVec *tv, const char *name)
+{
+    char *want = xstrdup(name);
+    if (strncmp(want, ".trash/", 7) == 0)
+        memmove(want, want + 7, strlen(want + 7) + 1);
+    size_t n = strlen(want);
+    if (n > 3 && strcmp(want + n - 3, ".md") == 0)
+        want[n - 3] = '\0';
+    long found = -1;
+    for (size_t k = 0; k < tv->len && found < 0; k++)       /* exact place first */
+        if (strcmp(tv->items[k].rel, want) == 0)
+            found = (long)k;
+    for (size_t k = 0; k < tv->len && found != -2 && found < 0; k++) {
+        const char *as = tv->items[k].restore_as, *base = strrchr(as, '/');
+        base = base ? base + 1 : as;
+        if (str_ieq(as, want) || str_ieq(base, want) || str_ieq(tv->items[k].rel, want)) {
+            for (size_t j = k + 1; j < tv->len; j++) {
+                const char *a2 = tv->items[j].restore_as, *b2 = strrchr(a2, '/');
+                b2 = b2 ? b2 + 1 : a2;
+                if (str_ieq(a2, want) || str_ieq(b2, want))
+                    found = -2;
+            }
+            if (found != -2)
+                found = (long)k;
+        }
+    }
+    free(want);
+    return found;
+}
+
+static int cmd_restore(const Ctx *c, const Vault *v)
+{
+    if (c->argc < 1 || c->argc > 2) {
+        fprintf(stderr, "cnotes: usage: cnotes restore NOTE [AS]   (cnotes trash lists them)\n");
+        return 2;
+    }
+    TrashVec tv = {0};
+    ops_trash_list(v->root, &tv);
+    long k = find_trashed(&tv, c->argv[0]);
+    int rc = 0;
+    if (k == -1) {
+        fprintf(stderr, "cnotes: '%s' is not in the trash (cnotes trash lists what is)\n",
+                c->argv[0]);
+        rc = 1;
+    } else if (k == -2) {
+        fprintf(stderr, "cnotes: several deleted notes are called '%s'; name one by its place "
+                "in the trash:\n", c->argv[0]);
+        for (size_t j = 0; j < tv.len; j++) {
+            const char *as = tv.items[j].restore_as, *b = strrchr(as, '/');
+            if (str_ieq(as, c->argv[0]) || str_ieq(b ? b + 1 : as, c->argv[0]))
+                fprintf(stderr, "  cnotes restore '%s'\n", tv.items[j].rel);
+        }
+        rc = 1;
+    } else {
+        const TrashItem *t = &tv.items[k];
+        const char *as = c->argc == 2 ? c->argv[1] : t->restore_as;
+        char err[400] = "";
+        if (c->dry) {
+            printf("would restore .trash/%s.md -> %s.md\n", t->rel, as);
+        } else if (ops_restore(v->root, t->rel, as, err, sizeof err) != 0) {
+            fprintf(stderr, "cnotes: %s\n", err);
+            rc = 1;
+        } else {
+            printf("restored .trash/%s.md -> %s.md\n", t->rel, as);
+        }
+    }
+    trash_free(&tv);
+    return rc;
 }
 
 static int cmd_tags(const Ctx *c, const Vault *v)
@@ -1222,6 +1340,7 @@ static const struct {
     { "links", cmd_links },       { "backlinks", cmd_backlinks },
     { "mentions", cmd_mentions }, { "headings", cmd_headings },
     { "properties", cmd_properties }, { "rename-property", cmd_rename_property },
+    { "trash", cmd_trash },       { "restore", cmd_restore },
     { "tags", cmd_tags },         { "daily", cmd_daily },
     { "new", cmd_new },           { "rename", cmd_rename },
     { "delete", cmd_delete },

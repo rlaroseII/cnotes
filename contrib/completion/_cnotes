@@ -38,6 +38,12 @@ _cnotes_props() {
   _wanted properties expl property compadd -a p
 }
 
+_cnotes_trashed() {
+  local -a t
+  t=(${(f)"$(cnotes $_cnotes_v trash 2>/dev/null | cut -f3 | sed 's|^\.trash/||; s|\.md$||')"})
+  _wanted notes expl 'deleted note' compadd -a t
+}
+
 _cnotes_templates() {
   local -a t
   t=(${(f)"$(cnotes $_cnotes_v list 2>/dev/null | sed -n 's|^templates/||p')"})
@@ -57,6 +63,8 @@ _cnotes() {
     'headings:headings and block ids of a note'
     'properties:property names and types, or a note'"'"'s values'
     'rename-property:rename a property in every note'
+    'trash:deleted notes, newest first'
+    'restore:put a deleted note back'
     'tags:tags with note counts'
     "daily:create today's daily note, print its path"
     'new:create a note, print its path'
@@ -97,6 +105,8 @@ _cnotes() {
           _arguments $common '1:note:_cnotes_notes' '2:line number: ' ;;
         new)
           _arguments $common '--template[template for the note]:template:_cnotes_templates' '1:name: ' ;;
+        restore)
+          _arguments $common '--dry-run[show what would change]' '1:deleted note:_cnotes_trashed' '2:restore as: ' ;;
         rename-property)
           _arguments $common '--dry-run[show what would change]' '1:property:_cnotes_props' '2:new name: ' ;;
         tasks)

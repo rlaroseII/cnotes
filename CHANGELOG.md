@@ -2,6 +2,21 @@
 
 All notable changes to cnotes. Versions follow [semantic versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- **Getting deleted notes back.** `u` undoes the last delete. `T` opens the
+  trash: deleted notes, newest first, with the selected one in the preview;
+  Enter puts it back where it was (a box shows the path, which can be changed,
+  with Tab completing folders), and `D` deletes it for good after asking.
+  Restoring a note makes the links to it work again.
+- `cnotes trash [--json]` lists deleted notes; `cnotes restore NOTE [AS]
+  [--dry-run]` puts one back. Both are in the shell completion.
+
+### Changed
+- After a delete, the message says how to undo it rather than where the file
+  went.
+
 ## [0.8.0] - 2026-11-29
 
 ### Added

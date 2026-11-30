@@ -184,7 +184,7 @@ before = note_count()
 send("D")
 check("delete prompt", "Delete 'Markdown'?  y: yes" in status(), status())
 send("y", 0.5)
-check("delete message", "moved Markdown to .trash/Markdown.md" in status(), status())
+check("delete message", "moved Markdown to the trash" in status() and "u: undo" in status(), status())
 check("file moved to .trash", os.path.exists(os.path.join(vault, ".trash", "Markdown.md"))
       and not os.path.exists(os.path.join(vault, "Markdown.md")))
 check("one note fewer", note_count() == before - 1, (before, note_count()))
@@ -435,6 +435,42 @@ check("renamed in every note", "zsort: place" in open(os.path.join(vault, "qx", 
 check("and the pane shows the new name", any("zsort (2) text" in row(y) for y in range(ROWS)), text()[:800])
 send(ENTER, 0.3)
 check("Enter lists the notes with it", "[zsort]" in status() and "Notes (2)" in row(0), status())
+send(ESC, 0.3)
+
+# delete, u undoes it; T shows the trash, Enter puts a note back, D deletes it for good
+open(os.path.join(vault, "qx", "Binme.md"), "w").write("# Binme\nbin text\n")
+open(os.path.join(vault, "qx", "Binme2.md"), "w").write("# Binme2\nsecond\n")
+send("r", 0.4)
+send("o"); typ("Binme"); send(ENTER, 0.3)
+send("D", 0.3); send("y", 0.4)
+check("delete says how to undo", "u: undo" in status() and not os.path.exists(os.path.join(vault, "qx", "Binme.md")), status())
+send("u", 0.4)
+check("u puts it back", os.path.exists(os.path.join(vault, "qx", "Binme.md")) and "restored qx/Binme" in status(), status())
+for name in ("Binme", "Binme2"):
+    send("o"); typ(name); send(ENTER, 0.3); send("D", 0.3); send("y", 0.4)
+send("T", 0.4)
+check("T lists the trash, newest first", "Trash (3)" in row(0) and row(1).startswith(" qx/Binme2 ")
+      and row(2).startswith(" qx/Binme "), text()[:400])
+check("preview shows the deleted note", "second" in text() and "deleted just now" in row(0), row(0))
+send("j", 0.2)
+check("moving shows the other", "bin text" in text(), text()[:600])
+send(ENTER, 0.3)
+check("Enter asks where to put it back", "Put back 'qx/Binme'" in text(), text()[-900:])
+send("\x15"); typ("qx/Binme restored"); send(ENTER, 0.5)
+check("restored where asked", os.path.exists(os.path.join(vault, "qx", "Binme restored.md")) and
+      "restored qx/Binme restored" in status() and "Binme restored" in row(0), status())
+send("T", 0.4)
+for _ in range(5):
+    send("k", 0.03)
+for _ in range(5):                          # select the other deleted note
+    if any(row(y).startswith(" qx/Binme2 ") and cell(y, "qx/Binme2").reverse for y in range(ROWS)):
+        break
+    send("j", 0.05)
+send("D", 0.3)
+check("D asks before deleting for good", "Delete for good?" in text() and "cannot be undone" in text())
+send("y", 0.4)
+check("deleted for good", "deleted qx/Binme2 for good" in status() and "Trash (1)" in row(0)
+      and not os.path.exists(os.path.join(vault, ".trash", "qx", "Binme2.md")), status())
 send(ESC, 0.3)
 
 # resize to a tiny terminal and back

@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -690,4 +691,175 @@ int ops_rename_property(const Vault *v, const char *old, const char *new_name, i
     }
     free(name);
     return 0;
+}
+
+/* ------------------------------------------------------------- the trash */
+
+static void trash_push(TrashVec *t, TrashItem x)
+{
+    if (t->len == t->cap) {
+        t->cap = t->cap ? t->cap * 2 : 16;
+        t->items = xrealloc(t->items, t->cap * sizeof *t->items);
+    }
+    t->items[t->len++] = x;
+}
+
+static void trash_walk(const char *dir, const char *rel, int depth, TrashVec *out)
+{
+    DIR *d = opendir(dir);
+    if (!d || depth > 32) {
+        if (d)
+            closedir(d);
+        return;
+    }
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.')
+            continue;
+        Buf path = {0}, r = {0};
+        buf_adds(&path, dir);
+        buf_adds(&path, "/");
+        buf_adds(&path, e->d_name);
+        if (*rel) {
+            buf_adds(&r, rel);
+            buf_adds(&r, "/");
+        }
+        buf_adds(&r, e->d_name);
+        struct stat st;
+        if (lstat(path.s, &st) == 0) {
+            size_t n = strlen(e->d_name);
+            if (S_ISDIR(st.st_mode)) {
+                trash_walk(path.s, r.s, depth + 1, out);
+            } else if (S_ISREG(st.st_mode) && n > 3 && strcmp(e->d_name + n - 3, ".md") == 0) {
+                char *item = buf_take(&r);
+                strip_md(item);
+                trash_push(out, (TrashItem){ item, NULL, (long long)st.st_ctime });
+            }
+        }
+        buf_free(&path);
+        buf_free(&r);
+    }
+    closedir(d);
+}
+
+static int cmp_trash(const void *a, const void *b)
+{
+    const TrashItem *x = a, *y = b;
+    if (x->deleted != y->deleted)
+        return x->deleted > y->deleted ? -1 : 1;    /* newest first */
+    return strcmp(x->rel, y->rel);
+}
+
+void ops_trash_list(const char *root, TrashVec *out)
+{
+    char *dir = join_root(root, ".trash", "");
+    size_t start = out->len;
+    trash_walk(dir, "", 0, out);
+    free(dir);
+    for (size_t i = start; i < out->len; i++) {
+        TrashItem *t = &out->items[i];
+        /* "Ideas 2" is "Ideas" deleted a second time, if "Ideas" is (or was)
+         * there too: only then did cnotes add the number */
+        char *as = xstrdup(t->rel);
+        char *sp = strrchr(as, ' ');
+        if (sp && sp[1] >= '2' && sp[1] <= '9' && strspn(sp + 1, "0123456789") == strlen(sp + 1)) {
+            *sp = '\0';
+            int sibling = 0;
+            for (size_t j = start; j < out->len && !sibling; j++)
+                sibling = strcmp(out->items[j].rel, as) == 0;
+            if (!sibling)
+                *sp = ' ';                      /* a note really called "X 2" */
+        }
+        t->restore_as = as;
+    }
+    if (out->len - start > 1)
+        qsort(out->items + start, out->len - start, sizeof *out->items, cmp_trash);
+}
+
+void trash_free(TrashVec *t)
+{
+    for (size_t i = 0; i < t->len; i++) {
+        free(t->items[i].rel);
+        free(t->items[i].restore_as);
+    }
+    free(t->items);
+    memset(t, 0, sizeof *t);
+}
+
+/* Removes the folders above .trash/<rel> that are now empty. */
+static void prune_trash_dirs(const char *root, const char *rel)
+{
+    char *trash = join_root(root, ".trash", "");
+    char *p = join_root(trash, rel, "");
+    for (char *s = strrchr(p, '/'); s && (size_t)(s - p) > strlen(trash); s = strrchr(p, '/')) {
+        *s = '\0';
+        if (rmdir(p) != 0)
+            break;                              /* not empty: stop */
+    }
+    free(p);
+    free(trash);
+}
+
+static int trash_rel_ok(const char *trash_rel, char *err, size_t errlen)
+{
+    if (!*trash_rel || trash_rel[0] == '/' || strstr(trash_rel, "..")) {
+        seterr(err, errlen, "not a note in the trash: %s", trash_rel);
+        return 0;
+    }
+    return 1;
+}
+
+int ops_restore(const char *root, const char *trash_rel, const char *as,
+                char *err, size_t errlen)
+{
+    if (!trash_rel_ok(trash_rel, err, errlen))
+        return -1;
+    char *name = xstrdup(as);
+    strip_md(name);
+    if (!valid_rel(name, err, errlen)) {
+        free(name);
+        return -1;
+    }
+    Buf tr = {0};
+    buf_adds(&tr, ".trash/");
+    buf_adds(&tr, trash_rel);
+    char *from = ops_note_path(root, tr.s), *to = ops_note_path(root, name);
+    buf_free(&tr);
+    struct stat st;
+    int rc = -1;
+    if (lstat(from, &st) != 0) {
+        seterr(err, errlen, "%s is not in the trash", trash_rel);
+    } else if (lstat(to, &st) == 0) {
+        seterr(err, errlen, "a note called %s is already there; restore it under another name",
+               name);
+    } else if (make_dirs(root, name, err, errlen) == 0) {
+        if (rename(from, to) != 0) {
+            seterr(err, errlen, "could not restore %s: %s", trash_rel, strerror(errno));
+        } else {
+            prune_trash_dirs(root, trash_rel);
+            rc = 0;
+        }
+    }
+    free(from);
+    free(to);
+    free(name);
+    return rc;
+}
+
+int ops_trash_purge(const char *root, const char *trash_rel, char *err, size_t errlen)
+{
+    if (!trash_rel_ok(trash_rel, err, errlen))
+        return -1;
+    Buf tr = {0};
+    buf_adds(&tr, ".trash/");
+    buf_adds(&tr, trash_rel);
+    char *path = ops_note_path(root, tr.s);
+    buf_free(&tr);
+    int rc = unlink(path);
+    if (rc != 0)
+        seterr(err, errlen, "could not delete %s: %s", trash_rel, strerror(errno));
+    else
+        prune_trash_dirs(root, trash_rel);
+    free(path);
+    return rc ? -1 : 0;
 }
