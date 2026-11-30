@@ -7,6 +7,13 @@ In a Markdown file inside a vault, Vim completes as you type:
   [[Note#^    that note's block ids
   #           tags, after a space (not at the start of a line: headings)
 
+Between the --- lines at the top of a note (its properties):
+
+  name        property names used in the vault; picking one adds ": "
+  name: |     the values that property has in other notes (true/false for
+              a checkbox, today for a date, your tags for tags:)
+    - |       the same, for an item of a list property
+
 Move with CTRL-N / CTRL-P or the arrow keys, accept with Enter, keep typing
 to narrow the list. Picking an alias writes [[Title|Alias]], as Obsidian
 does. CTRL-X CTRL-O completes by hand.

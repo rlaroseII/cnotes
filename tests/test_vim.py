@@ -101,6 +101,38 @@ want = ("see [[Groceries]] and [[Groceries|Shopping]] at [[Groceries#Friday]] or
         "[[Groceries#^milk]] own [[#Week]] tagged #work\ntwins [[archive/Ideas]]\n")
 check("what was typed is saved as links", want in body, repr(body))
 
+# properties: in the --- block, names at the start of a line, then values
+W("Shop", "---\ntype: place\nrating: 4\nopen: true\nvisited: 2026-11-01\npeople:\n  - \"[[Groceries]]\"\n---\n")
+W("Cafe", "---\ntype: person\n---\n")
+newp = os.path.join(vault, "New.md")
+open(newp, "w").write("---\n---\nbody\n")
+shots = run_vim(newp, [
+    ("ggo", 0.3),                       # a new line inside the block
+    ("ty", 1.0),                        # 1: property names
+    ("\r", 1.0),                        # 2: type: and its values
+    ("pl", 0.4),
+    ("\r", 0.5),
+    (ESC, 1.2), ("o", 0.3),
+    ("op", 1.0),                        # 7
+    ("\r", 1.0),                        # 8: checkbox values
+    ("\r", 0.5),
+    (ESC, 1.2), ("o", 0.3),
+    ("people:", 0.3), ("\r", 0.3),
+    ("  - ", 1.0),                      # 15: list values
+    ("\r", 0.5),
+    (ESC, 1.2), ("Go", 0.3),
+    ("body tex", 0.8),                  # 19: below the block: no property menu
+    (ESC + ":wq\r", 0.8),
+])
+check("property names offered", "type" in shots[1] and "text, 2 notes" in shots[1], shots[1])
+check("picking one offers its values", "type: " in shots[2] and "place" in shots[2] and "person" in shots[2], shots[2])
+check("a checkbox offers true and false", "true" in shots[8] and "false" in shots[8], shots[8])
+check("list items offer the list's values", "[[Groceries]]" in shots[15], shots[15])
+check("no property menu in the body", "text, " not in shots[19], shots[19])
+body = open(newp).read()
+check("properties written as YAML",
+      body.startswith('---\ntype: place\nopen: true\npeople:\n  - "[[Groceries]]"\n---\n'), repr(body))
+
 # a paste (keys arriving all at once) is left alone: no menu pops up
 paste = os.path.join(vault, "Paste.md")
 open(paste, "w").write("")

@@ -80,10 +80,64 @@ endfunction
 
 let s:pending = 0     " a completion was asked for and has not started yet
 
+" Is line lnum inside the frontmatter: after the --- on line 1 and before
+" the closing one? (A lone --- at the top is a divider, not frontmatter.)
+function! s:in_frontmatter(lnum) abort
+  if a:lnum < 2 || getline(1) !~# '^---\s*$' || getline(a:lnum) =~# '^\(---\|\.\.\.\)\s*$'
+    return 0
+  endif
+  for l:n in range(2, a:lnum - 1)
+    if getline(l:n) =~# '^\(---\|\.\.\.\)\s*$'
+      return 0
+    endif
+  endfor
+  for l:n in range(a:lnum + 1, line('$'))   " and it is closed below
+    if getline(l:n) =~# '^\(---\|\.\.\.\)\s*$'
+      return 1
+    endif
+  endfor
+  return 0
+endfunction
+
+" The property a list item ("  - x") on line lnum belongs to.
+function! s:list_owner(lnum) abort
+  let l:n = a:lnum - 1
+  while l:n > 1
+    let l:m = matchlist(getline(l:n), '^\([^ \t#-][^:]*\):\s*$')
+    if !empty(l:m)
+      return l:m[1]
+    elseif getline(l:n) !~# '^\s*-\s'
+      return ''
+    endif
+    let l:n -= 1
+  endwhile
+  return ''
+endfunction
+
 function! cnotes#complete(findstart, base) abort
   if a:findstart
     let s:pending = 0
     let l:before = strpart(getline('.'), 0, col('.') - 1)
+    if s:in_frontmatter(line('.'))
+      if l:before =~# '^[^ \t#:-][^:]*$' || l:before ==# ''
+        let s:mode = 'propname'
+        return 0
+      endif
+      let l:m = matchlist(l:before, '^\([^ \t#-][^:]*\):\s\+\(\[\(.*,\s*\)\=\)\=')
+      if !empty(l:m)
+        let s:prop = substitute(l:m[1], '^["'']\|["'']$', '', 'g')
+        let s:mode = 'propvalue'
+        return len(l:m[0])
+      endif
+      let l:m = matchlist(l:before, '^\s*-\s\+')
+      if !empty(l:m)
+        let s:prop = s:list_owner(line('.'))
+        let s:mode = s:prop ==# '' ? '' : 'propvalue'
+        return s:mode ==# '' ? -3 : len(l:m[0])
+      endif
+      let s:mode = ''
+      return -3
+    endif
     let l:ls = s:link_start(l:before)
     if l:ls >= 0
       let l:inner = strpart(l:before, l:ls)
@@ -115,8 +169,74 @@ function! cnotes#complete(findstart, base) abort
     return s:headings(s:note, a:base, s:mode ==# 'block')
   elseif s:mode ==# 'tag'
     return s:tags(a:base)
+  elseif s:mode ==# 'propname'
+    return s:prop_names(a:base)
+  elseif s:mode ==# 'propvalue'
+    return s:prop_values(s:prop, a:base)
   endif
   return []
+endfunction
+
+function! s:prop_names(base) abort
+  let l:have = {}                           " names this note already has
+  for l:n in range(2, line('.') - 1) + range(line('.') + 1, line('$'))
+    if getline(l:n) =~# '^\(---\|\.\.\.\)\s*$'
+      break
+    endif
+    let l:k = matchstr(getline(l:n), '^[^ \t#-][^:]*\ze:')
+    if l:k !=# ''
+      let l:have[tolower(l:k)] = 1
+    endif
+  endfor
+  let l:items = []
+  for l:p in s:run(['properties', '--json'])
+    if has_key(l:have, tolower(l:p.name))
+      continue
+    endif
+    call add(l:items, {'word': l:p.name, 'menu': l:p.type . ', ' . l:p.count
+          \ . (l:p.count == 1 ? ' note' : ' notes'), 'icase': 1, 'user_data': 'cnotes:propname'})
+  endfor
+  return s:rank(l:items, a:base, 'word')
+endfunction
+
+" A value as YAML needs it: quoted when it is a link or would read
+" differently, such as "[[Sarah]]" or "1977" for a text property.
+function! s:yaml_value(v) abort
+  if a:v =~# '^\[\[\|^[#&*!|>%@`{}\[]\|: \| #\|^\s\|\s$'
+    return '"' . escape(a:v, '"\') . '"'
+  endif
+  return a:v
+endfunction
+
+function! s:prop_values(name, base) abort
+  let l:values = []
+  let l:type = 'text'
+  for l:p in s:run(['properties', '--json'])
+    if tolower(l:p.name) ==# tolower(a:name)
+      let l:values = l:p.values
+      let l:type = l:p.type
+    endif
+  endfor
+  if tolower(a:name) ==# 'tags'
+    let l:values = map(s:run(['tags', '--json']), 'v:val.tag')
+  endif
+  let l:items = []
+  if l:type ==# 'checkbox'
+    let l:values = ['true', 'false']
+  elseif l:type ==# 'date'
+    call insert(l:values, strftime('%Y-%m-%d'))
+  endif
+  let l:seen = {}
+  for l:v in l:values
+    if has_key(l:seen, l:v)
+      continue
+    endif
+    let l:seen[l:v] = 1
+    let l:w = l:type ==# 'number' || l:type ==# 'checkbox' ? l:v : s:yaml_value(l:v)
+    call add(l:items, {'word': l:w, 'abbr': l:v, 'menu': l:type, 'icase': 1,
+          \ 'user_data': 'cnotes:tag'})
+  endfor
+  return s:rank(l:items, a:base, 'abbr')
 endfunction
 
 " Prefix matches first, then other substring matches, ignoring case.
@@ -262,6 +382,12 @@ function! s:char_typed() abort
       return
     endif
     call s:start('')
+  elseif s:in_frontmatter(line('.'))
+    " properties: a name at the start of a line, a value after "name: " or "- "
+    if (l:before ==# '' && v:char !~# '[ \t#:-]') ||
+          \ (v:char ==# ' ' && (l:before =~# '^[^ \t#-][^:]*:$' || l:before =~# '^\s*-$'))
+      call s:start('')
+    endif
   elseif v:char ==# '#' && l:before =~# '\S' && l:before =~# '[[:space:](]$'
     call s:start('')                        " a tag (not a heading at line start)
   endif
@@ -280,6 +406,12 @@ function! s:done() abort
   endif
   let l:kind = l:it.user_data
   if l:kind ==# 'cnotes:tag'
+    return
+  endif
+  if l:kind ==# 'cnotes:propname'
+    if strpart(getline('.'), col('.') - 1, 1) !=# ':'
+      call feedkeys(': ', 'n')              " the space then offers its values
+    endif
     return
   endif
   let l:line = getline('.')

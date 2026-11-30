@@ -108,6 +108,10 @@ Then, while writing a note in Vim:
   [block ids](#links-to-a-heading-or-a-line), and `[[#` the headings of the
   note you are writing;
 - after a space, `#` lists your tags.
+- between the `---` lines at the top ([properties](#properties)), starting
+  a line lists the property names your vault already uses; picking one adds
+  `: ` and lists the values that property has elsewhere (`true`/`false` for a
+  checkbox, today's date for a date). After `- ` in a list, the same.
 
 Aliases are listed too, pointing to their note; picking one writes
 `[[Groceries|shopping list]]`, as Obsidian does. `Ctrl-N` and `Ctrl-P` (or the

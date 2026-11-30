@@ -58,6 +58,11 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   `properties = visible | hidden | source` setting, or Obsidian's "Properties
   in document", changes that. `p` lists all properties with counts and types;
   Enter shows the notes with one, `R` renames it in every note.
+- **Vim: property completion.** Between the `---` lines, starting a line
+  offers the property names in use; picking one adds `: ` and offers the
+  values that property has in other notes (true/false for checkboxes, today
+  for dates, the vault's tags for `tags:`), as do `- ` list items. Links are
+  written quoted. `cnotes properties --json` now lists each property's values.
 - `cnotes rename-property OLD NEW [--dry-run]`, which also moves the
   property's type in `.obsidian/types.json`.
 - **Property search**, as in Obsidian: `[type]`, `[type:place]`,

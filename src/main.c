@@ -430,7 +430,19 @@ static int cmd_properties(const Ctx *c, const Vault *v)
                 putchar('{');
                 jkey("name", 1); jstr(names.items[k]);
                 jkey("type", 0); jstr(kind);
-                printf(",\"count\":%zu}", counts.items[k]);
+                printf(",\"count\":%zu", counts.items[k]);
+                StrVec vals = {0};          /* the values in use, for editors */
+                for (size_t i = 0; i < v->count && vals.len < 100; i++) {
+                    const Property *p = props_get(&v->notes[i].props, names.items[k]);
+                    for (size_t j = 0; p && j < p->values.len && vals.len < 100; j++)
+                        if (p->values.items[j][0] && !strchr(p->values.items[j], '\n') &&
+                            !sv_has_i(&vals, p->values.items[j]))
+                            sv_push(&vals, xstrdup(p->values.items[j]));
+                }
+                jkey("values", 0);
+                jstrv(&vals);
+                sv_free(&vals);
+                putchar('}');
             } else {
                 printf("%s\t%s\t%zu\n", names.items[k], kind, counts.items[k]);
             }

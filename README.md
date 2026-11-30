@@ -137,8 +137,9 @@ Names, links, tags and search ignore case in every script, not just English:
 `ПРИВЕТ` finds `привет`. Emoji and East Asian text display at their real width.
 
 **Vim users:** `make install-vim` (no sudo) adds completion while you write:
-`[[` lists your notes, `[[Note#` its headings, `[[Note#^` its block ids, and
-`#` your tags. See `:help cnotes`.
+`[[` lists your notes, `[[Note#` its headings, `[[Note#^` its block ids,
+`#` your tags, and in the frontmatter property names and their values. See
+`:help cnotes`.
 
 Search works like Obsidian's: `budget review` finds notes with both words,
 `"budget review"` the phrase, `-draft` excludes, `OR` and parentheses combine,
