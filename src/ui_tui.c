@@ -393,12 +393,25 @@ static void reload(App *a, const char *keep)
 
 /* ---------------------------------------------------------------- actions */
 
+/* Asks the terminal to report the mouse moving while a button is down
+ * (mode 1002), which a drag needs: not every terminal does so with only what
+ * ncurses asks for. Off again whenever another program gets the terminal. */
+static int g_mouse;
+static void mouse_drags(int on)
+{
+    if (!g_mouse)
+        return;
+    fputs(on ? "\033[?1002h" : "\033[?1002l", stdout);
+    fflush(stdout);
+}
+
 static void edit_note(App *a, const Note *n)
 {
     char *path = xstrdup(n->path);
     char *rel = xstrdup(n->rel);
 
     def_prog_mode();
+    mouse_drags(0);
     endwin();
     pid_t pid = fork();
     if (pid == 0) {
@@ -427,6 +440,7 @@ static void edit_note(App *a, const Note *n)
     reset_prog_mode();
     clearok(stdscr, TRUE);
     refresh();
+    mouse_drags(1);
 
     reload(a, rel);
     free(path);
@@ -3237,7 +3251,9 @@ static void mouse_event(App *a)
     a->mlast_off = key;
     if (a->mdrag) {
         a->mdrag = 0;
-        if (a->msel) {                      /* a drag: copy what it covered */
+        if (a->msel || off != a->manchor) { /* a drag: copy what it covered (some
+                                             * terminals report no moves between) */
+            a->msel = 1;
             a->mlo = off < a->manchor ? off : a->manchor;
             a->mhi = off < a->manchor ? a->manchor : off;
             a->mlast_ms = 0;
@@ -3533,6 +3549,9 @@ int tui_run(const char *root, const Settings *set)
     if (set->mouse) {                       /* clicks, drags (Shift: the terminal's) */
         mousemask(ALL_MOUSE_EVENTS | REPORT_MOUSE_POSITION, NULL);
         mouseinterval(0);
+        g_mouse = 1;
+        refresh();
+        mouse_drags(1);
     }
     if (has_colors()) {
         start_color();
@@ -3595,6 +3614,7 @@ int tui_run(const char *root, const Settings *set)
         }
     }
 
+    mouse_drags(0);
     endwin();
     vault_free(&a.vault);
     iv_free(&a.view);

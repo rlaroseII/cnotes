@@ -131,9 +131,9 @@ for enc in ("x10", "sgr"):
        "TERM=" + ("screen-256color" if enc == "x10" else "xterm-256color"),
        os.path.join(here, "cnotes"), "--vault", vault)
     time.sleep(1.2)
-    flags = tm("display", "-p", "-t", "m", "#{mouse_any_flag} #{mouse_sgr_flag}").split()
-    check(enc + ": cnotes asks for the mouse", flags[0] == "1" and flags[1] == ("1" if enc == "sgr" else "0"),
-          flags)
+    flags = tm("display", "-p", "-t", "m", "#{mouse_any_flag} #{mouse_button_flag} #{mouse_sgr_flag}").split()
+    check(enc + ": cnotes asks for the mouse, drags included", "1" in flags[:2]
+          and flags[2] == ("1" if enc == "sgr" else "0"), flags)
 
     x, y = find("Server")
     click(x, y)
@@ -147,6 +147,12 @@ for enc in ("x10", "sgr"):
     check(enc + ": saying what was copied", 'copied "10.0.4.21"' in status(), status())
     drag(x + 8, y, x, y)
     check(enc + ": backwards too", clipboard() == "10.0.4.21", clipboard())
+    os.remove(clip)
+    mouse(0, x, y)                             # some terminals send no moves at all
+    mouse(0, x + 3, y, release=True)
+    time.sleep(0.3)
+    check(enc + ": a drag reported only as press and release", clipboard() == "10.0",
+          (clipboard(), status()))
     key("j")
     check(enc + ": a key clears the selection", reversed_text(y) == "", reversed_text(y))
 
@@ -201,7 +207,13 @@ for enc in ("x10", "sgr"):
     key("Escape", 0.6)
 
     x, y = find("Third")
+    open(editor, "w").write("#!/bin/sh\necho \"$1\" >> '%s'\nsleep 1\n" % os.path.join(tmp, "edited"))
     double(x, y)
+    off = tm("display", "-p", "-t", "m", "#{mouse_any_flag}#{mouse_button_flag}#{mouse_standard_flag}")
+    check(enc + ": the editor gets the terminal without mouse reports", off.strip() == "000", off)
+    time.sleep(1.2)
+    back = tm("display", "-p", "-t", "m", "#{mouse_any_flag}#{mouse_button_flag}").strip()
+    check(enc + ": and cnotes takes the mouse back after", "1" in back, back)
     edited = open(os.path.join(tmp, "edited")).read() if os.path.exists(os.path.join(tmp, "edited")) else ""
     check(enc + ": a double-click on a note opens it", edited.strip().endswith("Third.md"), edited)
     if os.path.exists(os.path.join(tmp, "edited")):

@@ -42,7 +42,8 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   double-click copies a word (a path or an address counts as one). Click a
   note to show it, double-click to open it; the wheel scrolls the pane under
   the pointer. Shift+drag still gives the terminal's own selection, and
-  `mouse = off` leaves the mouse to the terminal.
+  `mouse = off` leaves the mouse to the terminal. Drags work in terminals that report
+  only where the button went down and came up, too.
 - `cnotes trash [--json]` lists deleted notes; `cnotes restore NOTE [AS]
   [--dry-run]` puts one back. Both are in the shell completion.
 
