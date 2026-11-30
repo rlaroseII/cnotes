@@ -7,6 +7,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 
+#include "json.h"
 #include "links.h"
 #include "meta.h"
 
@@ -267,7 +268,7 @@ static void parse_refs(Note *n)
             cap = cap ? cap * 2 : 8;
             n->refs = xrealloc(n->refs, cap * sizeof *n->refs);
         }
-        n->refs[n->nrefs++] = (LinkRef){ link, an, embed };
+        n->refs[n->nrefs++] = (LinkRef){ link, an, embed, 0 };
     }
 }
 
@@ -329,6 +330,37 @@ static int cmp_note(const void *a, const void *b)
     return c ? c : strcmp(x->rel, y->rel);
 }
 
+/* .obsidian/types.json: {"types": {"due": "date", "cast": "multitext"}} */
+static void load_types(Vault *v)
+{
+    char *path = join_path(v->root, ".obsidian/types.json");
+    char *text = read_file(path);
+    free(path);
+    if (!text)
+        return;
+    JsonValue doc;
+    if (json_parse(text, &doc) == 0) {
+        const JsonValue *t = json_object_get(&doc, "types");
+        for (size_t k = 0; t && t->type == JSON_OBJECT && k < t->len; k++) {
+            int kind = t->items[k].type == JSON_STRING ? props_kind_from_obsidian(t->items[k].str) : -1;
+            if (kind >= 0) {
+                sv_push(&v->ptype_names, xstrdup(t->keys[k]));
+                iv_push(&v->ptype_kinds, (size_t)kind);
+            }
+        }
+        json_value_free(&doc);
+    }
+    free(text);
+}
+
+int vault_prop_type(const Vault *v, const char *name)
+{
+    for (size_t k = 0; k < v->ptype_names.len; k++)
+        if (str_ieq(v->ptype_names.items[k], name))
+            return (int)v->ptype_kinds.items[k];
+    return -1;
+}
+
 int vault_load(Vault *v, const char *root)
 {
     memset(v, 0, sizeof *v);
@@ -345,6 +377,7 @@ int vault_load(Vault *v, const char *root)
             v->notes[i].dup_title = v->notes[i - 1].dup_title = 1;
 
     build_indexes(v);
+    load_types(v);
     for (size_t i = 0; i < v->count; i++) {
         Note *n = &v->notes[i];
         n->link_idx = xmalloc((n->links.len + 1) * sizeof *n->link_idx);
@@ -373,7 +406,10 @@ void vault_free(Vault *v)
         sv_free(&n->links);
         sv_free(&n->tags);
         sv_free(&n->aliases);
+        props_free(&n->props);
     }
+    sv_free(&v->ptype_names);
+    iv_free(&v->ptype_kinds);
     index_free(v->index);
     index_free(v->att_index);
     sv_free(&v->attachments);
@@ -426,4 +462,86 @@ void vault_tags(const Vault *v, StrVec *names, IdxVec *counts)
         iv_push(counts, t[j].count);
     }
     free(t);
+}
+
+typedef struct {
+    const char *name;
+    size_t count;
+    size_t kinds[PROP_OTHER + 1];
+} PropCount;
+
+static int cmp_propcount(const void *a, const void *b)
+{
+    const PropCount *x = a, *y = b;
+    int r = str_icmp(x->name, y->name);
+    return r ? r : strcmp(x->name, y->name);
+}
+
+static int common_kind(const Vault *v, const PropCount *p)
+{
+    int declared = vault_prop_type(v, p->name);
+    if (declared >= 0)
+        return declared;
+    int best = PROP_NULL;
+    size_t most = 0;
+    for (int k = 0; k <= PROP_OTHER; k++)
+        if (k != PROP_NULL && p->kinds[k] > most) {
+            most = p->kinds[k];
+            best = k;
+        }
+    return best;
+}
+
+static size_t collect_props(const Vault *v, PropCount **out)
+{
+    PropCount *t = NULL;
+    size_t n = 0, cap = 0;
+    for (size_t i = 0; i < v->count; i++) {
+        const PropVec *pv = &v->notes[i].props;
+        for (size_t k = 0; k < pv->len; k++) {
+            size_t j;
+            for (j = 0; j < n; j++)
+                if (str_ieq(t[j].name, pv->items[k].name))
+                    break;
+            if (j == n) {
+                if (n == cap) {
+                    cap = cap ? cap * 2 : 32;
+                    t = xrealloc(t, cap * sizeof *t);
+                }
+                memset(&t[n], 0, sizeof t[n]);
+                t[n].name = pv->items[k].name;
+                n++;
+            }
+            t[j].count++;
+            t[j].kinds[pv->items[k].kind]++;
+        }
+    }
+    *out = t;
+    return n;
+}
+
+void vault_props(const Vault *v, StrVec *names, IdxVec *counts, IdxVec *kinds)
+{
+    PropCount *t;
+    size_t n = collect_props(v, &t);
+    if (n > 1)
+        qsort(t, n, sizeof *t, cmp_propcount);
+    for (size_t j = 0; j < n; j++) {
+        sv_push(names, xstrdup(t[j].name));
+        iv_push(counts, t[j].count);
+        iv_push(kinds, (size_t)common_kind(v, &t[j]));
+    }
+    free(t);
+}
+
+int vault_prop_kind(const Vault *v, const char *name)
+{
+    PropCount *t;
+    size_t n = collect_props(v, &t);
+    int kind = vault_prop_type(v, name);
+    for (size_t j = 0; j < n && kind < 0; j++)
+        if (str_ieq(t[j].name, name))
+            kind = common_kind(v, &t[j]);
+    free(t);
+    return kind < 0 ? PROP_TEXT : kind;
 }

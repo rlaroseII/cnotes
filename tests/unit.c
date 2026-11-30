@@ -10,6 +10,7 @@
 #include "json.h"
 #include "links.h"
 #include "ops.h"
+#include "props.h"
 #include "recur.h"
 #include "search.h"
 
@@ -477,6 +478,118 @@ static void test_queries(void)
     rmdir(dir);
 }
 
+/* "name=kind:v1|v2" for each property, joined with "; " */
+static void props_are(const char *yaml, const char *want)
+{
+    PropVec pv = {0};
+    props_parse(yaml, yaml + strlen(yaml), 2, &pv);
+    char got[1000] = "";
+    for (size_t k = 0; k < pv.len; k++) {
+        const Property *p = &pv.items[k];
+        size_t n = strlen(got);
+        snprintf(got + n, sizeof got - n, "%s%s=%s:", k ? "; " : "", p->name, props_kind_name(p->kind));
+        for (size_t j = 0; j < p->values.len; j++) {
+            n = strlen(got);
+            snprintf(got + n, sizeof got - n, "%s%s", j ? "|" : "", p->values.items[j]);
+        }
+    }
+    CHECK(strcmp(got, want) == 0, "props:\n  got  %s\n  want %s", got, want);
+    props_free(&pv);
+}
+
+static void test_props(void)
+{
+    props_are("title: A New Hope   # a comment\nyear: 1977\npie: -3.14\nfavorite: true\nreply: false\n",
+              "title=text:A New Hope; year=number:1977; pie=number:-3.14; favorite=checkbox:true; "
+              "reply=checkbox:false");
+    props_are("last:\nnone: null\ntilde: ~\nnext: x\n",
+              "last=empty:; none=empty:; tilde=empty:; next=text:x");
+    props_are("date: 2020-08-21\ntime: 2020-08-21T10:30:00\nspace: 2020-08-21 10:30\nnotdate: 2020-8-21\n",
+              "date=date:2020-08-21; time=datetime:2020-08-21T10:30:00; "
+              "space=datetime:2020-08-21 10:30; notdate=text:2020-8-21");
+    props_are("q: \"1977\"\ns: 'it''s'\nd: \"say \\\"hi\\\"\"\nhash: \"#not a comment\"\n",
+              "q=text:1977; s=text:it's; d=text:say \"hi\"; hash=text:#not a comment");
+    props_are("cast:\n  - Mark Hamill\n  - \"Harrison Ford\"\n- Carrie Fisher\n  # a comment\nafter: 1\n",
+              "cast=list:Mark Hamill|Harrison Ford|Carrie Fisher; after=number:1");
+    props_are("flow: [a, \"b, c\", 'd']\nempty: []\nlinks: [\"[[A]]\", \"[[B|b]]\"]\n",
+              "flow=list:a|b, c|d; empty=list:; links=list:[[A]]|[[B|b]]");
+    props_are("nested:\n  a: 1\n  b: 2\nmap: {a: 1}\n\"odd key\": v\nurl: https://x.com/a#b\n",
+              "nested=other:; map=other:; odd key=text:v; url=text:https://x.com/a#b");
+    props_are("lit: |\n  one\n  two\nfold: >\n  one\n  two\nz: 1\n",
+              "lit=text:one\ntwo; fold=text:one two; z=number:1");
+    props_are("a:1\nb: \r\nc: x\r\n", "b=empty:; c=text:x");          /* a:1 is not a key */
+    props_are("{ \"tags\": [\"j\", 2], \"pub\": false, \"n\": 3, \"w\": \"2026-01-02\", \"o\": {}, \"z\": null }",
+              "tags=list:j|2; pub=checkbox:false; n=number:3; w=date:2026-01-02; o=other:; z=empty:");
+    props_are("{ broken json", "");
+    props_are("", "");
+    CHECK(props_kind_from_obsidian("multitext") == PROP_LIST && props_kind_from_obsidian("datetime") ==
+          PROP_DATETIME && props_kind_from_obsidian("nope") == -1, "types.json names");
+
+    JsonValue j;
+    CHECK(json_parse("{\"a\": [1, \"x\\u00e9\", true, null, {\"b\": -2.5e3}]}", &j) == 0 &&
+          json_object_get(&j, "a")->len == 5 &&
+          strcmp(json_object_get(&j, "a")->items[1].str, "x\xC3\xA9") == 0 &&
+          strcmp(json_object_get(&json_object_get(&j, "a")->items[4], "b")->str, "-2.5e3") == 0,
+          "json_parse builds the document");
+    json_value_free(&j);
+    CHECK(json_parse("{\"a\": 1} extra", &j) != 0 && json_parse("[1,", &j) != 0, "json_parse rejects junk");
+
+    /* through a vault: types.json, tags and aliases, date links */
+    char dir[] = "/tmp/cnotes-unit-XXXXXX", p[600];
+    if (!mkdtemp(dir)) {
+        CHECK(0, "mkdtemp");
+        return;
+    }
+    snprintf(p, sizeof p, "%s/.obsidian", dir);
+    mkdir(p, 0700);
+    snprintf(p, sizeof p, "%s/.obsidian/types.json", dir);
+    FILE *f = fopen(p, "w");
+    fputs("{\"types\": {\"year\": \"text\", \"due\": \"date\", \"bad\": 3}}", f);
+    fclose(f);
+    snprintf(p, sizeof p, "%s/daily", dir);
+    mkdir(p, 0700);
+    write_note(p, "2026-12-01", "day\n");
+    write_note(dir, "A", "---\ntags:\n  - one\n  - \"#Two\"\naliases: x, y\nyear: 1977\n"
+                         "due: 2026-12-01\nwhen: 2026-12-02\nat: 2026-12-03T10:00\ntag: old\n---\n");
+    write_note(dir, "B", "---\ntags: three four\nyear: 2001\n---\n");
+    Vault v;
+    vault_load(&v, dir);
+    links_add_date_links(&v, "daily", "YYYY-MM-DD");
+    long a = vault_resolve(&v, "A"), day = vault_find_rel(&v, "daily/2026-12-01");
+    const Note *an = &v.notes[a];
+    CHECK(an->tags.len == 2 && strcmp(an->tags.items[1], "two") == 0, "tags from a list");
+    CHECK(v.notes[vault_resolve(&v, "B")].tags.len == 2, "tags from text, split on spaces");
+    CHECK(an->aliases.len == 2 && strcmp(an->aliases.items[1], "y") == 0, "aliases from text");
+    CHECK(vault_prop_type(&v, "YEAR") == PROP_TEXT && vault_prop_type(&v, "bad") == -1 &&
+          vault_prop_kind(&v, "when") == PROP_DATE, "property types");
+    IdxVec back = {0};
+    links_backlinks(&v, (size_t)day, &back);
+    CHECK(back.len == 1 && back.items[0] == (size_t)a, "a date property links to its daily note");
+    iv_free(&back);
+    int have_when = 0, have_at = 0;
+    for (size_t k = 0; k < an->links.len; k++) {
+        have_when |= strcmp(an->links.items[k], "daily/2026-12-02") == 0;
+        have_at |= strcmp(an->links.items[k], "daily/2026-12-03") == 0;
+    }
+    CHECK(have_when && !have_at, "date links, not date & time ones");
+    StrVec names = {0};
+    IdxVec counts = {0}, kinds = {0};
+    vault_props(&v, &names, &counts, &kinds);
+    CHECK(names.len == 7 && strcmp(names.items[6], "year") == 0 && counts.items[6] == 2 &&
+          kinds.items[6] == PROP_TEXT, "vault_props: names, counts, declared type");
+    sv_free(&names);
+    iv_free(&counts);
+    iv_free(&kinds);
+    vault_free(&v);
+    snprintf(p, sizeof p, "%s/A.md", dir); unlink(p);
+    snprintf(p, sizeof p, "%s/B.md", dir); unlink(p);
+    snprintf(p, sizeof p, "%s/daily/2026-12-01.md", dir); unlink(p);
+    snprintf(p, sizeof p, "%s/daily", dir); rmdir(p);
+    snprintf(p, sizeof p, "%s/.obsidian/types.json", dir); unlink(p);
+    snprintf(p, sizeof p, "%s/.obsidian", dir); rmdir(p);
+    rmdir(dir);
+}
+
 static void test_search(void)
 {
     IdxVec h = {0};
@@ -656,6 +769,7 @@ int main(void)
     test_anchors();
     test_mentions();
     test_queries();
+    test_props();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

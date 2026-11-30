@@ -1,5 +1,6 @@
 #include "json.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "util.h"
@@ -298,4 +299,146 @@ void json_put_str(FILE *f, const char *s)
         }
     }
     fputc('"', f);
+}
+
+/* ------------------------------------------------------------ the DOM */
+
+static int build(Parser *s, JsonValue *v);
+
+static void push_item(JsonValue *v, char *key, JsonValue *item)
+{
+    v->items = xrealloc(v->items, (v->len + 1) * sizeof *v->items);
+    if (v->type == JSON_OBJECT) {
+        v->keys = xrealloc(v->keys, (v->len + 1) * sizeof *v->keys);
+        v->keys[v->len] = key;
+    }
+    v->items[v->len++] = *item;
+}
+
+static int build_container(Parser *s, JsonValue *v, char close)
+{
+    if (++s->depth > 64)
+        return -1;
+    s->p++;
+    skip_ws(s);
+    if (*s->p == close) {
+        s->p++;
+        s->depth--;
+        return 0;
+    }
+    for (;;) {
+        skip_ws(s);
+        char *key = NULL;
+        if (close == '}') {
+            Buf k = {0};
+            if (parse_string(s, &k) != 0) {
+                buf_free(&k);
+                return -1;
+            }
+            key = buf_take(&k);
+            skip_ws(s);
+            if (*s->p != ':') {
+                free(key);
+                return -1;
+            }
+            s->p++;
+        }
+        JsonValue item;
+        if (build(s, &item) != 0) {
+            free(key);
+            return -1;
+        }
+        push_item(v, key, &item);
+        skip_ws(s);
+        if (*s->p == ',') {
+            s->p++;
+            continue;
+        }
+        if (*s->p == close) {
+            s->p++;
+            s->depth--;
+            return 0;
+        }
+        return -1;
+    }
+}
+
+static int build(Parser *s, JsonValue *v)
+{
+    memset(v, 0, sizeof *v);
+    skip_ws(s);
+    char c = *s->p;
+    if (c == '"') {
+        Buf b = {0};
+        v->type = JSON_STRING;
+        if (parse_string(s, &b) != 0) {
+            buf_free(&b);
+            return -1;
+        }
+        v->str = buf_take(&b);
+        return 0;
+    }
+    if (c == '{' || c == '[') {
+        v->type = c == '{' ? JSON_OBJECT : JSON_ARRAY;
+        if (build_container(s, v, c == '{' ? '}' : ']') != 0) {
+            json_value_free(v);
+            return -1;
+        }
+        return 0;
+    }
+    if (strncmp(s->p, "true", 4) == 0 || strncmp(s->p, "false", 5) == 0) {
+        v->type = JSON_BOOL;
+        v->boolean = *s->p == 't';
+        s->p += v->boolean ? 4 : 5;
+        return 0;
+    }
+    if (strncmp(s->p, "null", 4) == 0) {
+        v->type = JSON_NULL;
+        s->p += 4;
+        return 0;
+    }
+    const char *start = s->p;
+    while (*s->p && strchr("+-0123456789.eE", *s->p))
+        s->p++;
+    if (s->p == start)
+        return -1;
+    v->type = JSON_NUMBER;
+    v->str = xstrndup(start, (size_t)(s->p - start));
+    return 0;
+}
+
+int json_parse(const char *text, JsonValue *out)
+{
+    Parser s = { text, 0 };
+    if (build(&s, out) != 0)
+        return -1;
+    skip_ws(&s);
+    if (*s.p) {
+        json_value_free(out);
+        return -1;
+    }
+    return 0;
+}
+
+void json_value_free(JsonValue *v)
+{
+    for (size_t k = 0; k < v->len; k++) {
+        json_value_free(&v->items[k]);
+        if (v->keys)
+            free(v->keys[k]);
+    }
+    free(v->items);
+    free(v->keys);
+    free(v->str);
+    memset(v, 0, sizeof *v);
+}
+
+const JsonValue *json_object_get(const JsonValue *obj, const char *key)
+{
+    if (!obj || obj->type != JSON_OBJECT)
+        return NULL;
+    for (size_t k = 0; k < obj->len; k++)
+        if (strcmp(obj->keys[k], key) == 0)
+            return &obj->items[k];
+    return NULL;
 }

@@ -47,7 +47,19 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - `cnotes headings NOTE [--json]` lists a note's headings and block ids.
 - cnotes sets `CNOTES_VAULT` for the editor it starts.
 
+- **Properties.** Every frontmatter property is read with Obsidian's types:
+  text, number, checkbox, date, date & time, list (both YAML styles) and
+  empty; quoted values are text; nested maps are kept as written; JSON
+  frontmatter works. Types set in Obsidian (`.obsidian/types.json`) win.
+  Quoted `"[[links]]"` in properties count as links, and date properties link
+  to that day's daily note.
+- `cnotes properties [NOTE] [--json]`: every property with its type and count,
+  or one note's values. `cnotes check` flags `tag:`, `alias:` and `cssclass:`,
+  which Obsidian 1.9 stopped reading.
+
 ### Changed
+- `tag:` and `alias:` no longer add tags and aliases, matching Obsidian 1.9;
+  use `tags:` and `aliases:` (`cnotes check` lists any left).
 - Searching for several words now finds notes containing all of them in any
   order, as Obsidian does, instead of only that exact phrase; put the words in
   quotes for the old behaviour.

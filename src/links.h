@@ -99,6 +99,14 @@ typedef struct {
 void links_mentions(const Vault *v, size_t target, MentionVec *out);
 void mentions_free(MentionVec *m);
 
+/*
+ * Date properties link to the daily note of that day, as in Obsidian when
+ * daily notes are on: due: 2026-12-01 links to daily/2026-12-01 (with this
+ * daily folder and moment.js name format). Adds those links to every note;
+ * call after vault_load. `cnotes check` does not count them as broken.
+ */
+void links_add_date_links(Vault *v, const char *folder, const char *format);
+
 /* Extracts the distinct link targets of `text` into `out`. */
 void links_parse(const char *text, StrVec *out);
 

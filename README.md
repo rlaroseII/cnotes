@@ -71,6 +71,7 @@ new-note boxes, Tab completes tags, operators, folders and file names.
       mentions NOTE              unlinked mentions: NOTE named in plain text, as note:line:text
       headings NOTE              its headings and ^block ids (for editor plugins)
       tags                       tag<TAB>count
+      properties [NOTE]          property<TAB>type<TAB>count; with NOTE, its values
       daily                      create today's daily note if needed, print path
       new NAME [--template T]    create (or find) a note, print path
       rename OLD NEW [--dry-run] rename and rewrite links
@@ -142,6 +143,13 @@ Search works like Obsidian's: `budget review` finds notes with both words,
 and `#tag`, `tag:`, `file:`, `path:`, `content:`, `line:(…)`, `task:`,
 `task-todo:` and `task-done:` narrow it down, in the TUI (`/`) and with
 `cnotes search`.
+
+Properties (frontmatter) are read as Obsidian reads them: text, number,
+checkbox, date, date & time and list values, empty ones, quoted `"[[links]]"`
+(which count as links), JSON frontmatter, and the types you set in Obsidian
+(`.obsidian/types.json`). Date properties link to that day's daily note.
+`cnotes properties` lists them; `cnotes check` flags the old `tag:`, `alias:`
+and `cssclass:` names, which Obsidian no longer reads.
 
 Heading and block links work as in Obsidian: `[[Note#Heading]]` and
 `[[Note#^id]]` open the note at that spot, `[[#Heading]]` jumps within the

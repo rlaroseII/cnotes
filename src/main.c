@@ -42,6 +42,7 @@ static void usage(FILE *f)
           "  mentions NOTE             places that name NOTE without linking to it\n"
           "  headings NOTE             its headings and ^block ids, for linking to them\n"
           "  tags                      tags with note counts\n"
+          "  properties [NOTE]         property names, types and counts; or a note's values\n"
           "  daily                     create today's daily note if needed, print path\n"
           "  new NAME [--template T]   create a note (or find it), print path\n"
           "  rename OLD NEW [--dry-run]  rename a note and rewrite links to it\n"
@@ -94,12 +95,13 @@ static void jstrv(const StrVec *v)
 
 /* ------------------------------------------------------------------ util */
 
-static int open_vault(Vault *v, const char *root)
+static int open_vault(Vault *v, const char *root, const Settings *s)
 {
     if (vault_load(v, root) != 0) {
         fprintf(stderr, "cnotes: cannot open vault '%s'\n", root);
         return -1;
     }
+    links_add_date_links(v, s->daily_folder, s->daily_format);
     return 0;
 }
 
@@ -381,6 +383,97 @@ static int cmd_headings(const Ctx *c, const Vault *v)
     if (c->json)
         puts("]");
     headings_free(&hv);
+    return 0;
+}
+
+static void json_prop_value(const Property *p)
+{
+    if (p->kind == PROP_NULL) {
+        fputs("null", stdout);
+    } else if (p->kind == PROP_LIST) {
+        putchar('[');
+        for (size_t k = 0; k < p->values.len; k++) {
+            if (k)
+                putchar(',');
+            jstr(p->values.items[k]);
+        }
+        putchar(']');
+    } else if (p->kind == PROP_OTHER) {
+        jstr(p->raw ? p->raw : "");
+    } else if (p->kind == PROP_NUMBER || p->kind == PROP_CHECKBOX) {
+        fputs(p->values.items[0], stdout);
+    } else {
+        jstr(p->values.len ? p->values.items[0] : "");
+    }
+}
+
+/* properties: every name with its type and count; properties NOTE: that
+ * note's properties and values. */
+static int cmd_properties(const Ctx *c, const Vault *v)
+{
+    if (c->argc > 1) {
+        fprintf(stderr, "cnotes: properties takes at most one note\n");
+        return 2;
+    }
+    if (c->argc == 0) {
+        StrVec names = {0};
+        IdxVec counts = {0}, kinds = {0};
+        vault_props(v, &names, &counts, &kinds);
+        if (c->json)
+            putchar('[');
+        for (size_t k = 0; k < names.len; k++) {
+            const char *kind = props_kind_name((int)kinds.items[k]);
+            if (c->json) {
+                if (k)
+                    putchar(',');
+                putchar('{');
+                jkey("name", 1); jstr(names.items[k]);
+                jkey("type", 0); jstr(kind);
+                printf(",\"count\":%zu}", counts.items[k]);
+            } else {
+                printf("%s\t%s\t%zu\n", names.items[k], kind, counts.items[k]);
+            }
+        }
+        if (c->json)
+            puts("]");
+        sv_free(&names);
+        iv_free(&counts);
+        iv_free(&kinds);
+        return 0;
+    }
+    long i = need_note(v, c->argv[0]);
+    if (i < 0)
+        return 1;
+    const PropVec *pv = &v->notes[i].props;
+    if (c->json)
+        putchar('{');
+    for (size_t k = 0; k < pv->len; k++) {
+        const Property *p = &pv->items[k];
+        int declared = vault_prop_type(v, p->name);
+        int kind = declared >= 0 ? declared : p->kind == PROP_NULL ? vault_prop_kind(v, p->name)
+                                                                   : p->kind;
+        if (c->json) {
+            if (k)
+                putchar(',');
+            jstr(p->name);
+            putchar(':');
+            json_prop_value(p);
+            continue;
+        }
+        printf("%s\t%s\t", p->name, props_kind_name(kind));
+        if (p->kind == PROP_OTHER) {
+            printf("(nested; as written)");
+        } else {
+            for (size_t j = 0; j < p->values.len; j++) {
+                fputs(j ? ", " : "", stdout);
+                for (const char *s = p->values.items[j]; *s; s++)
+                    putchar(*s == '\n' ? ' ' : *s);     /* one line per property */
+            }
+        }
+        putchar('\n');
+    }
+    if (c->json)
+        puts("}");
     return 0;
 }
 
@@ -965,11 +1058,38 @@ static int cmd_check(const Ctx *c, const Vault *v)
         }
         orphans++;
     }
+    /* tag:, alias:, cssclass: stopped counting in Obsidian 1.9 */
+    static const char *const old[][2] = { { "tag", "tags" }, { "alias", "aliases" },
+                                          { "cssclass", "cssclasses" } };
+    size_t warned = 0;
+    if (c->json)
+        fputs("],\"deprecated\":[", stdout);
+    for (size_t i = 0; i < v->count; i++)
+        for (size_t k = 0; k < sizeof old / sizeof old[0]; k++) {
+            const Property *p = props_get(&v->notes[i].props, old[k][0]);
+            if (!p || props_get(&v->notes[i].props, old[k][1]))
+                continue;
+            if (c->json) {
+                if (warned)
+                    putchar(',');
+                putchar('{');
+                jkey("note", 1); jstr(v->notes[i].rel);
+                printf(",\"line\":%zu", p->line);
+                jkey("property", 0); jstr(p->name);
+                jkey("use", 0); jstr(old[k][1]);
+                putchar('}');
+            } else {
+                printf("old property: %s:%zu: '%s:' is no longer read by Obsidian; "
+                       "rename it '%s:'\n", v->notes[i].rel, p->line, p->name, old[k][1]);
+            }
+            warned++;
+        }
     if (c->json)
         puts("]}");
     else
-        fprintf(stderr, "%zu broken link%s, %zu orphan%s\n", broken,
-                broken == 1 ? "" : "s", orphans, orphans == 1 ? "" : "s");
+        fprintf(stderr, "%zu broken link%s, %zu orphan%s%s\n", broken,
+                broken == 1 ? "" : "s", orphans, orphans == 1 ? "" : "s",
+                warned ? ", some old property names" : "");
     free(incoming);
     return broken ? 1 : 0;
 }
@@ -1062,6 +1182,7 @@ static const struct {
     { "list", cmd_list },         { "search", cmd_search },
     { "links", cmd_links },       { "backlinks", cmd_backlinks },
     { "mentions", cmd_mentions }, { "headings", cmd_headings },
+    { "properties", cmd_properties },
     { "tags", cmd_tags },         { "daily", cmd_daily },
     { "new", cmd_new },           { "rename", cmd_rename },
     { "delete", cmd_delete },
@@ -1202,7 +1323,7 @@ int main(int argc, char **argv)
         rc = cmd_config(&c);
     } else {
         Vault v;
-        if (open_vault(&v, root) != 0) {
+        if (open_vault(&v, root, &set) != 0) {
             rc = 1;
         } else {
             rc = COMMANDS[cmd].fn(&c, &v);

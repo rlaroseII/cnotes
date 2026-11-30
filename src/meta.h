@@ -4,10 +4,11 @@
 #include "vault.h"
 
 /*
- * Fills n->body_off, n->tags and n->aliases from n->text.
+ * Fills n->body_off, n->props, n->tags and n->aliases from n->text.
  *
- * Frontmatter is a "---" block at the very start of the file. Recognised keys
- * (everything else is ignored):
+ * Frontmatter is a "---" block at the very start of the file; every key in
+ * it is a property (props.h). Tags and aliases come from these, as in
+ * Obsidian (whose old names tag: and alias: no longer count since 1.9):
  *     tags: [a, b]      tags: a, b      tags:
  *                                         - a
  *                                         - b

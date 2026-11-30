@@ -10,7 +10,7 @@ command. For the complete reference, see `man cnotes`.
 - [3. Pick an editor](#3-pick-an-editor)
 - [4. Your first note](#4-your-first-note)
 - [5. Link two notes](#5-link-two-notes)
-- [6. Tags](#6-tags)
+- [6. Tags and properties](#6-tags-and-properties)
 - [7. Finding things](#7-finding-things)
 - [8. Daily notes](#8-daily-notes)
 - [9. Tasks and reminders](#9-tasks-and-reminders)
@@ -220,7 +220,7 @@ changes what every note embedding it shows.
 If you rename a heading, links to it break: `cnotes check` lists them
 ([section 13](#13-using-cnotes-from-scripts)).
 
-## 6. Tags
+## 6. Tags and properties
 
 A **tag** is a word starting with `#`, like the `#home` in your first note. Tags
 group notes that don't necessarily link to each other.
@@ -232,6 +232,53 @@ group notes that don't necessarily link to each other.
   finds notes tagged `#work/meetings`.
 
 `#2026` (only digits) and `C#` (no space before the `#`) are not tags.
+
+### Properties
+
+**Properties** are facts about a note, written at the very top between two
+`---` lines (each exactly `---`, at the start of the line):
+
+```markdown
+---
+type: place
+category: store
+rating: 4
+open: true
+visited: 2026-11-29
+people:
+  - "[[Sarah]]"
+  - "[[Sam]]"
+tags: [errands, place/store]
+aliases: [The corner shop]
+---
+```
+
+The name before the colon is yours to choose. What you write after it decides
+its **type**, the same types Obsidian uses:
+
+| You write | Type |
+|---|---|
+| `type: place` | text |
+| `rating: 4` or `4.5` | number |
+| `open: true` or `false` | checkbox |
+| `visited: 2026-11-29` | date |
+| `starts: 2026-11-29T18:30` | date & time |
+| `people:` and `- ` lines, or `[a, b]` | list |
+| `notes:` and nothing after it | empty |
+
+Put text in quotes if it would otherwise look like something else:
+`year: "1977"` is text, `year: 1977` is a number. Links go in quotes too:
+`"[[Sarah]]"`. Such a link counts like any other, so Sarah's backlinks list
+this note. A date property links to that day's daily note
+([section 8](#8-daily-notes)).
+
+Three names mean something special: `tags` (the note's tags), `aliases`
+(other names its links can use) and `cssclasses` (styling, used by Obsidian
+only). If you set a type for a property in Obsidian, cnotes uses it too.
+
+To see properties from the command line: `cnotes properties` lists every
+property name in the vault with its type and how many notes use it;
+`cnotes properties Shop` shows one note's.
 
 ## 7. Finding things
 

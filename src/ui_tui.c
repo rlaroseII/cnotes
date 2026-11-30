@@ -172,6 +172,7 @@ static void reload(App *a, const char *keep)
     vault_free(&a->vault);
     if (vault_load(&a->vault, a->root) != 0)
         snprintf(a->msg, sizeof a->msg, "cannot reopen vault '%s'", a->root);
+    links_add_date_links(&a->vault, a->set->daily_folder, a->set->daily_format);
 
     sv_free(&a->tagnames);
     iv_free(&a->tagcounts);
@@ -318,6 +319,21 @@ static void follow_link(App *a)
         return;
     }
     long target = n->link_idx[ref->link];
+    if (target < 0 && ref->date) {          /* a date property: that day's note */
+        char rel[512], err[400] = "";
+        int created;
+        time_t when = tasks_local_time(ref->date, 12 * 60);
+        free(anchor);
+        if (ops_daily_note(&a->vault, a->set, when, rel, sizeof rel, &created,
+                           err, sizeof err) != 0) {
+            snprintf(a->msg, sizeof a->msg, "%s", err);
+            return;
+        }
+        reload(a, rel);
+        if (current(a))
+            edit_note(a, current(a));
+        return;
+    }
     char *name = xstrdup(n->links.items[ref->link]);   /* n dies on reload */
 
     if (target >= 0) {
@@ -1787,6 +1803,7 @@ int tui_run(const char *root, const Settings *set)
         free(a.root);
         return 1;
     }
+    links_add_date_links(&a.vault, set->daily_folder, set->daily_format);
     vault_tags(&a.vault, &a.tagnames, &a.tagcounts);
     refilter(&a);
     recompute(&a);

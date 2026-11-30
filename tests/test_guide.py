@@ -223,7 +223,7 @@ check("T", "missing folder message",
 
 # 5. Heading links, block ids and embeds: the guide's examples check clean
 guide = open("docs/GUIDE.md").read()
-sec5 = guide.split("### Links to a heading or a line", 1)[1].split("## 6. Tags", 1)[0]
+sec5 = guide.split("### Links to a heading or a line", 1)[1].split("## 6. Tags and properties", 1)[0]
 blocks = sec5.split("```markdown\n")
 milk = blocks[1].split("```", 1)[0]
 embeds = blocks[2].split("```", 1)[0]
@@ -285,6 +285,30 @@ r = subprocess.run(["make", "-s", "install", "DESTDIR=" + st, "PREFIX=/usr/local
 check("13", "make install puts Tab completion in place",
       os.path.exists(st + "/usr/local/share/bash-completion/completions/cnotes") and
       os.path.exists(st + "/usr/local/share/zsh/site-functions/_cnotes"), r.stdout + r.stderr)
+
+# 6. The properties example: every row of the type table is what cnotes reads
+sec6 = guide.split("### Properties", 1)[1].split("## 7.", 1)[0]
+example = sec6.split("```markdown\n", 1)[1].split("```", 1)[0]
+pv = os.path.join(tmp, "props")
+os.makedirs(pv)
+open(os.path.join(pv, "Shop.md"), "w").write(example)
+open(os.path.join(pv, "Sarah.md"), "w").write("# Sarah\n")
+out = subprocess.run(["./cnotes", "--vault", pv, "properties", "Shop"], capture_output=True, text=True).stdout
+got = dict((l.split("\t")[0], l.split("\t")[1]) for l in out.splitlines())
+for name, kind in (("type", "text"), ("rating", "number"), ("open", "checkbox"), ("visited", "date"),
+                   ("people", "list"), ("tags", "list"), ("aliases", "list")):
+    check("6", "%s is %s" % (name, kind), got.get(name) == kind, out)
+rows = re.findall(r"^\| `([^`]+)`[^|]*\| ([a-z &]+) \|$", sec6, re.M)
+for written, kind in rows:
+    if not re.match(r"^\w+: \S", written):
+        continue
+    open(os.path.join(pv, "Row.md"), "w").write("---\n%s\n---\n" % written)
+    o = subprocess.run(["./cnotes", "--vault", pv, "properties", "Row"], capture_output=True, text=True).stdout
+    want = {"date & time": "datetime"}.get(kind, kind)
+    check("6", "'%s' reads as %s" % (written, kind), o.split("\t")[1:2] == [want], o)
+os.remove(os.path.join(pv, "Row.md"))
+r = subprocess.run(["./cnotes", "--vault", pv, "backlinks", "Sarah"], capture_output=True, text=True)
+check("6", "a link in a property is a backlink", r.stdout.strip() == "Shop", r.stdout)
 
 # 9. The task example in the guide: two open tasks, one dated, one done
 guide = open("docs/GUIDE.md").read()

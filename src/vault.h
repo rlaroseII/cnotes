@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 
+#include "props.h"
 #include "util.h"
 
 struct NameIndex;
@@ -19,6 +20,7 @@ typedef struct {
     size_t link;
     char *anchor;    /* "Plan", "^q1", or NULL */
     int embed;       /* written as ![[...]] somewhere */
+    int date;        /* a date property's link to that day's note: YYYYMMDD */
 } LinkRef;
 
 typedef struct {
@@ -33,6 +35,7 @@ typedef struct {
     size_t nrefs;
     StrVec tags;     /* lowercase, no '#': frontmatter and inline tags */
     StrVec aliases;  /* from frontmatter */
+    PropVec props;   /* every frontmatter property (props.h) */
     int dup_title;   /* another note has the same title */
 } Note;
 
@@ -43,6 +46,8 @@ typedef struct {
     StrVec attachments;          /* vault-relative paths of other files */
     struct NameIndex *index;     /* titles, path suffixes, aliases -> note */
     struct NameIndex *att_index; /* file names, path suffixes -> attachment */
+    StrVec ptype_names;          /* property types set in Obsidian (types.json) */
+    IdxVec ptype_kinds;          /* PROP_* for each */
 } Vault;
 
 /* Recursively loads every .md file under `root`, skipping hidden entries
@@ -58,6 +63,18 @@ void vault_free(Vault *v);
  * With several candidates the shortest path wins (as in Obsidian).
  */
 long vault_resolve(const Vault *v, const char *target);
+
+/* The type Obsidian gives property `name` (.obsidian/types.json) as a
+ * PROP_* kind, or -1 if none is set. */
+int vault_prop_type(const Vault *v, const char *name);
+
+/* Every property name in the vault (spelled as first seen; names ignore
+ * case), sorted, with how many notes have it and its type: Obsidian's if
+ * set, else the kind most of its values are written as. */
+void vault_props(const Vault *v, StrVec *names, IdxVec *counts, IdxVec *kinds);
+
+/* The type of property `name` as vault_props() reports it. */
+int vault_prop_kind(const Vault *v, const char *name);
 
 /* Resolves "image.png" or "assets/image.png" to an attachment index, or -1. */
 long vault_resolve_attachment(const Vault *v, const char *target);

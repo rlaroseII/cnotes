@@ -61,6 +61,12 @@ its title or an alias written as a whole word in other notes, ignoring case,
 outside links, code and tags; one per line as
 .IR note : line : text .
 .TP
+.BR properties " [\fInote\fP]"
+Every property name in the vault with its type and how many notes use it,
+tab-separated; with a
+.IR note ,
+that note's properties and values (JSON keeps their types).
+.TP
 .BI headings " note"
 The note's headings (as
 .BR "## text" )
@@ -220,6 +226,37 @@ ticks the selected one off, Enter opens its note.
 .B e n N d R D r q
 Edit, new note, new note from a template, daily note, rename, delete (asks
 first), reload, quit.
+.SH PROPERTIES
+The frontmatter is a block at the very start of a note between two lines of
+exactly
+.BR \-\-\- .
+Each
+.IB name : " value"
+in it is a property, typed as Obsidian types it:
+.B text
+(quote a value to make it text),
+.BR number ,
+.B checkbox
+.RB ( true / false ),
+.B date
+.RB ( 2026\-11\-29 ),
+.B datetime
+.RB ( 2026\-11\-29T18:30 ),
+.B list
+.RB ( [a,\ b]
+or indented
+.B \-\ item
+lines), and empty. A type set in Obsidian
+.RI ( .obsidian/types.json )
+wins. Nested maps are kept as written. Frontmatter may also be a JSON object.
+.B tags
+and
+.B aliases
+are the note's tags and other names;
+.B cssclasses
+is kept for Obsidian. Links in properties must be quoted
+.RB ( \(dq[[Note]]\(dq )
+and count as links. A date property links to that day's daily note.
 .SH SEARCH
 The same queries work in the
 .B /

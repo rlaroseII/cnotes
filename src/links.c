@@ -2,6 +2,9 @@
 
 #include <ctype.h>
 #include <stdio.h>
+#include <time.h>
+
+#include "datefmt.h"
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -816,4 +819,61 @@ void headings_free(HeadingVec *h)
         free(h->items[k].text);
     free(h->items);
     memset(h, 0, sizeof *h);
+}
+
+void links_add_date_links(Vault *v, const char *folder, const char *format)
+{
+    if (!format || !*format)
+        return;
+    for (size_t i = 0; i < v->count; i++) {
+        Note *n = &v->notes[i];
+        for (size_t k = 0; k < n->props.len; k++) {
+            const Property *p = &n->props.items[k];
+            int declared = vault_prop_type(v, p->name);
+            int kind = declared >= 0 ? declared : p->kind;
+            if ((kind != PROP_DATE && kind != PROP_DATETIME) || p->values.len != 1)
+                continue;
+            const char *d = p->values.items[0];
+            int y, mo, da;
+            if (strlen(d) < 10 || sscanf(d, "%4d-%2d-%2d", &y, &mo, &da) != 3)
+                continue;
+            if (kind == PROP_DATETIME && declared < 0)
+                continue;                       /* only date-typed values link */
+            struct tm tm;
+            memset(&tm, 0, sizeof tm);
+            tm.tm_year = y - 1900;
+            tm.tm_mon = mo - 1;
+            tm.tm_mday = da;
+            tm.tm_hour = 12;
+            tm.tm_isdst = -1;
+            mktime(&tm);                        /* fills in the weekday */
+            char *name = datefmt_str(format, &tm);
+            Buf rel = {0};
+            if (folder && *folder) {
+                buf_adds(&rel, folder);
+                buf_adds(&rel, "/");
+            }
+            buf_adds(&rel, name);
+            free(name);
+            size_t li;
+            for (li = 0; li < n->links.len; li++)
+                if (str_ieq(n->links.items[li], rel.s))
+                    break;
+            if (li == n->links.len) {
+                long t = vault_find_rel(v, rel.s);
+                sv_push(&n->links, xstrdup(rel.s));
+                n->link_idx = xrealloc(n->link_idx, (n->links.len + 1) * sizeof *n->link_idx);
+                n->link_idx[li] = t >= 0 ? t : LINK_MISSING;
+            }
+            size_t r;
+            for (r = 0; r < n->nrefs; r++)
+                if (n->refs[r].link == li && !n->refs[r].anchor)
+                    break;
+            if (r == n->nrefs) {
+                n->refs = xrealloc(n->refs, (n->nrefs + 1) * sizeof *n->refs);
+                n->refs[n->nrefs++] = (LinkRef){ li, NULL, 0, y * 10000 + mo * 100 + da };
+            }
+            buf_free(&rel);
+        }
+    }
 }

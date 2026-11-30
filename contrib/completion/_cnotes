@@ -49,6 +49,7 @@ _cnotes() {
     'backlinks:notes that link to a note'
     'mentions:unlinked mentions of a note'
     'headings:headings and block ids of a note'
+    'properties:property names and types, or a note'"'"'s values'
     'tags:tags with note counts'
     "daily:create today's daily note, print its path"
     'new:create a note, print its path'
@@ -79,7 +80,7 @@ _cnotes() {
     args)
       curcontext=${curcontext%:*:*}:cnotes-${line[1]}:
       case ${line[1]} in
-        links|backlinks|mentions|headings)
+        links|backlinks|mentions|headings|properties)
           _arguments $common '1:note:_cnotes_notes' ;;
         delete)
           _arguments $common '--dry-run[show what would change]' '1:note:_cnotes_notes' ;;

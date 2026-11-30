@@ -2,7 +2,7 @@
 # ~/.bashrc:  . /path/to/cnotes/contrib/completion/cnotes.bash
 # Completes commands, options, note names, tags and the vault directory.
 
-_cnotes_commands="list search links backlinks mentions headings tags daily new rename delete check tasks done remind config dump"
+_cnotes_commands="list search links backlinks mentions headings properties tags daily new rename delete check tasks done remind config dump"
 
 # The --vault given so far on the line, as arguments for cnotes.
 _cnotes_vault_args() {
@@ -78,7 +78,7 @@ _cnotes() {
     fi
 
     case $cmd in
-        links|backlinks|mentions|headings|delete)
+        links|backlinks|mentions|headings|properties|delete)
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" list 2>/dev/null)" "$cur" ;;
         rename|done)
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" list 2>/dev/null)" "$cur" ;;

@@ -12,13 +12,6 @@ static void add_unique(StrVec *v, char *s)
         sv_push(v, s);
 }
 
-static char *str_lower_n(const char *s, size_t n)
-{
-    char *raw = xstrndup(s, n), *low = str_lower(raw);
-    free(raw);
-    return low;
-}
-
 /* Trims, unquotes and (for tags) lowercases and drops leading '#'. */
 static char *clean_item(const char *s, size_t len, int is_tag)
 {
@@ -92,69 +85,26 @@ static size_t find_frontmatter(const char *t, const char **lo, const char **hi)
     return 0;
 }
 
-enum { K_NONE, K_TAGS, K_ALIASES };
-
-static void parse_frontmatter(Note *n, const char *lo, const char *hi)
+/* tags and aliases come from the properties of those names: a list, or a
+ * text value split on commas (tags also on spaces), as Obsidian reads them */
+static void from_props(Note *n)
 {
-    int cur = K_NONE;
-    for (const char *p = lo; p < hi; ) {
-        const char *eol = memchr(p, '\n', (size_t)(hi - p));
-        const char *end = eol ? eol : hi;
-        const char *line = p;
-        size_t ll = (size_t)(end - line);
-        p = eol ? eol + 1 : hi;
-        while (ll && line[ll - 1] == '\r')
-            ll--;
-        if (!ll)
-            continue;
-
-        size_t i = 0;
-        while (i < ll && (line[i] == ' ' || line[i] == '\t'))
-            i++;
-
-        if (i < ll && line[i] == '-' && (i + 1 == ll || line[i + 1] == ' ')) {
-            if (cur != K_NONE) {                /* "- item" under a list key */
-                int is_tag = cur == K_TAGS;
-                char *c = clean_item(line + i + 1, ll - i - 1, is_tag);
+    const Property *t = props_get(&n->props, "tags");
+    if (t)
+        for (size_t k = 0; k < t->values.len; k++)
+            add_items(&n->tags, t->values.items[k], strlen(t->values.items[k]), 1);
+    const Property *a = props_get(&n->props, "aliases");
+    if (a) {
+        if (a->kind == PROP_LIST) {
+            for (size_t k = 0; k < a->values.len; k++) {
+                char *c = clean_item(a->values.items[k], strlen(a->values.items[k]), 0);
                 if (c)
-                    add_unique(is_tag ? &n->tags : &n->aliases, c);
+                    add_unique(&n->aliases, c);
             }
-            continue;
+        } else {
+            for (size_t k = 0; k < a->values.len; k++)
+                add_items(&n->aliases, a->values.items[k], strlen(a->values.items[k]), 0);
         }
-        if (i > 0)                              /* nested YAML: ignore */
-            continue;
-
-        const char *colon = memchr(line, ':', ll);
-        cur = K_NONE;
-        if (!colon)
-            continue;
-        size_t kl = (size_t)(colon - line);
-        char *key = str_lower_n(line, kl);
-        if (strcmp(key, "tags") == 0 || strcmp(key, "tag") == 0)
-            cur = K_TAGS;
-        else if (strcmp(key, "aliases") == 0 || strcmp(key, "alias") == 0)
-            cur = K_ALIASES;
-        free(key);
-        if (cur == K_NONE)
-            continue;
-
-        const char *val = colon + 1;
-        size_t vl = ll - kl - 1;
-        while (vl && isspace((unsigned char)*val)) {
-            val++;
-            vl--;
-        }
-        while (vl && isspace((unsigned char)val[vl - 1]))
-            vl--;
-        if (vl && val[0] == '[') {
-            val++;
-            vl--;
-            if (vl && val[vl - 1] == ']')
-                vl--;
-        }
-        if (vl)
-            add_items(cur == K_TAGS ? &n->tags : &n->aliases, val, vl,
-                      cur == K_TAGS);
     }
 }
 
@@ -218,8 +168,10 @@ void meta_parse(Note *n)
 {
     const char *lo = NULL, *hi = NULL;
     n->body_off = find_frontmatter(n->text, &lo, &hi);
-    if (n->body_off)
-        parse_frontmatter(n, lo, hi);
+    if (n->body_off) {
+        props_parse(lo, hi, 2, &n->props);
+        from_props(n);
+    }
     scan_body_tags(n);
 }
 

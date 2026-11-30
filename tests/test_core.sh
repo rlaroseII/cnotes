@@ -375,6 +375,31 @@ ZC=$(sed -n "s/^    ['\"]\([a-z]*\):.*/\1/p" contrib/completion/_cnotes | sort -
 [ "$HC" = "$ZC" ] && ok "zsh completion knows every command" || bad "zsh commands differ: $(echo $HC) / $(echo $ZC)"
 bash -n contrib/completion/cnotes.bash && ok "bash completion parses" || bad "bash completion syntax"
 
+# properties
+mkdir -p "$T/pr/.obsidian" "$T/pr/daily"
+printf '{"types":{"year":"text"}}' > "$T/pr/.obsidian/types.json"
+printf '{"folder":"daily","format":"YYYY-MM-DD"}' > "$T/pr/.obsidian/daily-notes.json"
+printf -- '---\ntype: place\ncategory: store\nyear: 1977\nopen: true\nrating: 4.5\ndue: 2026-12-01\ncast:\n  - a\n  - "b c"\nlink: "[[Home]]"\nempty:\ntag: old\n---\nbody\n' > "$T/pr/Shop.md"
+printf '# Home\n' > "$T/pr/Home.md"
+printf 'day\n' > "$T/pr/daily/2026-12-01.md"
+PR="./cnotes --vault $T/pr"
+P=$($PR properties Shop)
+has   "text property"           "$P" "$(printf 'type\ttext\tplace')"
+has   "declared type wins"      "$P" "$(printf 'year\ttext\t1977')"
+has   "checkbox property"       "$P" "$(printf 'open\tcheckbox\ttrue')"
+has   "number property"         "$P" "$(printf 'rating\tnumber\t4.5')"
+has   "list property"           "$P" "$(printf 'cast\tlist\ta, b c')"
+has   "empty property"          "$P" "$(printf 'empty\tempty\t')"
+has   "properties --json"       "$($PR properties Shop --json)" '"year":1977,"open":true,"rating":4.5,"due":"2026-12-01","cast":["a","b c"],"link":"[[Home]]","empty":null'
+json  "properties --json valid" "$($PR properties Shop --json)"
+has   "vault-wide properties"   "$($PR properties)" "$(printf 'category\ttext\t1')"
+json  "vault-wide --json"       "$($PR properties --json)"
+has   "link in a property"      "$($PR backlinks Home)" "Shop"
+has   "date property -> daily note" "$($PR backlinks daily/2026-12-01)" "Shop"
+E=$($PR check 2>&1)
+has   "old property name flagged" "$E" "old property: Shop:13: 'tag:' is no longer read by Obsidian; rename it 'tags:'"
+hasnt "daily note not an orphan" "$E" "orphan: daily/2026-12-01"
+
 # unlinked mentions
 mkdir -p "$T/mn"
 printf '# Plan\n' > "$T/mn/Plan.md"
