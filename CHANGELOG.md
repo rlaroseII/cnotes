@@ -53,6 +53,13 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   frontmatter works. Types set in Obsidian (`.obsidian/types.json`) win.
   Quoted `"[[links]]"` in properties count as links, and date properties link
   to that day's daily note.
+- **Properties in the TUI.** The preview opens with a table of the note's
+  properties (☑/☐ for checkboxes, lists with commas, — when empty); the new
+  `properties = visible | hidden | source` setting, or Obsidian's "Properties
+  in document", changes that. `p` lists all properties with counts and types;
+  Enter shows the notes with one, `R` renames it in every note.
+- `cnotes rename-property OLD NEW [--dry-run]`, which also moves the
+  property's type in `.obsidian/types.json`.
 - **Property search**, as in Obsidian: `[type]`, `[type:place]`,
   `[status:Draft OR Published]` (values take any query), `[due:null]` for an
   empty property. Tab completes property names after `[`, then their values.

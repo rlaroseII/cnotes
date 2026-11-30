@@ -32,6 +32,12 @@ _cnotes_query() {
   fi
 }
 
+_cnotes_props() {
+  local -a p
+  p=(${(f)"$(cnotes $_cnotes_v properties 2>/dev/null | cut -f1)"})
+  _wanted properties expl property compadd -a p
+}
+
 _cnotes_templates() {
   local -a t
   t=(${(f)"$(cnotes $_cnotes_v list 2>/dev/null | sed -n 's|^templates/||p')"})
@@ -50,6 +56,7 @@ _cnotes() {
     'mentions:unlinked mentions of a note'
     'headings:headings and block ids of a note'
     'properties:property names and types, or a note'"'"'s values'
+    'rename-property:rename a property in every note'
     'tags:tags with note counts'
     "daily:create today's daily note, print its path"
     'new:create a note, print its path'
@@ -90,6 +97,8 @@ _cnotes() {
           _arguments $common '1:note:_cnotes_notes' '2:line number: ' ;;
         new)
           _arguments $common '--template[template for the note]:template:_cnotes_templates' '1:name: ' ;;
+        rename-property)
+          _arguments $common '--dry-run[show what would change]' '1:property:_cnotes_props' '2:new name: ' ;;
         tasks)
           _arguments $common '--all[include finished tasks]' ;;
         remind)

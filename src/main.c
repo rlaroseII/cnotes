@@ -43,6 +43,7 @@ static void usage(FILE *f)
           "  headings NOTE             its headings and ^block ids, for linking to them\n"
           "  tags                      tags with note counts\n"
           "  properties [NOTE]         property names, types and counts; or a note's values\n"
+          "  rename-property OLD NEW [--dry-run]  rename a property in every note\n"
           "  daily                     create today's daily note if needed, print path\n"
           "  new NAME [--template T]   create a note (or find it), print path\n"
           "  rename OLD NEW [--dry-run]  rename a note and rewrite links to it\n"
@@ -475,6 +476,30 @@ static int cmd_properties(const Ctx *c, const Vault *v)
     if (c->json)
         puts("}");
     return 0;
+}
+
+static int cmd_rename_property(const Ctx *c, const Vault *v)
+{
+    if (need_args(c, 2, "rename-property") != 0)
+        return 2;
+    size_t changed, skipped;
+    char err[400] = "";
+    if (ops_rename_property(v, c->argv[0], c->argv[1], c->dry, &changed, &skipped, err,
+                            sizeof err) != 0) {
+        fprintf(stderr, "cnotes: %s\n", err);
+        return 1;
+    }
+    if (c->json) {
+        printf("{\"renamed\":%zu,\"skipped\":%zu,\"dry_run\":%s}\n", changed, skipped,
+               c->dry ? "true" : "false");
+    } else {
+        printf("%s %s -> %s in %zu note%s", c->dry ? "would rename" : "renamed", c->argv[0],
+               c->argv[1], changed, changed == 1 ? "" : "s");
+        if (skipped)
+            printf("; left %zu that already have %s or use JSON", skipped, c->argv[1]);
+        putchar('\n');
+    }
+    return changed || !skipped ? 0 : 1;
 }
 
 static int cmd_tags(const Ctx *c, const Vault *v)
@@ -1143,6 +1168,8 @@ static int cmd_config(const Ctx *c)
         { "new_note_folder", s->new_folder },
         { "delete_mode", s->delete_permanent ? "permanent" : "trash" },
         { "remind_at", remind_at },
+        { "properties", s->props_mode == PROPS_HIDDEN ? "hidden"
+                        : s->props_mode == PROPS_SOURCE ? "source" : "visible" },
     };
     size_t n = sizeof rows / sizeof rows[0];
     if (c->json)
@@ -1182,7 +1209,7 @@ static const struct {
     { "list", cmd_list },         { "search", cmd_search },
     { "links", cmd_links },       { "backlinks", cmd_backlinks },
     { "mentions", cmd_mentions }, { "headings", cmd_headings },
-    { "properties", cmd_properties },
+    { "properties", cmd_properties }, { "rename-property", cmd_rename_property },
     { "tags", cmd_tags },         { "daily", cmd_daily },
     { "new", cmd_new },           { "rename", cmd_rename },
     { "delete", cmd_delete },

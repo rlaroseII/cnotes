@@ -91,4 +91,14 @@ int ops_delete(const Vault *v, const Settings *s, size_t idx, int dry_run,
 int ops_link_mention(const Vault *v, const Mention *m, size_t target,
                      char *err, size_t errlen);
 
+/*
+ * Renames property `old` to `new_name` in every note that has it (names
+ * ignore case), as Obsidian's All properties view does, and carries its
+ * type in .obsidian/types.json along. Notes that already have `new_name`, or
+ * whose frontmatter is JSON, are left alone and counted in *skipped. With
+ * dry_run nothing is written. Returns 0, or -1 with a message.
+ */
+int ops_rename_property(const Vault *v, const char *old, const char *new_name, int dry_run,
+                        size_t *changed, size_t *skipped, char *err, size_t errlen);
+
 #endif

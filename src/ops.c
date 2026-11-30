@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "datefmt.h"
+#include "json.h"
 #include "links.h"
 
 static void seterr(char *err, size_t n, const char *fmt, ...)
@@ -553,4 +554,140 @@ int ops_link_mention(const Vault *v, const Mention *m, size_t target,
     free(said);
     free(disk);
     return rc;
+}
+
+/* A property name as YAML needs it written: quoted when it would otherwise
+ * read differently. */
+static void yaml_key(Buf *b, const char *name)
+{
+    int plain = *name && !strchr("-?:,[]{}#&*!|>'\"%@` ", *name) &&
+                name[strlen(name) - 1] != ' ' && !strstr(name, ": ") && !strstr(name, " #");
+    if (plain) {
+        buf_adds(b, name);
+        return;
+    }
+    buf_adds(b, "\"");
+    for (const char *p = name; *p; p++) {
+        if (*p == '"' || *p == '\\')
+            buf_adds(b, "\\");
+        buf_add(b, p, 1);
+    }
+    buf_adds(b, "\"");
+}
+
+static int rename_in_types(const Vault *v, const char *old, const char *new_name, int dry_run)
+{
+    if (vault_prop_type(v, old) < 0)
+        return 0;
+    Buf path = {0};
+    buf_adds(&path, v->root);
+    buf_adds(&path, "/.obsidian/types.json");
+    char *text = read_file(path.s);
+    JsonValue doc;
+    int rc = 0;
+    if (text && json_parse(text, &doc) == 0) {
+        const JsonValue *t = json_object_get(&doc, "types");
+        Buf out = {0};
+        buf_adds(&out, "{\n  \"types\": {");
+        for (size_t k = 0; t && t->type == JSON_OBJECT && k < t->len; k++) {
+            const char *key = str_ieq(t->keys[k], old) ? new_name : t->keys[k];
+            char *ks = NULL, *vs = NULL;
+            size_t kl, vl;
+            FILE *f = open_memstream(&ks, &kl);
+            json_put_str(f, key);
+            fclose(f);
+            f = open_memstream(&vs, &vl);
+            json_put_str(f, t->items[k].type == JSON_STRING ? t->items[k].str : "text");
+            fclose(f);
+            buf_adds(&out, k ? ",\n    " : "\n    ");
+            buf_adds(&out, ks);
+            buf_adds(&out, ": ");
+            buf_adds(&out, vs);
+            free(ks);
+            free(vs);
+        }
+        buf_adds(&out, "\n  }\n}\n");
+        if (!dry_run)
+            rc = write_file_atomic(path.s, out.s, out.len);
+        buf_free(&out);
+        json_value_free(&doc);
+    }
+    free(text);
+    buf_free(&path);
+    return rc;
+}
+
+int ops_rename_property(const Vault *v, const char *old, const char *new_name, int dry_run,
+                        size_t *changed, size_t *skipped, char *err, size_t errlen)
+{
+    *changed = *skipped = 0;
+    size_t nl = strlen(new_name);
+    while (nl && (new_name[nl - 1] == ' ' || new_name[nl - 1] == '\t'))
+        nl--;
+    if (!nl || strchr(new_name, '\n')) {
+        snprintf(err, errlen, "a property needs a name");
+        return -1;
+    }
+    char *name = xstrndup(new_name, nl);
+    for (size_t i = 0; i < v->count; i++) {
+        const Note *n = &v->notes[i];
+        const Property *p = props_get(&n->props, old);
+        if (!p)
+            continue;
+        const char *fm = n->text + 3;
+        while (*fm == ' ' || *fm == '\t' || *fm == '\r' || *fm == '\n')
+            fm++;
+        const Property *clash = props_get(&n->props, name);
+        if (*fm == '{' || (clash && clash != p)) {
+            (*skipped)++;
+            continue;
+        }
+        const char *line = n->text;             /* the line the name is on */
+        for (size_t l = 1; l < p->line && line; l++) {
+            line = strchr(line, '\n');
+            if (line)
+                line++;
+        }
+        if (!line)
+            continue;
+        const char *ke = line;                  /* the name as written */
+        if (*line == '"' || *line == '\'') {
+            ke = strchr(line + 1, *line);
+            ke = ke ? ke + 1 : line;
+        } else {
+            while (*ke && *ke != ':' && *ke != '\n')
+                ke++;
+            while (ke > line && (ke[-1] == ' ' || ke[-1] == '\t'))
+                ke--;
+        }
+        (*changed)++;
+        if (dry_run)
+            continue;
+        char *disk = read_file(n->path);
+        if (!disk || strcmp(disk, n->text) != 0) {
+            snprintf(err, errlen, "%s changed since it was loaded; reload and try again", n->title);
+            free(disk);
+            free(name);
+            return -1;
+        }
+        Buf b = {0};
+        buf_add(&b, disk, (size_t)(line - n->text));
+        yaml_key(&b, name);
+        buf_adds(&b, disk + (ke - n->text));
+        int rc = write_file_atomic(n->path, b.s, b.len);
+        buf_free(&b);
+        free(disk);
+        if (rc != 0) {
+            snprintf(err, errlen, "could not write %s", n->path);
+            free(name);
+            return -1;
+        }
+    }
+    if (rename_in_types(v, old, name, dry_run) != 0) {
+        snprintf(err, errlen, "could not update .obsidian/types.json");
+        free(name);
+        return -1;
+    }
+    free(name);
+    return 0;
 }

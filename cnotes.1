@@ -67,6 +67,13 @@ tab-separated; with a
 .IR note ,
 that note's properties and values (JSON keeps their types).
 .TP
+.BI rename\-property " old new" " \fR[\fP\-\-dry\-run\fR]\fP"
+Renames a property in every note that has it, and its type in
+.IR .obsidian/types.json .
+Notes that already have
+.I new
+are left alone.
+.TP
 .BI headings " note"
 The note's headings (as
 .BR "## text" )
@@ -223,6 +230,12 @@ Task list: overdue, today's, upcoming and undated open tasks.
 .B x
 ticks the selected one off, Enter opens its note.
 .TP
+.B p
+All properties in the vault, with how many notes use each and its type.
+Enter shows the notes that have the selected one;
+.B R
+renames it in every note.
+.TP
 .B e n N d R D r q
 Edit, new note, new note from a template, daily note, rename, delete (asks
 first), reload, quit.
@@ -256,7 +269,10 @@ are the note's tags and other names;
 .B cssclasses
 is kept for Obsidian. Links in properties must be quoted
 .RB ( \(dq[[Note]]\(dq )
-and count as links. A date property links to that day's daily note.
+and count as links. A date property links to that day's daily note. The
+preview shows properties as a table, as written, or not at all
+.RB ( properties
+setting, or Obsidian's "Properties in document").
 .SH SEARCH
 The same queries work in the
 .B /
@@ -411,6 +427,7 @@ new_note_location = folder        # root, folder or current
 new_note_folder   = inbox
 delete_mode       = trash         # or permanent
 remind_at         = 08:00         # morning task summary
+properties        = visible       # or hidden, source
 .fi
 .RE
 .PP

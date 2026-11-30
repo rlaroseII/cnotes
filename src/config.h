@@ -28,9 +28,14 @@ typedef struct {
     char new_folder[256];        /* used with NEW_FOLDER */
     int  delete_permanent;       /* 0: deleting moves notes to <vault>/.trash */
     int  remind_at;              /* morning summary, minutes after midnight */
+    int  props_mode;             /* PROPS_VISIBLE, PROPS_HIDDEN or PROPS_SOURCE */
     char config_path[1024];      /* config file that was read, "" if none */
     int  obsidian;               /* the vault has a .obsidian folder */
 } Settings;
+
+/* How the preview shows a note's properties (Obsidian's "Properties in
+ * document" option): a table at the top, not at all, or the YAML as is. */
+enum { PROPS_VISIBLE, PROPS_HIDDEN, PROPS_SOURCE };
 
 void settings_defaults(Settings *s);
 

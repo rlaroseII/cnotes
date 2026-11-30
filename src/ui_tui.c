@@ -47,6 +47,11 @@ typedef struct {
     IdxVec tagcounts;
     size_t tsel;
     int tagview;            /* left pane shows tags instead of notes */
+    StrVec propnames;       /* the All properties pane: names, counts, types */
+    IdxVec propcounts, propkinds;
+    size_t prsel;
+    int propview;           /* left pane shows properties */
+    int renaming_prop;      /* the rename box renames the selected property */
     StrVec picks;           /* template names in the picker */
     size_t psel;
     char tpl[256];          /* template chosen for the note being created */
@@ -121,6 +126,68 @@ static void refilter(App *a)
         a->sel = a->view.len ? a->view.len - 1 : 0;
 }
 
+static int ulen(const char *s);
+static size_t char_cells(const char *s, int *cells);
+
+#define PROP_ROW '\x02'      /* a property row in the preview; its name ends at: */
+#define PROP_NAME_END '\x03'
+
+/* The preview text: the properties (as a table, or as written, or not at
+ * all, per the setting), then the note with its embeds filled in. */
+static void build_display(App *a, const Note *n)
+{
+    Buf head = {0}, body = {0};
+    if (a->set->props_mode == PROPS_SOURCE && n->body_off) {
+        buf_add(&head, n->text, n->body_off);
+    } else if (a->set->props_mode == PROPS_VISIBLE && n->props.len) {
+        int w = 0;
+        for (size_t k = 0; k < n->props.len; k++) {
+            int c = ulen(n->props.items[k].name);
+            if (c > w)
+                w = c;
+        }
+        if (w > 18)
+            w = 18;
+        for (size_t k = 0; k < n->props.len; k++) {
+            const Property *p = &n->props.items[k];
+            int declared = vault_prop_type(&a->vault, p->name);
+            int kind = declared >= 0 && p->kind != PROP_NULL && p->kind != PROP_OTHER ? declared
+                                                                                    : p->kind;
+            buf_add(&head, (char[]){ PROP_ROW }, 1);
+            buf_adds(&head, p->name);
+            for (int c = ulen(p->name); c < w; c++)
+                buf_adds(&head, " ");
+            buf_add(&head, (char[]){ PROP_NAME_END }, 1);
+            buf_adds(&head, "  ");
+            if (kind == PROP_CHECKBOX && p->values.len) {
+                buf_adds(&head, strcmp(p->values.items[0], "true") == 0 ? "\xE2\x98\x91" : "\xE2\x98\x90");
+            } else if (p->kind == PROP_NULL) {
+                buf_adds(&head, "\xE2\x80\x94");                /* an em dash: empty */
+            } else if (p->kind == PROP_OTHER) {
+                buf_adds(&head, "(nested; see the file)");
+            } else {
+                int tags = str_ieq(p->name, "tags");
+                for (size_t j = 0; j < p->values.len; j++) {
+                    buf_adds(&head, j ? (tags ? " " : ", ") : "");
+                    if (tags && p->values.items[j][0] != '#')
+                        buf_adds(&head, "#");
+                    for (const char *s = p->values.items[j]; *s; s++)
+                        buf_add(&head, *s == '\n' ? " " : s, 1);
+                }
+            }
+            buf_adds(&head, "\n");
+        }
+        buf_adds(&head, "\n");
+    }
+    links_expand(&a->vault, a->view.items[a->sel], &body, &a->dmap);
+    for (size_t k = 1; k < a->dmap.len; k += 2)
+        a->dmap.items[k] += head.len;       /* the table comes first */
+    buf_add(&a->disp, head.s ? head.s : "", head.len);
+    buf_add(&a->disp, body.s ? body.s : "", body.len);
+    buf_free(&head);
+    buf_free(&body);
+}
+
 /* Recomputes everything that depends on which note is selected. */
 static void recompute(App *a)
 {
@@ -136,7 +203,7 @@ static void recompute(App *a)
         return;
     links_backlinks(&a->vault, a->view.items[a->sel], &a->back);
     links_mentions(&a->vault, a->view.items[a->sel], &a->ment);
-    links_expand(&a->vault, a->view.items[a->sel], &a->disp, &a->dmap);
+    build_display(a, n);
     if (text_query(a)) {
         search_hits(a->disp.s, a->query, &a->hits);
         a->scroll_to_hit = a->hits.len > 0;
@@ -177,6 +244,12 @@ static void reload(App *a, const char *keep)
     sv_free(&a->tagnames);
     iv_free(&a->tagcounts);
     vault_tags(&a->vault, &a->tagnames, &a->tagcounts);
+    sv_free(&a->propnames);
+    iv_free(&a->propcounts);
+    iv_free(&a->propkinds);
+    vault_props(&a->vault, &a->propnames, &a->propcounts, &a->propkinds);
+    if (a->prsel >= a->propnames.len)
+        a->prsel = a->propnames.len ? a->propnames.len - 1 : 0;
     if (a->tsel >= a->tagnames.len)
         a->tsel = a->tagnames.len ? a->tagnames.len - 1 : 0;
 
@@ -369,6 +442,29 @@ static void do_rename(App *a, const char *name)
              rep.notes_changed, rep.notes_changed == 1 ? "" : "s");
 }
 
+static void rename_property(App *a, const char *old, const char *name)
+{
+    if (str_ieq(old, name) && strcmp(old, name) == 0)
+        return;
+    size_t changed, skipped;
+    char err[400] = "", *keep = current(a) ? xstrdup(current(a)->rel) : NULL;
+    char *was = xstrdup(old);
+    if (ops_rename_property(&a->vault, was, name, 0, &changed, &skipped, err, sizeof err) != 0) {
+        snprintf(a->msg, sizeof a->msg, "rename failed: %s", err);
+    } else {
+        reload(a, keep);
+        a->propview = 1;
+        for (size_t k = 0; k < a->propnames.len; k++)
+            if (str_ieq(a->propnames.items[k], name))
+                a->prsel = k;
+        snprintf(a->msg, sizeof a->msg, "renamed property %s to %s in %zu note%s%s", was, name,
+                 changed, changed == 1 ? "" : "s",
+                 skipped ? "; some notes already had it and were left" : "");
+    }
+    free(was);
+    free(keep);
+}
+
 /* Asks for confirmation; the question is kept in a->input while it shows. */
 static void ask_delete(App *a)
 {
@@ -547,6 +643,10 @@ static size_t wrap_row(const char *s, int w, const char *stop)
         }
         if (*p == LINKS_EMBED_MARK)         /* drawn as a 2-cell bar */
             c = 2;
+        if (*p == PROP_ROW || *p == PROP_NAME_END) {
+            p += n;
+            continue;
+        }
         if (c > 0 && col > 0 && col + c > w) {
             row++;
             col = 0;
@@ -617,7 +717,7 @@ static void draw_preview(const char *start, const IdxVec *hits,
 {
     PV pv = { y0, x0, w, h, scroll, 0, 0 };
     int line_start = 1, heading = 0, quote = 0, fence = 0, fence_line = 0;
-    int bold = 0, ital = 0, code = 0, link = 0;
+    int bold = 0, ital = 0, code = 0, link = 0, prop = 0;
     const char *mark_lo = NULL, *mark_hi = NULL;
     size_t hi = 0;
 
@@ -633,12 +733,23 @@ static void draw_preview(const char *start, const IdxVec *hits,
             pv.col = 0;
             line_start = 1;
             heading = quote = fence_line = 0;
-            bold = ital = code = link = 0;      /* inline styles end with the line */
+            bold = ital = code = link = prop = 0;   /* inline styles end with the line */
             mark_lo = mark_hi = NULL;
             p++;
             continue;
         }
 
+        if (*p == PROP_ROW) {               /* a property: name, then its value */
+            prop = 1;
+            line_start = 0;
+            p++;
+            continue;
+        }
+        if (*p == PROP_NAME_END) {
+            prop = 0;
+            p++;
+            continue;
+        }
         if (*p == LINKS_EMBED_MARK) {       /* embedded text: a bar per level */
             if (pv.col > 0 && pv.col + 2 > pv.w) {  /* as wrap_row() does */
                 pv.row++;
@@ -727,6 +838,8 @@ static void draw_preview(const char *start, const IdxVec *hits,
                 attr |= COLOR_PAIR(CP_LINK);
             if (in_marker)
                 attr |= A_BOLD | COLOR_PAIR(CP_LIST);
+            if (prop)
+                attr |= A_DIM;
         }
 
         for (size_t k = 0; k < toklen; k++) {
@@ -818,6 +931,15 @@ static const char *label_tag(const App *a, size_t i, int *style)
     static char buf[320];
     (void)style;
     snprintf(buf, sizeof buf, "#%s (%zu)", a->tagnames.items[i], a->tagcounts.items[i]);
+    return buf;
+}
+
+static const char *label_prop(const App *a, size_t i, int *style)
+{
+    static char buf[400];
+    (void)style;
+    snprintf(buf, sizeof buf, "%s (%zu) %s", a->propnames.items[i], a->propcounts.items[i],
+             props_kind_name((int)a->propkinds.items[i]));
     return buf;
 }
 
@@ -944,6 +1066,8 @@ static const char *const HELP[] = {
     "  j/k, arrows      move in the focused pane",
     "  Tab, Shift-Tab   switch pane: notes, backlinks, links",
     "  L                backlinks: link the selected unlinked mention",
+    "  p                all properties, with counts and types (Enter: notes with it,",
+    "                   R: rename it in every note)",
     "  PgUp, PgDn       scroll the preview",
     "  o, Ctrl-P        quick switcher: type to fuzzy-find a note",
     "  Enter            notes: edit   backlinks: jump   links: follow",
@@ -1180,7 +1304,11 @@ static void draw_input(const App *a, int rows, int cols, int *cy, int *cx)
     char title[600], info[600] = "";
     const char *keys = a->mode == MODE_RENAME ? "Enter  rename        Esc  cancel"
                                               : "Enter  create        Esc  cancel";
-    if (a->mode == MODE_RENAME) {
+    if (a->mode == MODE_RENAME && a->renaming_prop) {
+        snprintf(title, sizeof title, " Rename property '%s' ", a->delname);
+        snprintf(info, sizeof info, "In %zu note%s; links and values stay as they are.",
+                 a->delback, a->delback == 1 ? "" : "s");
+    } else if (a->mode == MODE_RENAME) {
         snprintf(title, sizeof title, " Rename '%s' ", a->delname);
         if (a->delback)
             snprintf(info, sizeof info, "%zu note%s link%s here; %s updated.", a->delback,
@@ -1273,7 +1401,10 @@ static void draw(App *a, int *cy, int *cx)
     layout(rows, cols, &L);
     const Note *n = current(a);
 
-    if (a->tagview)
+    if (a->propview)
+        draw_pane(a, 0, 0, L.lw, rows - 1, "Properties", a->propnames.len, a->prsel,
+                  a->focus == FOCUS_LIST, label_prop);
+    else if (a->tagview)
         draw_pane(a, 0, 0, L.lw, rows - 1, "Tags", a->tagnames.len, a->tsel,
                   a->focus == FOCUS_LIST, label_tag);
     else
@@ -1343,7 +1474,7 @@ static void draw(App *a, int *cy, int *cx)
         snprintf(bar, sizeof bar, " New note: type a title  Enter create  Esc cancel");
         break;
     case MODE_RENAME:
-        snprintf(bar, sizeof bar, " Rename: edit the title  Enter rename  Esc cancel");
+        snprintf(bar, sizeof bar, " Rename: edit the name  Enter rename  Esc cancel");
         break;
     case MODE_PICK:
         snprintf(bar, sizeof bar, " Template: j/k move  Enter choose  Esc cancel");
@@ -1357,6 +1488,9 @@ static void draw(App *a, int *cy, int *cx)
     default:
         if (a->msg[0])
             snprintf(bar, sizeof bar, " %s", a->msg);
+        else if (a->propview && a->focus == FOCUS_LIST)
+            snprintf(bar, sizeof bar,
+                     " properties: Enter notes with it  R rename it everywhere  Esc back");
         else if (a->focus == FOCUS_BACK && a->bsel >= a->back.len && a->ment.len)
             snprintf(bar, sizeof bar,
                      " unlinked mention: Enter go to it  L link it  Tab next pane  ? more keys");
@@ -1434,7 +1568,10 @@ static void move_selection(App *a, int delta)
     case FOCUS_BACK:  sel = &a->bsel; count = a->back.len + a->ment.len; break;
     case FOCUS_LINKS: sel = &a->lsel; count = current(a) ? current(a)->nrefs : 0; break;
     default:
-        if (a->tagview) {
+        if (a->propview) {
+            sel = &a->prsel;
+            count = a->propnames.len;
+        } else if (a->tagview) {
             sel = &a->tsel;
             count = a->tagnames.len;
         } else {
@@ -1449,7 +1586,7 @@ static void move_selection(App *a, int delta)
         *sel = *sel >= (size_t)-delta ? *sel - (size_t)-delta : 0;
     else
         *sel = *sel + (size_t)delta < count ? *sel + (size_t)delta : count - 1;
-    if (a->focus == FOCUS_LIST && !a->tagview)
+    if (a->focus == FOCUS_LIST && !a->tagview && !a->propview)
         recompute(a);
 }
 
@@ -1518,7 +1655,16 @@ static void activate(App *a)
     const Note *n = current(a);
     switch (a->focus) {
     case FOCUS_LIST:
-        if (a->tagview) {                   /* Enter on a tag filters by it */
+        if (a->propview) {                  /* Enter on a property: [name] */
+            if (a->prsel < a->propnames.len) {
+                const char *nm = a->propnames.items[a->prsel];
+                snprintf(a->query, sizeof a->query, strchr(nm, ' ') ? "[\"%s\"]" : "[%s]", nm);
+                a->propview = 0;
+                a->sel = 0;
+                refilter(a);
+                recompute(a);
+            }
+        } else if (a->tagview) {            /* Enter on a tag filters by it */
             if (a->tsel < a->tagnames.len) {
                 snprintf(a->query, sizeof a->query, "#%s", a->tagnames.items[a->tsel]);
                 a->tagview = 0;
@@ -1678,9 +1824,13 @@ static void key_prompt(App *a, int ch)
         if (r == 1 && open_or_create(a, a->input) && current(a))
             edit_note(a, current(a));
         a->tpl[0] = '\0';
+    } else if (m == MODE_RENAME && r == 1 && a->renaming_prop) {
+        rename_property(a, a->delname, a->input);
     } else if (m == MODE_RENAME && r == 1) {
         do_rename(a, a->input);
     }
+    if (m == MODE_RENAME)
+        a->renaming_prop = 0;
 }
 
 /* Handles a key in normal mode. Returns 0 to quit. */
@@ -1745,8 +1895,17 @@ static int key_normal(App *a, int ch)
         link_mention(a);
         break;
     case 'R':
-        if (current(a)) {
+        if (a->propview && a->focus == FOCUS_LIST) {
+            if (a->prsel < a->propnames.len) {
+                snprintf(a->delname, sizeof a->delname, "%s", a->propnames.items[a->prsel]);
+                a->delback = a->propcounts.items[a->prsel];
+                a->renaming_prop = 1;
+                a->mode = MODE_RENAME;
+                snprintf(a->input, sizeof a->input, "%s", a->propnames.items[a->prsel]);
+            }
+        } else if (current(a)) {
             const Note *n = current(a);
+            a->renaming_prop = 0;
             IdxVec back = {0};
             links_backlinks(&a->vault, a->view.items[a->sel], &back);
             a->delback = back.len;
@@ -1758,6 +1917,12 @@ static int key_normal(App *a, int ch)
         break;
     case 't':
         a->tagview = !a->tagview;
+        a->propview = 0;
+        a->focus = FOCUS_LIST;
+        break;
+    case 'p':
+        a->propview = !a->propview;
+        a->tagview = 0;
         a->focus = FOCUS_LIST;
         break;
     case 'a':
@@ -1773,7 +1938,9 @@ static int key_normal(App *a, int ch)
         snprintf(a->msg, sizeof a->msg, "reloaded %zu notes", a->vault.count);
         break;
     case 27:                    /* Esc: leave tag pane, else clear the filter */
-        if (a->tagview) {
+        if (a->propview) {
+            a->propview = 0;
+        } else if (a->tagview) {
             a->tagview = 0;
         } else if (a->query[0]) {
             const Note *n = current(a);
@@ -1805,6 +1972,7 @@ int tui_run(const char *root, const Settings *set)
     }
     links_add_date_links(&a.vault, set->daily_folder, set->daily_format);
     vault_tags(&a.vault, &a.tagnames, &a.tagcounts);
+    vault_props(&a.vault, &a.propnames, &a.propcounts, &a.propkinds);
     refilter(&a);
     recompute(&a);
     char due[96];
@@ -1872,6 +2040,9 @@ int tui_run(const char *root, const Settings *set)
     sv_free(&a.tabc);
     iv_free(&a.sw);
     sv_free(&a.tagnames);
+    sv_free(&a.propnames);
+    iv_free(&a.propcounts);
+    iv_free(&a.propkinds);
     iv_free(&a.tagcounts);
     sv_free(&a.picks);
     tasks_free(&a.agenda);

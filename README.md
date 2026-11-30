@@ -57,6 +57,7 @@ program (needs pyte and Pillow).
     d             today's daily note           R                rename + update links
     D             delete (to .trash; asks)     a                tasks; x ticks one off
     L             backlinks pane: link the selected unlinked mention
+    p             all properties (counts, types); Enter: notes with it, R: rename it
     r             reload                       q                quit
 In the quick switcher, Enter opens the top match, or creates the note if
 nothing matches. In prompts, Ctrl-U clears the line; in the search and
@@ -72,6 +73,7 @@ new-note boxes, Tab completes tags, operators, folders and file names.
       headings NOTE              its headings and ^block ids (for editor plugins)
       tags                       tag<TAB>count
       properties [NOTE]          property<TAB>type<TAB>count; with NOTE, its values
+      rename-property OLD NEW    rename a property in every note [--dry-run]
       daily                      create today's daily note if needed, print path
       new NAME [--template T]    create (or find) a note, print path
       rename OLD NEW [--dry-run] rename and rewrite links
@@ -148,8 +150,11 @@ Properties (frontmatter) are read as Obsidian reads them: text, number,
 checkbox, date, date & time and list values, empty ones, quoted `"[[links]]"`
 (which count as links), JSON frontmatter, and the types you set in Obsidian
 (`.obsidian/types.json`). Date properties link to that day's daily note.
-`cnotes properties` lists them; `cnotes check` flags the old `tag:`, `alias:`
-and `cssclass:` names, which Obsidian no longer reads.
+The preview shows them as a table (or as written, or not at all: the
+`properties` setting, or Obsidian's own). `p` lists every property with its
+count and type, and `R` there renames one in every note. `cnotes properties`
+lists them; `cnotes check` flags the old `tag:`, `alias:` and `cssclass:`
+names, which Obsidian no longer reads.
 
 Heading and block links work as in Obsidian: `[[Note#Heading]]` and
 `[[Note#^id]]` open the note at that spot, `[[#Heading]]` jumps within the

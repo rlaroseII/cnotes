@@ -2,7 +2,7 @@
 # ~/.bashrc:  . /path/to/cnotes/contrib/completion/cnotes.bash
 # Completes commands, options, note names, tags and the vault directory.
 
-_cnotes_commands="list search links backlinks mentions headings properties tags daily new rename delete check tasks done remind config dump"
+_cnotes_commands="list search links backlinks mentions headings properties rename-property tags daily new rename delete check tasks done remind config dump"
 
 # The --vault given so far on the line, as arguments for cnotes.
 _cnotes_vault_args() {
@@ -62,7 +62,7 @@ _cnotes() {
     if [[ $cur == -* ]]; then
         local opts="--vault --json --help --version"
         case $cmd in
-            rename|delete) opts+=" --dry-run" ;;
+            rename|delete|rename-property) opts+=" --dry-run" ;;
             tasks) opts+=" --all" ;;
             new) opts+=" --template" ;;
             remind) opts+=" --scheduled --at" ;;
@@ -80,6 +80,8 @@ _cnotes() {
     case $cmd in
         links|backlinks|mentions|headings|properties|delete)
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" list 2>/dev/null)" "$cur" ;;
+        rename-property)
+            ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" properties 2>/dev/null | cut -f1)" "$cur" ;;
         rename|done)
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" list 2>/dev/null)" "$cur" ;;
         search)

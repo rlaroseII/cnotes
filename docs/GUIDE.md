@@ -272,6 +272,18 @@ Put text in quotes if it would otherwise look like something else:
 this note. A date property links to that day's daily note
 ([section 8](#8-daily-notes)).
 
+In cnotes, a note's properties appear at the top of the preview as a small
+table: checkboxes as ☑ or ☐, lists with commas, an empty one as —. Prefer
+to see them as written, or not at all? Set `properties = source` or
+`properties = hidden` ([section 12](#12-settings)); if the vault comes from
+Obsidian, its own "Properties in document" setting is used.
+
+Press `p` for the list of **all properties** in the vault, with how many
+notes use each and its type. `Enter` on one shows the notes that have it.
+`R` renames it in every note at once (Obsidian's "Rename property"), and
+moves its type along; notes that already have the new name are left alone.
+From the command line: `cnotes rename-property status state`.
+
 Three names mean something special: `tags` (the note's tags), `aliases`
 (other names its links can use) and `cssclasses` (styling, used by Obsidian
 only). If you set a type for a property in Obsidian, cnotes uses it too.
@@ -565,6 +577,7 @@ new_note_folder   = inbox            # new notes go here...
 new_note_location = folder           # ...with this line (default: root)
 delete_mode       = trash            # or: permanent (no .trash, no undo)
 remind_at         = 08:00            # time of the morning task reminder
+properties        = visible          # or: hidden, source (the YAML as written)
 ```
 
 Then check what cnotes understood:
@@ -667,6 +680,7 @@ what you expected, and what happened.
 | `o` or `Ctrl-P` | jump to a note by name |
 | `/` | search: words, `"phrase"`, `-word`, `#tag`, `path:`, `task-todo:` … ([section 7](#7-finding-things)) |
 | `t` | tag list |
+| `p` | all properties; `Enter` shows notes with one, `R` renames it everywhere |
 | `Esc` | clear the search, close the tag list |
 | `R` | rename, updating every link |
 | `D` | delete (moves the note to `.trash`) |

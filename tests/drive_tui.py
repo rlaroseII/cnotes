@@ -409,6 +409,34 @@ send(ESC)
 check("Esc cancels rename", os.path.exists(os.path.join(vault, "Chores.md"))
       and "Enter  rename" not in text())
 
+# properties: a table at the top of the preview; p lists them all; R renames
+open(os.path.join(vault, "qx", "Shopx.md"), "w").write(
+    "---\nzkind: place\nzrating: 4.5\nzopen: true\nzshut: false\nzpeople:\n  - Ann\n  - Bo\nzempty:\n---\n# Shopx body\n")
+open(os.path.join(vault, "qx", "Cafex.md"), "w").write("---\nzkind: cafe\n---\nx\n")
+send("r", 0.4)
+send("o"); typ("Shopx"); send(ENTER, 0.3)
+pv = "\n".join(row(y)[37:] for y in range(1, 12))
+check("properties table: text and number", "zkind    place" in pv and "zrating  4.5" in pv, pv)
+check("checkboxes, lists, empty", "zopen    \u2611" in pv and "zshut    \u2610" in pv
+      and "zpeople  Ann, Bo" in pv and "zempty   \u2014" in pv, pv)
+check("then the note's text", "# Shopx body" in pv, pv)
+send("p", 0.3)
+check("p lists all properties", "Properties (" in row(0) and any("zkind (2) text" in row(y) for y in range(ROWS)),
+      text()[:800])
+for _ in range(60):
+    if any("zkind (2)" in row(y) and cell(y, "zkind (2)").reverse for y in range(ROWS)):
+        break
+    send("j", 0.03)
+send("R", 0.3)
+check("R asks to rename the property", "Rename property 'zkind'" in text() and "In 2 notes" in text(), text()[-900:])
+send("\x15"); typ("zsort"); send(ENTER, 0.5)
+check("renamed in every note", "zsort: place" in open(os.path.join(vault, "qx", "Shopx.md")).read()
+      and "zsort: cafe" in open(os.path.join(vault, "qx", "Cafex.md")).read(), status())
+check("and the pane shows the new name", any("zsort (2) text" in row(y) for y in range(ROWS)), text()[:800])
+send(ENTER, 0.3)
+check("Enter lists the notes with it", "[zsort]" in status() and "Notes (2)" in row(0), status())
+send(ESC, 0.3)
+
 # resize to a tiny terminal and back
 scr.resize(10, 40)                                      # resize the model first
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 10, 40, 0, 0))
@@ -424,6 +452,23 @@ send("q", 0.6)
 _, st = os.waitpid(pid, 0)
 check("clean exit", os.WIFEXITED(st) and os.WEXITSTATUS(st) == 0)
 check("no sanitizer output", b"ERROR: " not in raw and b"runtime error" not in raw)
+# properties = source: the frontmatter as written
+conf2 = os.path.join(tmp, "source.conf")
+open(conf2, "w").write("properties = source\n")
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ.update(TERM="linux", EDITOR="true", CNOTES_CONFIG=conf2)
+    os.execv("./cnotes", ["./cnotes", vault])
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLS, 0, 0))
+scr = pyte.Screen(COLS, ROWS)
+stream = pyte.ByteStream(scr)
+drain(0.8)
+send("o"); typ("Shopx"); send(ENTER, 0.3)
+check("source mode shows the YAML", row(1)[37:].strip() == "---" and row(2)[37:].strip() == "zsort: place",
+      "\n".join(row(y) for y in range(1, 4)))
+send("q", 0.6)
+os.waitpid(pid, 0)
+
 shutil.rmtree(tmp)
 print("tui: all tests passed" if not fails else "tui: %d test(s) failed" % fails)
 sys.exit(1 if fails else 0)

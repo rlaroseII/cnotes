@@ -131,6 +131,17 @@ static int set_key(Settings *s, const char *k, const char *v)
         s->remind_at = t;
         return 0;
     }
+    if (!strcmp(k, "properties")) {
+        if (!strcmp(v, "visible"))
+            s->props_mode = PROPS_VISIBLE;
+        else if (!strcmp(v, "hidden"))
+            s->props_mode = PROPS_HIDDEN;
+        else if (!strcmp(v, "source"))
+            s->props_mode = PROPS_SOURCE;
+        else
+            return -6;
+        return 0;
+    }
     if (!strcmp(k, "delete_mode")) {
         if (!strcmp(v, "trash"))
             s->delete_permanent = 0;
@@ -230,6 +241,9 @@ int settings_read_config(Settings *s, char *err, size_t errlen)
         } else if (r == -5) {
             snprintf(err, errlen, "%s:%d: %s must be a time like 08:00", path, line, k);
             rc = -1;
+        } else if (r == -6) {
+            snprintf(err, errlen, "%s:%d: %s must be visible, hidden or source", path, line, k);
+            rc = -1;
         } else if (r == -4) {
             snprintf(err, errlen, "%s:%d: %s must be trash or permanent", path, line, k);
             rc = -1;
@@ -303,6 +317,9 @@ void settings_read_obsidian(Settings *s, const char *root)
          * every system and filesystem. */
         if (json_get_string(t, "trashOption", v, sizeof v) == 1)
             s->delete_permanent = strcmp(v, "none") == 0;
+        if (json_get_string(t, "propertiesInDocument", v, sizeof v) == 1)
+            s->props_mode = !strcmp(v, "hidden") ? PROPS_HIDDEN
+                          : !strcmp(v, "source") ? PROPS_SOURCE : PROPS_VISIBLE;
         free(t);
     }
 }

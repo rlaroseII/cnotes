@@ -368,9 +368,9 @@ make -s install-vim VIMDIR="$U" FORCE_ROOT=1 >/dev/null 2>&1
 make -s uninstall-vim VIMDIR="$U" >/dev/null 2>&1; [ ! -d "$U/pack/cnotes" ] && ok "uninstall-vim removes it" || bad "uninstall-vim"
 
 # shell completion: every command in --help is offered by both scripts
-HC=$(./cnotes --help | sed -n '/^commands:/,/^options:/p' | sed -n 's/^  \([a-z][a-z]*\) .*/\1/p' | sort -u)
+HC=$(./cnotes --help | sed -n '/^commands:/,/^options:/p' | sed -n 's/^  \([a-z][a-z-]*\) .*/\1/p' | sort -u)
 BC=$(sed -n 's/^_cnotes_commands="\(.*\)"/\1/p' contrib/completion/cnotes.bash | tr ' ' '\n' | sort -u)
-ZC=$(sed -n "s/^    ['\"]\([a-z]*\):.*/\1/p" contrib/completion/_cnotes | sort -u)
+ZC=$(sed -n "s/^    ['\"]\([a-z-]*\):.*/\1/p" contrib/completion/_cnotes | sort -u)
 [ -n "$HC" ] && [ "$HC" = "$BC" ] && ok "bash completion knows every command" || bad "bash commands differ: $(echo $HC) / $(echo $BC)"
 [ "$HC" = "$ZC" ] && ok "zsh completion knows every command" || bad "zsh commands differ: $(echo $HC) / $(echo $ZC)"
 bash -n contrib/completion/cnotes.bash && ok "bash completion parses" || bad "bash completion syntax"
@@ -405,6 +405,21 @@ printf -- '---\ntype: person\nlast: ""\n---\nnot a place\n' > "$T/pr/Sarah.md"
 [ "$($PR search '[type:place OR person]' | wc -l)" = 2 ] && ok "search [prop:a OR b]" || bad "[prop:a OR b]"
 [ "$($PR search '[empty:null]')" = "Shop" ] && ok "search [prop:null]" || bad "[prop:null]"
 [ -z "$($PR search '[last:null]')" ] && ok "quotes are not null" || bad "[last:null] matched \"\""
+R=$($PR rename-property type kind --dry-run)
+[ "$R" = "would rename type -> kind in 2 notes" ] && ok "rename-property --dry-run" || bad "dry-run: $R"
+grep -q '^type: place' "$T/pr/Shop.md" && ok "dry run changes nothing" || bad "dry run wrote"
+R=$($PR rename-property year "made in")
+has   "rename-property reports" "$R" "renamed year -> made in in 1 note"
+grep -q '^made in: 1977' "$T/pr/Shop.md" && ok "property renamed in the file" || bad "not renamed"
+has   "its type follows"        "$(cat "$T/pr/.obsidian/types.json")" '"made in": "text"'
+printf -- '---\ncolour: red\ncolor: blue\n---\n' > "$T/pr/Both.md"
+R=$($PR rename-property colour color); rc=$?
+[ $rc -eq 1 ] && ok "a clash is refused" || bad "clash exit $rc"
+has   "and explained"           "$R" "left 1 that already have color"
+printf 'properties = hidden\n' > "$T/props.conf"
+has   "properties setting"      "$(CNOTES_CONFIG="$T/props.conf" $PR config)" "properties         hidden"
+printf 'properties = shown\n' > "$T/props.conf"
+has   "bad properties value"    "$(CNOTES_CONFIG="$T/props.conf" $PR list 2>&1)" "properties must be visible, hidden or source"
 
 # unlinked mentions
 mkdir -p "$T/mn"
