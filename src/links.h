@@ -54,6 +54,19 @@ char *links_anchor(const char *s, size_t len);
 int links_find_anchor(const char *text, size_t body_off, const char *anchor,
                       size_t *at, size_t *lo, size_t *hi);
 
+/* The headings and block ids of a note, in order (fenced code skipped). */
+typedef struct {
+    int level;          /* 1-6 for a heading, 0 for a block id */
+    char *text;         /* heading text, or the block id without '^' */
+    size_t line;        /* 1-based */
+} Heading;
+typedef struct {
+    Heading *items;
+    size_t len, cap;
+} HeadingVec;
+void links_headings(const char *text, size_t body_off, HeadingVec *out);
+void headings_free(HeadingVec *h);
+
 /*
  * The note's text from its body on, with each line that is just an embed,
  * ![[Note]] or ![[Note#Heading]], followed by the embedded lines. Every

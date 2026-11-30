@@ -33,6 +33,14 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
     monthly on a day (or the last day), yearly.
 - `cnotes done NOTE LINE` completes a task from the command line.
 
+- **Vim completion.** `make install-vim` (no sudo) installs a Vim plugin:
+  typing `[[` lists notes (and aliases, written `[[Title|Alias]]`),
+  `[[Note#` its headings, `[[Note#^` its block ids, `[[#` the current note's
+  headings, and `#` after a space your tags. It is active in notes cnotes
+  opens and in Markdown files inside a vault; `:help cnotes`.
+- `cnotes headings NOTE [--json]` lists a note's headings and block ids.
+- cnotes sets `CNOTES_VAULT` for the editor it starts.
+
 ### Changed
 - Searching for several words now finds notes containing all of them in any
   order, as Obsidian does, instead of only that exact phrase; put the words in

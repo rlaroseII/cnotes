@@ -61,6 +61,16 @@ its title or an alias written as a whole word in other notes, ignoring case,
 outside links, code and tags; one per line as
 .IR note : line : text .
 .TP
+.BI headings " note"
+The note's headings (as
+.BR "## text" )
+and block ids (as
+.BR ^id ),
+in order; with
+.B \-\-json
+their line numbers too. Editor plugins use it to complete
+.BR [[Note#Heading]] .
+.TP
 .B tags
 Each tag with the number of notes carrying it.
 .TP
@@ -370,7 +380,10 @@ and
 .B CNOTES_VAULT
 Vault to use when no
 .B \-\-vault
-or directory is given.
+or directory is given. cnotes sets it for the editor it starts, so editor
+plugins (such as the Vim plugin,
+.BR "make install\-vim" )
+know the vault.
 .TP
 .B CNOTES_CONFIG
 Configuration file to read instead of the default.

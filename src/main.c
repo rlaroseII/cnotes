@@ -40,6 +40,7 @@ static void usage(FILE *f)
           "  links NOTE                outgoing links and what they resolve to\n"
           "  backlinks NOTE            notes that link to NOTE\n"
           "  mentions NOTE             places that name NOTE without linking to it\n"
+          "  headings NOTE             its headings and ^block ids, for linking to them\n"
           "  tags                      tags with note counts\n"
           "  daily                     create today's daily note if needed, print path\n"
           "  new NAME [--template T]   create a note (or find it), print path\n"
@@ -342,6 +343,44 @@ static int cmd_mentions(const Ctx *c, const Vault *v)
     if (c->json)
         puts("]");
     mentions_free(&mv);
+    return 0;
+}
+
+static int cmd_headings(const Ctx *c, const Vault *v)
+{
+    if (need_args(c, 1, "headings") != 0)
+        return 2;
+    long i = need_note(v, c->argv[0]);
+    if (i < 0)
+        return 1;
+    const Note *n = &v->notes[i];
+    HeadingVec hv = {0};
+    links_headings(n->text, n->body_off, &hv);
+    if (c->json)
+        putchar('[');
+    for (size_t k = 0; k < hv.len; k++) {
+        const Heading *h = &hv.items[k];
+        if (c->json) {
+            if (k)
+                putchar(',');
+            printf("{\"line\":%zu", h->line);
+            if (h->level) {
+                printf(",\"level\":%d", h->level);
+                jkey("heading", 0);
+            } else {
+                jkey("block", 0);
+            }
+            jstr(h->text);
+            putchar('}');
+        } else if (h->level) {
+            printf("%.*s %s\n", h->level, "######", h->text);
+        } else {
+            printf("^%s\n", h->text);
+        }
+    }
+    if (c->json)
+        puts("]");
+    headings_free(&hv);
     return 0;
 }
 
@@ -1022,7 +1061,7 @@ static const struct {
 } COMMANDS[] = {
     { "list", cmd_list },         { "search", cmd_search },
     { "links", cmd_links },       { "backlinks", cmd_backlinks },
-    { "mentions", cmd_mentions },
+    { "mentions", cmd_mentions }, { "headings", cmd_headings },
     { "tags", cmd_tags },         { "daily", cmd_daily },
     { "new", cmd_new },           { "rename", cmd_rename },
     { "delete", cmd_delete },

@@ -270,6 +270,15 @@ for a, b in rows:
         check("7", "search '%s'" % qq, found == expect.get(qq, {"?"}), "%s (want %s)" % (found, expect.get(qq)))
 check("7", "every row of the table was tried", seen == set(expect), seen ^ set(expect))
 
+# 3. The Vim install command in the guide
+sec3 = guide.split("### Vim: completion as you type", 1)[1].split("## 4.", 1)[0]
+cmd = sec3.split("```sh\n", 1)[1].split("```", 1)[0].strip()
+vd = os.path.join(tmp, "vimdir")
+r = subprocess.run(cmd.split() + ["VIMDIR=" + vd, "FORCE_ROOT=1"], capture_output=True, text=True)
+check("3", "make install-vim installs the plugin",
+      r.returncode == 0 and os.path.exists(os.path.join(vd, "pack/cnotes/start/cnotes/autoload/cnotes.vim")),
+      r.stdout + r.stderr)
+
 # 9. The task example in the guide: two open tasks, one dated, one done
 guide = open("docs/GUIDE.md").read()
 sec9 = guide.split("## 9. Tasks and reminders", 1)[1]

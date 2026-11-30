@@ -15,7 +15,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libncurses-dev
+          sudo apt-get install -y libncurses-dev vim
           python3 -m pip install --break-system-packages pyte
       - name: Build with warnings as errors
         run: make CFLAGS="-std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -g"
@@ -25,6 +25,8 @@ jobs:
         run: make debug && python3 tests/drive_tui.py
       - name: Beginner's guide walkthrough (sanitizers on)
         run: python3 tests/test_guide.py
+      - name: Vim completion plugin
+        run: python3 tests/test_vim.py
       - name: Install into a staging directory
         run: |
           make clean && make
@@ -41,7 +43,7 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
-          dnf install -y gcc make ncurses-devel libasan libubsan python3 python3-pip findutils
+          dnf install -y gcc make ncurses-devel libasan libubsan python3 python3-pip findutils vim-enhanced
           python3 -m pip install pyte
       - uses: actions/checkout@v4
       - name: Build with warnings as errors
@@ -52,3 +54,5 @@ jobs:
         run: make debug && python3 tests/drive_tui.py
       - name: Beginner's guide walkthrough (sanitizers on)
         run: python3 tests/test_guide.py
+      - name: Vim completion plugin
+        run: python3 tests/test_vim.py

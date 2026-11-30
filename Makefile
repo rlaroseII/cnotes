@@ -75,10 +75,29 @@ install-reminder:
 uninstall-reminder:
 	@sh tools/reminder.sh uninstall
 
+# Vim completion for [[links]], headings and tags (into your ~/.vim; no sudo):
+#   make install-vim [VIMDIR=~/.vim]   (Neovim: VIMDIR=~/.local/share/nvim/site)
+VIMDIR ?= $(HOME)/.vim
+VIMPACK = $(VIMDIR)/pack/cnotes/start/cnotes
+install-vim:
+	@if [ "$$(id -u)" = 0 ] && [ -z "$(FORCE_ROOT)" ]; then \
+	  echo "make install-vim: run it without sudo; it installs into your own ~/.vim"; exit 1; fi
+	install -d "$(VIMPACK)/plugin" "$(VIMPACK)/autoload" "$(VIMPACK)/doc"
+	install -m 644 contrib/vim/plugin/cnotes.vim "$(VIMPACK)/plugin/cnotes.vim"
+	install -m 644 contrib/vim/autoload/cnotes.vim "$(VIMPACK)/autoload/cnotes.vim"
+	install -m 644 contrib/vim/doc/cnotes.txt "$(VIMPACK)/doc/cnotes.txt"
+	@if command -v vim >/dev/null 2>&1; then \
+	  vim -Nu NONE -i NONE -es -c 'helptags $(VIMPACK)/doc' -c q || true; fi
+	@echo "Vim completion installed in $(VIMPACK). In a note, type [[ to try it; :help cnotes"
+
+uninstall-vim:
+	rm -rf "$(VIMDIR)/pack/cnotes"
+
 clean:
 	rm -f $(OBJ) $(OBJ:.o=.d) cnotes tests/unit .build-flags
 
 -include $(OBJ:.o=.d)
 
-.PHONY: check-deps debug test install uninstall install-reminder uninstall-reminder clean FORCE
+.PHONY: check-deps debug test install uninstall install-reminder uninstall-reminder \
+        install-vim uninstall-vim clean FORCE
 FORCE:

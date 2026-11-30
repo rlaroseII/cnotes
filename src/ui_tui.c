@@ -203,6 +203,7 @@ static void edit_note(App *a, const Note *n)
     if (pid == 0) {
         if (a->set->editor[0])
             setenv("CNOTES_EDITOR", a->set->editor, 1);
+        setenv("CNOTES_VAULT", a->root, 1);     /* so editor plugins know the vault */
         /* The path is passed as $1, never spliced into the command string;
          * the editor variable is word-split on purpose ("code -w"). With no
          * editor configured, prefer nano: easier than vi for newcomers. */

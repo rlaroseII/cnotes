@@ -1,0 +1,22 @@
+*cnotes.txt*  Completion for cnotes and Obsidian vaults       *cnotes*
+
+In a Markdown file inside a vault, Vim completes as you type:
+
+  [[          note names (and aliases); pick one and the link is closed
+  [[Note#     that note's headings            [[#     this note's headings
+  [[Note#^    that note's block ids
+  #           tags, after a space (not at the start of a line: headings)
+
+Move with CTRL-N / CTRL-P or the arrow keys, accept with Enter, keep typing
+to narrow the list. Picking an alias writes [[Title|Alias]], as Obsidian
+does. CTRL-X CTRL-O completes by hand.
+
+A file is in a vault when cnotes opened it ($CNOTES_VAULT), when a folder
+above it has .obsidian, or when it is inside cnotes's default vault.
+
+Settings, in your vimrc:
+  let g:cnotes_bin = 'cnotes'          the program to ask
+  let g:cnotes_auto = 0                complete only on CTRL-X CTRL-O
+  let g:cnotes_close_brackets = 0      do not add ]] after [[
+
+ vim:tw=78:ft=help:

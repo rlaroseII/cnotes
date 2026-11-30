@@ -760,3 +760,60 @@ void mentions_free(MentionVec *m)
     free(m->items);
     memset(m, 0, sizeof *m);
 }
+
+static void push_heading(HeadingVec *h, Heading x)
+{
+    if (h->len == h->cap) {
+        h->cap = h->cap ? h->cap * 2 : 16;
+        h->items = xrealloc(h->items, h->cap * sizeof *h->items);
+    }
+    h->items[h->len++] = x;
+}
+
+void links_headings(const char *text, size_t body_off, HeadingVec *out)
+{
+    size_t line = 1;
+    for (const char *q = text; q < text + body_off; q++)
+        line += *q == '\n';
+    char fch = 0;
+    size_t flen = 0;
+    for (const char *p = text + body_off; *p; p = line_end_of(p), line++) {
+        size_t run;
+        char fc = fence_at(p, &run);
+        if (fc && (!fch || (fc == fch && run >= flen))) {
+            if (fch)
+                fch = 0;
+            else
+                fch = fc, flen = run;
+            continue;
+        }
+        if (fch)
+            continue;
+        const char *t;
+        size_t tl;
+        int lvl = heading_at(p, &t, &tl);
+        if (lvl) {
+            push_heading(out, (Heading){ lvl, xstrndup(t, tl), line });
+            continue;
+        }
+        const char *e = p;                  /* a block id ends the line: " ^id" */
+        while (*e && *e != '\n')
+            e++;
+        while (e > p && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r'))
+            e--;
+        const char *s = e;
+        while (s > p && (isalnum((unsigned char)s[-1]) || s[-1] == '-'))
+            s--;
+        if (s < e && s > p && s[-1] == '^' &&
+            (s - 1 == p || s[-2] == ' ' || s[-2] == '\t'))
+            push_heading(out, (Heading){ 0, xstrndup(s, (size_t)(e - s)), line });
+    }
+}
+
+void headings_free(HeadingVec *h)
+{
+    for (size_t k = 0; k < h->len; k++)
+        free(h->items[k].text);
+    free(h->items);
+    memset(h, 0, sizeof *h);
+}

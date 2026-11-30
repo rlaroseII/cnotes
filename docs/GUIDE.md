@@ -91,6 +91,31 @@ you need: `Ctrl-O` then `Enter` saves, `Ctrl-X` closes.
 Prefer something else? Set it in `~/.bashrc` (for example `export EDITOR=vim`)
 or in the settings file described in [section 12](#12-settings).
 
+### Vim: completion as you type
+
+If you use Vim, install the cnotes plugin once, from the folder where you
+built cnotes (**without** `sudo`; it goes into your own `~/.vim`):
+
+```sh
+make install-vim
+```
+
+Then, while writing a note in Vim:
+
+- type `[[` and a list of your notes appears; keep typing to narrow it,
+  `Enter` picks one and closes the link: `[[Groceries]]`;
+- `[[Groceries#` lists that note's headings, `[[Groceries#^` its
+  [block ids](#links-to-a-heading-or-a-line), and `[[#` the headings of the
+  note you are writing;
+- after a space, `#` lists your tags.
+
+Aliases are listed too, pointing to their note; picking one writes
+`[[Groceries|shopping list]]`, as Obsidian does. `Ctrl-N` and `Ctrl-P` (or the
+arrow keys) move through a list, `Esc` closes it. It works in notes cnotes
+opens for you, and in any note inside a vault Vim opens on its own. `:help
+cnotes` lists the settings, and `make uninstall-vim` removes it. Neovim users:
+`make install-vim VIMDIR=~/.local/share/nvim/site`.
+
 ## 4. Your first note
 
 1. In cnotes, press `n`. A **New note** box opens in the middle of the screen.

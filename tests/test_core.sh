@@ -356,6 +356,17 @@ has   "missing own heading"      "$E" "broken: Home:3: [[#Gone]] (no such headin
 has   "only those three"         "$E" "3 broken links"
 has   "reason in --json"         "$(./cnotes --vault "$T/hl" check --json 2>/dev/null)" '"target":"Plan#Nope","reason":"no such heading"'
 
+# headings and block ids, as editor plugins ask for them
+H=$(./cnotes --vault "$T/hl" headings Plan)
+[ "$H" = "$(printf '# Plan\n## Budget\n^b1')" ] && ok "headings lists headings and blocks" || bad "headings: '$H'"
+has  "headings --json"          "$(./cnotes --vault "$T/hl" headings Plan --json)" '{"line":2,"level":2,"heading":"Budget"},{"line":3,"block":"b1"}'
+./cnotes --vault "$T/hl" headings Nope >/dev/null 2>&1; [ $? -eq 1 ] && ok "headings: unknown note exits 1" || bad "headings exit"
+U="$T/vimdir"
+make -s install-vim VIMDIR="$U" FORCE_ROOT=1 >/dev/null 2>&1
+[ -f "$U/pack/cnotes/start/cnotes/autoload/cnotes.vim" ] && [ -f "$U/pack/cnotes/start/cnotes/plugin/cnotes.vim" ] \
+    && ok "install-vim copies the plugin" || bad "install-vim"
+make -s uninstall-vim VIMDIR="$U" >/dev/null 2>&1; [ ! -d "$U/pack/cnotes" ] && ok "uninstall-vim removes it" || bad "uninstall-vim"
+
 # unlinked mentions
 mkdir -p "$T/mn"
 printf '# Plan\n' > "$T/mn/Plan.md"

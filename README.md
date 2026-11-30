@@ -41,7 +41,8 @@ it. `man cnotes` has the full reference.
     make test                    # unit tests + command-line tests
     python3 tests/drive_tui.py   # terminal UI tests through a pty (pip install pyte)
     python3 tests/test_guide.py  # walks through docs/GUIDE.md and checks every step
-CI runs all four on Ubuntu and Fedora for every push.
+    python3 tests/test_vim.py    # types into a real Vim with the plugin (needs vim)
+CI runs all five on Ubuntu and Fedora for every push.
 `python3 docs/make_screenshots.py` regenerates the screenshots from the real
 program (needs pyte and Pillow).
 
@@ -66,6 +67,7 @@ nothing matches. In prompts, Ctrl-U clears the line.
       links NOTE                 outgoing links: note, (missing) or (attachment)
       backlinks NOTE             notes linking to NOTE
       mentions NOTE              unlinked mentions: NOTE named in plain text, as note:line:text
+      headings NOTE              its headings and ^block ids (for editor plugins)
       tags                       tag<TAB>count
       daily                      create today's daily note if needed, print path
       new NAME [--template T]    create (or find) a note, print path
@@ -126,6 +128,10 @@ Read from the vault's `.obsidian` folder when present:
 Names, links, tags and search ignore case in every script, not just English:
 `[[café]]` finds `Café.md`, `#Été` and `#été` are one tag, and a search for
 `ПРИВЕТ` finds `привет`. Emoji and East Asian text display at their real width.
+
+**Vim users:** `make install-vim` (no sudo) adds completion while you write:
+`[[` lists your notes, `[[Note#` its headings, `[[Note#^` its block ids, and
+`#` your tags. See `:help cnotes`.
 
 Search works like Obsidian's: `budget review` finds notes with both words,
 `"budget review"` the phrase, `-draft` excludes, `OR` and parentheses combine,
