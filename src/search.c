@@ -15,7 +15,8 @@ int search_is_tag(const char *q)
 /* ------------------------------------------------------------ queries */
 
 enum { Q_TRUE, Q_AND, Q_OR, Q_NOT, Q_TERM };
-enum { OP_ANY, OP_FILE, OP_PATH, OP_TAG, OP_CONTENT, OP_LINE, OP_TASK, OP_TODO, OP_DONE };
+enum { OP_ANY, OP_FILE, OP_PATH, OP_TAG, OP_CONTENT, OP_LINE, OP_TASK, OP_TODO, OP_DONE,
+       OP_PROP, OP_PROPNULL };
 
 typedef struct QNode {
     int kind, op;
@@ -25,6 +26,7 @@ typedef struct QNode {
 
 typedef struct {
     const char *p;
+    int brackets;       /* inside [property:...]: ']' ends a word */
 } Lex;
 
 static QNode *qnew(int kind)
@@ -72,7 +74,8 @@ static char *read_word(Lex *l)
         return w;
     }
     const char *s = l->p;
-    while (*l->p && *l->p != ' ' && *l->p != '\t' && *l->p != '(' && *l->p != ')')
+    while (*l->p && *l->p != ' ' && *l->p != '\t' && *l->p != '(' && *l->p != ')' &&
+           !(l->brackets && *l->p == ']'))
         l->p++;
     return xstrndup(s, (size_t)(l->p - s));
 }
@@ -83,11 +86,60 @@ static int at_or(const Lex *l)
                                            l->p[2] == '(' || l->p[2] == '"');
 }
 
+/* [property], [property:value], [property:null]; the value can be any
+ * query: [status:Draft OR Published]. Called with l->p after the '['. */
+static QNode *parse_property(Lex *l, int depth)
+{
+    skip_ws(l);
+    char *name;
+    if (*l->p == '"') {
+        name = read_word(l);
+    } else {
+        const char *s = l->p;
+        while (*l->p && *l->p != ':' && *l->p != ']')
+            l->p++;
+        const char *e = l->p;
+        while (e > s && (e[-1] == ' ' || e[-1] == '\t'))
+            e--;
+        name = xstrndup(s, (size_t)(e - s));
+    }
+    skip_ws(l);
+    QNode *n = qnew(Q_TERM);
+    n->op = OP_PROP;
+    n->word = name;
+    if (*l->p == ':') {
+        l->p++;
+        skip_ws(l);
+        if (strncmp(l->p, "null", 4) == 0) {
+            const char *q = l->p + 4;
+            while (*q == ' ' || *q == '\t')
+                q++;
+            if (*q == ']' || !*q) {
+                n->op = OP_PROPNULL;
+                l->p = q;
+            }
+        }
+        if (n->op == OP_PROP) {
+            l->brackets++;
+            n->a = depth < 20 ? parse_or(l, depth + 1) : NULL;
+            l->brackets--;
+        }
+    }
+    skip_ws(l);
+    if (*l->p == ']')
+        l->p++;
+    return n;
+}
+
 static QNode *parse_unary(Lex *l, int depth)
 {
     skip_ws(l);
-    if (!*l->p || *l->p == ')')
+    if (!*l->p || *l->p == ')' || (l->brackets && *l->p == ']'))
         return NULL;
+    if (*l->p == '[' && l->p[1] != '[') {
+        l->p++;
+        return parse_property(l, depth);
+    }
     if (*l->p == '-' && l->p[1] && l->p[1] != ' ' && l->p[1] != '\t') {
         l->p++;
         QNode *x = parse_unary(l, depth);
@@ -151,7 +203,7 @@ static QNode *parse_and(Lex *l, int depth)
     QNode *left = NULL;
     for (;;) {
         skip_ws(l);
-        if (!*l->p || *l->p == ')' || at_or(l))
+        if (!*l->p || *l->p == ')' || at_or(l) || (l->brackets && *l->p == ']'))
             break;
         QNode *x = parse_unary(l, depth);
         if (!x)
@@ -193,7 +245,7 @@ static QNode *parse_or(Lex *l, int depth)
 
 static QNode *parse_query(const char *q)
 {
-    Lex l = { q };
+    Lex l = { q, 0 };
     QNode *root = NULL;
     while (*l.p) {                      /* stray ')' are skipped */
         QNode *x = parse_or(&l, 0);
@@ -231,6 +283,7 @@ typedef struct {
     const Note *n;
     const char *lo, *hi;    /* the line, or NULL for the whole note */
     Buf *tmp;
+    const char *val;        /* a property value, for [name:...] */
 } Scope;
 
 static int qmatch(const QNode *q, const Scope *sc);
@@ -284,7 +337,7 @@ static int each_line(const QNode *q, const Scope *sc, int task)
             ok = st && (task == OP_TASK || (task == OP_TODO) == (st == ' '));
         }
         if (ok) {
-            Scope ls = { n, p, e, sc->tmp };
+            Scope ls = { n, p, e, sc->tmp, NULL };
             if (!q || qmatch(q, &ls))
                 return 1;
         }
@@ -327,11 +380,30 @@ static int qmatch(const QNode *q, const Scope *sc)
             return !q->a || qmatch(q->a, sc);
         }
         return each_line(q->a, sc, q->op);
+    case OP_PROP: case OP_PROPNULL: {
+        const Property *p = props_get(&n->props, w);
+        if (!p)
+            return 0;
+        if (q->op == OP_PROPNULL)
+            return p->kind == PROP_NULL;
+        if (!q->a)
+            return 1;
+        for (size_t k = 0; k < p->values.len; k++) {
+            Scope vs = { n, NULL, NULL, sc->tmp, p->values.items[k] };
+            if (qmatch(q->a, &vs))
+                return 1;
+        }
+        return 0;
+    }
     case OP_CONTENT:
+        if (sc->val)
+            return str_istr(sc->val, w) != NULL;
         if (sc->lo)
             return range_has(sc->lo, sc->hi, w, sc->tmp);
         return str_istr(n->text, w) != NULL;
     default:                            /* OP_ANY */
+        if (sc->val)
+            return str_istr(sc->val, w) != NULL;
         if (sc->lo)
             return range_has(sc->lo, sc->hi, w, sc->tmp);
         if (str_istr(n->title, w) || str_istr(n->text, w))
@@ -348,7 +420,7 @@ void search_notes(const Vault *v, const char *query, IdxVec *out)
     QNode *q = parse_query(query);
     Buf tmp = {0};
     for (size_t i = 0; i < v->count; i++) {
-        Scope sc = { &v->notes[i], NULL, NULL, &tmp };
+        Scope sc = { &v->notes[i], NULL, NULL, &tmp, NULL };
         if (!q || qmatch(q, &sc))
             iv_push(out, i);
     }
@@ -615,6 +687,9 @@ void search_complete(const Vault *v, const char *input, int kind, StrVec *out, s
         size_t s = strlen(input);
         while (s > 0 && input[s - 1] != ' ' && input[s - 1] != '\t' && input[s - 1] != '(')
             s--;
+        const char *br = strrchr(input, '[');  /* inside [name:value with spaces */
+        if (br && !strchr(br, ']') && (size_t)(br - input) < s && br[1] != '[')
+            s = (size_t)(br - input);
         const char *tok = input + s;
         if (*tok == '-')                    /* -#tag: complete the tag, keep the - */
             tok++, s++;
@@ -622,7 +697,84 @@ void search_complete(const Vault *v, const char *input, int kind, StrVec *out, s
         size_t ml;
         StrVec tags = {0};
         IdxVec counts = {0};
-        if (*tok == '#' || str_istarts(tok, "tag:", &ml)) {
+        if (*tok == '[' && tok[1] != '[') {
+            const char *colon = strchr(tok, ':');
+            StrVec names = {0};
+            IdxVec counts = {0}, kinds = {0};
+            vault_props(v, &names, &counts, &kinds);
+            if (!colon) {                   /* [na -> [name: */
+                for (size_t k = 0; k < names.len; k++) {
+                    const char *nm = names.items[k];
+                    Buf b = {0};
+                    buf_adds(&b, "[");
+                    if (strchr(nm, ' ')) {
+                        buf_adds(&b, "\"");
+                        buf_adds(&b, nm);
+                        buf_adds(&b, "\"");
+                    } else {
+                        buf_adds(&b, nm);
+                    }
+                    Buf plain = {0};            /* [my matches ["my key" too */
+                    buf_adds(&plain, "[");
+                    buf_adds(&plain, nm);
+                    size_t m2;
+                    if (str_istarts(b.s, tok, &m2) || str_istarts(plain.s, tok, &m2)) {
+                        buf_adds(&b, ":");
+                        char *s2 = buf_take(&b);
+                        if (!sv_has_i(out, s2))
+                            sv_push(out, s2);
+                        else
+                            free(s2);
+                    }
+                    buf_free(&plain);
+                    buf_free(&b);
+                }
+            } else {                        /* [name:va -> [name:value] */
+                char *name = xstrndup(tok + 1, (size_t)(colon - tok - 1));
+                size_t nl = strlen(name);
+                if (nl >= 2 && name[0] == '"' && name[nl - 1] == '"') {
+                    memmove(name, name + 1, nl - 2);
+                    name[nl - 2] = '\0';
+                }
+                StrVec vals = {0};
+                for (size_t i = 0; i < v->count; i++) {
+                    const Property *p = props_get(&v->notes[i].props, name);
+                    for (size_t k = 0; p && k < p->values.len; k++)
+                        if (p->values.items[k][0] && !strchr(p->values.items[k], '\n') &&
+                            !sv_has_i(&vals, p->values.items[k]))
+                            sv_push(&vals, xstrdup(p->values.items[k]));
+                }
+                char *pre = xstrndup(tok, (size_t)(colon - tok) + 1);
+                for (size_t k = 0; k < vals.len; k++) {
+                    Buf b = {0};
+                    int quote = strchr(vals.items[k], ' ') != NULL;
+                    buf_adds(&b, pre);
+                    buf_adds(&b, quote ? "\"" : "");
+                    buf_adds(&b, vals.items[k]);
+                    buf_adds(&b, quote ? "\"" : "");
+                    Buf plain = {0};
+                    buf_adds(&plain, pre);
+                    buf_adds(&plain, vals.items[k]);
+                    size_t m2;
+                    if ((str_istarts(b.s, tok, &m2) || str_istarts(plain.s, tok, &m2))) {
+                        buf_adds(&b, "] ");
+                        char *s2 = buf_take(&b);
+                        if (!sv_has_i(out, s2))
+                            sv_push(out, s2);
+                        else
+                            free(s2);
+                    }
+                    buf_free(&b);
+                    buf_free(&plain);
+                }
+                free(pre);
+                free(name);
+                sv_free(&vals);
+            }
+            sv_free(&names);
+            iv_free(&counts);
+            iv_free(&kinds);
+        } else if (*tok == '#' || str_istarts(tok, "tag:", &ml)) {
             vault_tags(v, &tags, &counts);
             const char *pre = *tok == '#' ? "#" : "tag:";
             for (size_t k = 0; k < tags.len; k++)

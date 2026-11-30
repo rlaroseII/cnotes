@@ -414,6 +414,13 @@ static void test_queries(void)
     query_is(&v, "task:(call OR email) -file:review", "Budget");
     query_is(&v, "task:\"call bank\"", "Budget");
     query_is(&v, "10:30", "");                                  /* not an operator */
+    query_is(&v, "[aliases]", "Old");
+    query_is(&v, "[ALIASES:anc]", "Old");                       /* names and values ignore case */
+    query_is(&v, "[aliases:x OR ancient]", "Old");
+    query_is(&v, "[aliases:-ancient]", "");
+    query_is(&v, "-[aliases]", "Budget Review");
+    query_is(&v, "[aliases:null]", "");
+    query_is(&v, "[nope]", "");
     const char *odd[] = { "(((", ")))", "\"", "-", "- -", "OR OR", "line:", "line:(", "file:)",
                           "((a OR) b", "-(", "task-todo:()", "\"\"", "#", "tag:" };
     for (size_t k = 0; k < sizeof odd / sizeof odd[0]; k++) {
@@ -449,6 +456,8 @@ static void test_queries(void)
         { "pro", SEARCH_COMPLETE_FOLDER, "projects/", 0 },
         { "", SEARCH_COMPLETE_FOLDER, "projects/", 0 },
         { "x/", SEARCH_COMPLETE_FOLDER, "", 0 },
+        { "[al", SEARCH_COMPLETE_QUERY, "[aliases:", 0 },
+        { "budget [aliases:a", SEARCH_COMPLETE_QUERY, "[aliases:Ancient] ", 7 },
     };
     for (size_t k = 0; k < sizeof tc / sizeof tc[0]; k++) {
         StrVec c = {0};

@@ -276,7 +276,9 @@ Three names mean something special: `tags` (the note's tags), `aliases`
 (other names its links can use) and `cssclasses` (styling, used by Obsidian
 only). If you set a type for a property in Obsidian, cnotes uses it too.
 
-To see properties from the command line: `cnotes properties` lists every
+To find notes by property, search for `[type:place]`
+([section 7](#7-finding-things)). To see properties from the command line:
+`cnotes properties` lists every
 property name in the vault with its type and how many notes use it;
 `cnotes properties Shop` shows one note's.
 
@@ -317,9 +319,14 @@ order. To narrow it down further:
 | `task-todo:call` | with an open task mentioning "call" |
 | `task-done:call` | with a finished task mentioning "call" |
 | `task:(call OR email)` | with any task mentioning either |
+| `[type]` | with a `type` property ([section 6](#properties)) |
+| `[type:place]` | whose `type` is (or contains) "place" |
+| `[status:Draft OR Published]` | whose `status` is either |
+| `[due:null]` | with a `due` property left empty |
 
 While typing a search, `Tab` completes the word you are on: `#wo` becomes
-`#work`, `path:pro` becomes `path:projects/`, `task-t` becomes `task-todo:`.
+`#work`, `path:pro` becomes `path:projects/`, `task-t` becomes `task-todo:`,
+`[ty` becomes `[type:` and then `[type:place]`.
 With several choices it fills in what they share and lists them above the
 prompt; press `Tab` again to go through them.
 

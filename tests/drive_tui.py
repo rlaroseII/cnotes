@@ -65,6 +65,19 @@ def text():
 def row(y):
     return "".join(scr.buffer[y][x].data for x in range(COLS))
 
+def cell(y, text, shift=0):
+    """The screen cell where `text` starts on row y (wide characters take two
+    columns, so a string index is not a column), moved right by `shift`."""
+    i = row(y).find(text) + shift
+    seen = 0
+    for x in range(COLS):
+        if scr.buffer[y][x].data == "":
+            continue                        # the second half of a wide character
+        if seen == i:
+            return scr.buffer[y][x]
+        seen += 1
+    return scr.buffer[y][0]
+
 def status():
     return row(ROWS - 1)
 
@@ -212,7 +225,7 @@ check("ticked task leaves the list",
       not any("Take out the bins" in row(y) for y in range(ROWS - 1))
       and "done: Take out the bins" in status(), status())
 for _ in range(30):                       # move to "Fix the gate"
-    if any("Fix the gate" in row(y) and scr.buffer[y][row(y).find("Fix the gate")].reverse
+    if any("Fix the gate" in row(y) and cell(y, "Fix the gate").reverse
            for y in range(ROWS)):
         break
     send("j", 0.05)
@@ -222,7 +235,7 @@ check("Enter opens the task's note", row(0)[37:].lstrip().startswith("Chores"), 
 # repeating task: x adds the next one; a routine refuses to be ticked off
 def pick(label):
     for _ in range(40):
-        if any(label in row(y) and scr.buffer[y][row(y).find(label)].reverse
+        if any(label in row(y) and cell(y, label).reverse
                for y in range(ROWS)):
             return True
         send("j", 0.05)
@@ -278,6 +291,14 @@ send(ESC)
 send("/"); typ("task-to"); send(TAB, 0.3)
 check("operator completed", status().rstrip().endswith("/task-todo:"), status())
 send(ESC)
+open(os.path.join(vault, "qx", "Prop.md"), "w").write("---\nzstatus: Drafty\n---\nx\n")
+send("r", 0.4)
+send("/"); typ("[zst"); send(TAB, 0.3)
+check("Tab completes a property name", status().rstrip().endswith("/[zstatus:"), status())
+send(TAB, 0.3)
+check("then its value", status().rstrip().endswith("/[zstatus:Drafty]"), status())
+check("and the search finds it", "Notes (1)" in row(0) and "Prop" in text(), row(0))
+send(ESC)
 send("n"); typ("q"); send(TAB, 0.3)
 check("new note: Tab completes a folder", any("\u2502  qx/" in row(y) for y in range(ROWS)), text()[:800])
 send(ESC)
@@ -296,7 +317,7 @@ check("embed shows the section under the line",
 check("links pane lists headings", "Long#Far heading" in text() and "#Down here" in text())
 def link_to(label):                         # focus the Links pane and select a link
     for _ in range(3):
-        if any(" Links (" in row(y) and scr.buffer[y][row(y).find(" Links (") + 1].reverse
+        if any(" Links (" in row(y) and cell(y, " Links (", 1).reverse
                for y in range(ROWS)):
             break
         send(TAB, 0.1)
@@ -307,7 +328,7 @@ def link_to(label):                         # focus the Links pane and select a 
             return
         send("j", 0.05)
 def pick_row(label):
-    return any(label in row(y) and scr.buffer[y][row(y).find(label)].reverse for y in range(ROWS))
+    return any(label in row(y) and cell(y, label).reverse for y in range(ROWS))
 def preview_top():
     return row(1)[37:].strip()
 link_to("#Down here")
@@ -341,7 +362,7 @@ send("o"); typ("Gadget"); send(ENTER, 0.3)
 check("backlinks header counts unlinked", "Backlinks (0) + 1 unlinked" in text(), text()[-900:])
 check("mention listed with its words", any("Diary: " in row(y) and "gadget" in row(y) for y in range(ROWS)))
 for _ in range(3):
-    if any(" Backlinks (" in row(y) and scr.buffer[y][row(y).find(" Backlinks (") + 1].reverse
+    if any(" Backlinks (" in row(y) and cell(y, " Backlinks (", 1).reverse
            for y in range(ROWS)):
         break
     send(TAB, 0.1)
@@ -353,7 +374,7 @@ check("Enter opens the note scrolled to the mention, highlighted",
       row(0)[37:].lstrip().startswith("Diary") and bool(hl), text()[:600])
 send("o"); typ("Gadget"); send(ENTER, 0.3)
 for _ in range(3):
-    if any(" Backlinks (" in row(y) and scr.buffer[y][row(y).find(" Backlinks (") + 1].reverse
+    if any(" Backlinks (" in row(y) and cell(y, " Backlinks (", 1).reverse
            for y in range(ROWS)):
         break
     send(TAB, 0.1)

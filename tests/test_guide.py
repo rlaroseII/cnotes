@@ -247,7 +247,8 @@ os.makedirs(os.path.join(qv, "projects"))
 open(os.path.join(qv, "projects", "Plan 2026.md"), "w").write(
     "budget review on friday\n- [ ] call the bank\n- [x] email Ann\n#work\n")
 open(os.path.join(qv, "Draft.md"), "w").write("budget draft\nmeeting notes\n- [x] call Sam\n")
-open(os.path.join(qv, "Other.md"), "w").write("nothing here plan\n")
+open(os.path.join(qv, "Other.md"), "w").write("---\ntype: place\nstatus: Draft\ndue:\n---\nnothing here plan\n")
+open(os.path.join(qv, "Person.md"), "w").write("---\ntype: person\nstatus: Published\ndue: 2026-12-01\n---\n")
 expect = {   # query -> the notes it should find
     "budget review": {"projects/Plan 2026"}, '"budget review"': {"projects/Plan 2026"},
     "budget -draft": {"projects/Plan 2026"}, "meeting OR call": {"projects/Plan 2026", "Draft"},
@@ -257,6 +258,8 @@ expect = {   # query -> the notes it should find
     "content:plan": {"Other"}, "line:(budget friday)": {"projects/Plan 2026"},
     "task-todo:": {"projects/Plan 2026"}, "task-todo:call": {"projects/Plan 2026"},
     "task-done:call": {"Draft"}, "task:(call OR email)": {"projects/Plan 2026", "Draft"},
+    "[type]": {"Other", "Person"}, "[type:place]": {"Other"},
+    "[status:Draft OR Published]": {"Other", "Person"}, "[due:null]": {"Other"},
 }
 rows = re.findall(r"^\| `([^|]+?)`(?: or `([^`]+)`)? \|", sec7, re.M)
 seen = set()

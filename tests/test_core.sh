@@ -399,6 +399,12 @@ has   "date property -> daily note" "$($PR backlinks daily/2026-12-01)" "Shop"
 E=$($PR check 2>&1)
 has   "old property name flagged" "$E" "old property: Shop:13: 'tag:' is no longer read by Obsidian; rename it 'tags:'"
 hasnt "daily note not an orphan" "$E" "orphan: daily/2026-12-01"
+printf -- '---\ntype: person\nlast: ""\n---\nnot a place\n' > "$T/pr/Sarah.md"
+[ "$($PR search '[type:place]')" = "Shop" ] && ok "search [type:place]" || bad "[type:place]: $($PR search '[type:place]')"
+[ "$($PR search '[type]' | sort | tr '\n' ' ')" = "Sarah Shop " ] && ok "search [type]" || bad "[type]"
+[ "$($PR search '[type:place OR person]' | wc -l)" = 2 ] && ok "search [prop:a OR b]" || bad "[prop:a OR b]"
+[ "$($PR search '[empty:null]')" = "Shop" ] && ok "search [prop:null]" || bad "[prop:null]"
+[ -z "$($PR search '[last:null]')" ] && ok "quotes are not null" || bad "[last:null] matched \"\""
 
 # unlinked mentions
 mkdir -p "$T/mn"

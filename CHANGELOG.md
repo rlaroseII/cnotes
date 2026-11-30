@@ -53,6 +53,9 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   frontmatter works. Types set in Obsidian (`.obsidian/types.json`) win.
   Quoted `"[[links]]"` in properties count as links, and date properties link
   to that day's daily note.
+- **Property search**, as in Obsidian: `[type]`, `[type:place]`,
+  `[status:Draft OR Published]` (values take any query), `[due:null]` for an
+  empty property. Tab completes property names after `[`, then their values.
 - `cnotes properties [NOTE] [--json]`: every property with its type and count,
   or one note's values. `cnotes check` flags `tag:`, `alias:` and `cssclass:`,
   which Obsidian 1.9 stopped reading.

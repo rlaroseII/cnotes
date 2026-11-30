@@ -141,8 +141,8 @@ Names, links, tags and search ignore case in every script, not just English:
 Search works like Obsidian's: `budget review` finds notes with both words,
 `"budget review"` the phrase, `-draft` excludes, `OR` and parentheses combine,
 and `#tag`, `tag:`, `file:`, `path:`, `content:`, `line:(…)`, `task:`,
-`task-todo:` and `task-done:` narrow it down, in the TUI (`/`) and with
-`cnotes search`.
+`task-todo:`, `task-done:`, `[property]`, `[property:value]` and
+`[property:null]` narrow it down, in the TUI (`/`) and with `cnotes search`.
 
 Properties (frontmatter) are read as Obsidian reads them: text, number,
 checkbox, date, date & time and list values, empty ones, quoted `"[[links]]"`

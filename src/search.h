@@ -22,6 +22,8 @@ int search_is_tag(const char *query);
  *   line:(a b)          a and b on the same line
  *   task:X, task-todo:X, task-done:X   in a task, an open one, a finished one;
  *                       with no X, notes that have such a task
+ *   [prop]              notes with that property     [prop:null]  ...with it empty
+ *   [prop:VALUE]        ...with a value containing VALUE (any query: a OR b)
  * An operator's value is a word, a "phrase" or a (group). An empty query
  * matches every note.
  */

@@ -286,6 +286,13 @@ In the text only.
 .BI line:( query )
 Matched by one line.
 .TP
+.BI [ name ] "\fR, \fP[" name : value "\fR], \fP[" name :null]
+Notes with that property; with a value containing
+.I value
+(which can be a query of its own, such as
+.BR "[status:Draft OR Published]" );
+with the property present but empty.
+.TP
 .BI task: x "\fR, \fPtask\-todo:" x "\fR, \fPtask\-done:" x
 In a task; an open one; a finished one. With no
 .IR x ,
