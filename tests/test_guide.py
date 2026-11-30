@@ -102,7 +102,7 @@ check("2", "empty vault message", "No notes here. Press n to create one." in tex
 # 4. Your first note
 typing(("append", "This is my first note.\n\nShopping: [[Groceries]] #home\n"))
 keys("n")
-check("4", "New note: prompt", "New note:" in text())
+check("4", "New note box", "New note" in text() and "Esc  cancel" in text())
 keys("Welcome" + ENTER, 0.6)
 check("4", "file starts with the heading", (read("Welcome.md") or "").startswith("# Welcome"),
       read("Welcome.md"))
@@ -174,7 +174,9 @@ check("9", "note starts from the template", body.startswith(f"# Budget review\nD
 keys("o")
 keys("groceries" + ENTER)
 keys("R")
-check("10", "rename prompt prefilled", "Rename to: Groceries" in text())
+check("10", "rename box prefilled", "Rename 'Groceries'" in text()
+      and any(row.strip("│ ").startswith("Groceries") for row in text().split("\n")), text())
+check("10", "rename box counts links", "1 note links here; its link will be updated." in text())
 keys("\x15" + "Shopping list" + ENTER, 0.6)           # Ctrl-U clears, then type
 check("10", "message says links were updated", "renamed; updated 1 link in 1 note" in text(),
       text().split("\n")[-1])

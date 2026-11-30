@@ -1053,6 +1053,64 @@ static void draw_delete(const App *a, int rows, int cols)
     attroff(A_DIM);
 }
 
+/* Centred box with a one-line text field, for new note and rename. Puts the
+ * cursor at the end of the text; long text scrolls to keep the end shown. */
+static void draw_input(const App *a, int rows, int cols, int *cy, int *cx)
+{
+    char title[600], info[160] = "";
+    const char *keys = a->mode == MODE_RENAME ? "Enter  rename        Esc  cancel"
+                                              : "Enter  create        Esc  cancel";
+    if (a->mode == MODE_RENAME) {
+        snprintf(title, sizeof title, " Rename '%s' ", a->delname);
+        if (a->delback)
+            snprintf(info, sizeof info, "%zu note%s link%s here; %s updated.", a->delback,
+                     a->delback == 1 ? "" : "s", a->delback == 1 ? "s" : "",
+                     a->delback == 1 ? "its link will be" : "their links will be");
+    } else if (a->tpl[0]) {
+        snprintf(title, sizeof title, " New note from %s ", a->tpl);
+    } else {
+        snprintf(title, sizeof title, " New note ");
+    }
+    if (a->mode == MODE_NEW)
+        snprintf(info, sizeof info, "Title, or folder/title. An existing note just opens.");
+
+    int w = 56;
+    if (ulen(title) + 6 > w) w = ulen(title) + 6;
+    if (ulen(info) + 6 > w) w = ulen(info) + 6;
+    if (w > cols - 4)
+        w = cols - 4;
+    int h = 7;
+    int y = (rows - h) / 2, x = (cols - w) / 2;
+
+    draw_box(y, x, h, w, title);
+    int fw = w - 6;                         /* the field, in cells */
+    if (fw < 2)
+        return;
+    const char *s = a->input;
+    int cells = ulen(s);
+    while (cells > fw - 1 && *s) {          /* drop from the left until it fits */
+        int c;
+        s += char_cells(s, &c);
+        cells -= c;
+    }
+    attron(A_REVERSE);
+    mvprintw(y + 2, x + 3, "%*s", fw, "");
+    put(y + 2, x + 3, fw, s);
+    attroff(A_REVERSE);
+    if (info[0]) {
+        if (a->mode == MODE_RENAME)
+            attron(COLOR_PAIR(CP_LINK));
+        put(y + 3, x + 3, fw, info);
+        if (a->mode == MODE_RENAME)
+            attroff(COLOR_PAIR(CP_LINK));
+    }
+    attron(A_DIM);
+    put(y + h - 2, x + 3, fw, keys);
+    attroff(A_DIM);
+    *cy = y + 2;
+    *cx = x + 3 + cells;
+}
+
 static void draw_help(int rows, int cols)
 {
     int n = 0;
@@ -1157,13 +1215,10 @@ static void draw(App *a, int *cy, int *cx)
         snprintf(bar, sizeof bar, " /%s", a->input);
         break;
     case MODE_NEW:
-        if (a->tpl[0])
-            snprintf(bar, sizeof bar, " New note (%s): %s", a->tpl, a->input);
-        else
-            snprintf(bar, sizeof bar, " New note: %s", a->input);
+        snprintf(bar, sizeof bar, " New note: type a title  Enter create  Esc cancel");
         break;
     case MODE_RENAME:
-        snprintf(bar, sizeof bar, " Rename to: %s", a->input);
+        snprintf(bar, sizeof bar, " Rename: edit the title  Enter rename  Esc cancel");
         break;
     case MODE_PICK:
         snprintf(bar, sizeof bar, " Template: j/k move  Enter choose  Esc cancel");
@@ -1190,7 +1245,9 @@ static void draw(App *a, int *cy, int *cx)
     put(rows - 1, 0, cols, bar);
     attroff(A_REVERSE);
 
-    if (a->mode == MODE_SEARCH || a->mode == MODE_NEW || a->mode == MODE_RENAME) {
+    if (a->mode == MODE_NEW || a->mode == MODE_RENAME) {
+        draw_input(a, rows, cols, cy, cx);
+    } else if (a->mode == MODE_SEARCH) {
         int c = ulen(bar);
         *cy = rows - 1;
         *cx = c < cols - 1 ? c : cols - 1;
@@ -1436,8 +1493,14 @@ static int key_normal(App *a, int ch)
         break;
     case 'R':
         if (current(a)) {
+            const Note *n = current(a);
+            IdxVec back = {0};
+            links_backlinks(&a->vault, a->view.items[a->sel], &back);
+            a->delback = back.len;
+            iv_free(&back);
+            snprintf(a->delname, sizeof a->delname, "%s", n->dup_title ? n->rel : n->title);
             a->mode = MODE_RENAME;
-            snprintf(a->input, sizeof a->input, "%s", current(a)->title);
+            snprintf(a->input, sizeof a->input, "%s", n->title);
         }
         break;
     case 't':

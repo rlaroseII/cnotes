@@ -17,6 +17,11 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
     monthly on a day (or the last day), yearly.
 - `cnotes done NOTE LINE` completes a task from the command line.
 
+### Changed
+- New note (`n`, `N`) and rename (`R`) ask in a box in the middle of the
+  screen, like delete, instead of on the bottom line. Rename says how many
+  notes link to the note before you confirm.
+
 ## [0.7.0] - 2026-11-28
 
 ### Added

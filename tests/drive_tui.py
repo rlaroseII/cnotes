@@ -243,6 +243,27 @@ check("routine is not ticked off", "- [ ] Bedtime" in open(rp).read()
       and "never ticked off" in status(), status())
 send(ESC)
 
+# new note and rename open a centred box; Esc cancels without changes
+send("n")
+long_title = "Box test \u00e9t\u00e9 \u4f1a\u8bae " + "x" * 80 + " END"
+typ(long_title)
+box = [y for y in range(ROWS) if "New note" in row(y) and "\u250c" in row(y)]
+check("new note opens a box", bool(box) and "Enter  create" in text(), text()[:400])
+check("long title scrolls to show its end",
+      any(row(y).rstrip(" \u2502").endswith("END") for y in range(ROWS)), text()[:600])
+check("cursor at end of the typed title",
+      row(scr.cursor.y)[:scr.cursor.x].rstrip().endswith("END"), (scr.cursor.y, scr.cursor.x))
+send(ESC)
+check("Esc closes the box, no note made",
+      "Enter  create" not in text() and
+      not any(f.startswith("Box test") for f in os.listdir(vault)))
+send("o"); typ("Chores"); send(ENTER, 0.3)
+send("R")
+check("rename box shows the name", "Rename 'Chores'" in text() and "Enter  rename" in text(), text()[:500])
+send(ESC)
+check("Esc cancels rename", os.path.exists(os.path.join(vault, "Chores.md"))
+      and "Enter  rename" not in text())
+
 # resize to a tiny terminal and back
 scr.resize(10, 40)                                      # resize the model first
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 10, 40, 0, 0))

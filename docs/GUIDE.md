@@ -93,7 +93,7 @@ or in the settings file described in [section 12](#12-settings).
 
 ## 4. Your first note
 
-1. In cnotes, press `n`. A prompt appears at the bottom: `New note:`.
+1. In cnotes, press `n`. A **New note** box opens in the middle of the screen.
 2. Type `Welcome` and press `Enter`.
 3. Your editor opens a new file, `Welcome.md`, which already starts with the
    heading `# Welcome`. Below it, write:
@@ -353,9 +353,11 @@ folder is made for you. Links to it can be `[[Soup]]` or `[[recipes/Soup]]`.
 If two notes share a name in different folders, the note list shows their
 folders so you can tell them apart.
 
-**Renaming.** Select the note and press `R` (capital). Edit the name and press
-`Enter`. cnotes renames the file **and updates every link to it** in every note,
-then tells you how many links it changed.
+**Renaming.** Select the note and press `R` (capital). A box opens with the
+current name, and says how many notes link to it. Edit the name (`Ctrl-U`
+clears it) and press `Enter`, or `Esc` to cancel. cnotes renames the file **and
+updates every link to it** in every note, then tells you how many links it
+changed.
 
 Renaming changes many files at once. If your notes matter to you, keep them in
 git so any change can be undone:
