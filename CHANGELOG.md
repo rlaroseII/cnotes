@@ -10,10 +10,17 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   Enter puts it back where it was (a box shows the path, which can be changed,
   with Tab completing folders), and `D` deletes it for good after asking.
   Restoring a note makes the links to it work again.
+- **Reading and copying in the preview.** `→` (or `l`) moves into the note's
+  text, which scrolls with the arrow keys, PgUp/PgDn or Space, and Home/End;
+  `←` or Esc goes back. `y` copies the whole note, as in its file; `v` selects
+  lines for `y` to copy. `z` makes the note fill the window, without panes or
+  borders, so the mouse can select text cleanly. Copying uses the new
+  `clipboard` setting, else wl-copy, xclip or xsel, else the terminal (OSC 52).
 - `cnotes trash [--json]` lists deleted notes; `cnotes restore NOTE [AS]
   [--dry-run]` puts one back. Both are in the shell completion.
 
 ### Changed
+- `Tab` now also stops at the note's text: notes, text, backlinks, links.
 - After a delete, the message says how to undo it rather than where the file
   went.
 

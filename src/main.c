@@ -1287,6 +1287,7 @@ static int cmd_config(const Ctx *c)
         { "vault", c->root },
         { "obsidian", s->obsidian ? "yes" : "no" },
         { "editor", s->editor[0] ? s->editor : "($VISUAL / $EDITOR)" },
+        { "clipboard", s->clipboard[0] ? s->clipboard : "(wl-copy, xclip or xsel if found)" },
         { "daily_folder", s->daily_folder },
         { "daily_format", s->daily_format },
         { "daily_template", s->daily_template },

@@ -17,6 +17,7 @@ enum { NEW_ROOT, NEW_FOLDER, NEW_CURRENT };
 typedef struct {
     char vault[1024];            /* default vault directory */
     char editor[256];            /* overrides $VISUAL / $EDITOR */
+    char clipboard[256];         /* command that copies stdin; empty: detect */
     char daily_folder[256];      /* "" = vault root */
     char daily_format[64];       /* moment.js pattern, e.g. YYYY-MM-DD */
     char daily_template[256];    /* template note, "" = none */

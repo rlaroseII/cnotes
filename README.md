@@ -59,6 +59,8 @@ program (needs pyte and Pillow).
     u             undo the last delete         T                trash: Enter put back, D for good
     L             backlinks pane: link the selected unlinked mention
     p             all properties (counts, types); Enter: notes with it, R: rename it
+    → / ←         into the note's text and back: ↑↓ PgUp PgDn Home End scroll,
+                  y copy the note (or the lines picked with v), z full screen
     r             reload                       q                quit
 In the quick switcher, Enter opens the top match, or creates the note if
 nothing matches. In prompts, Ctrl-U clears the line; in the search and
@@ -191,6 +193,7 @@ named by `$CNOTES_CONFIG`). `key = value`, `#` comments:
     new_note_location = folder          # root, folder or current
     new_note_folder   = inbox
     delete_mode       = trash           # or permanent
+    clipboard         = wl-copy         # what y copies with (default: wl-copy, xclip, xsel, OSC 52)
     remind_at         = 08:00           # morning task summary
 
 Order: built-in defaults, then this file, then the vault's `.obsidian`

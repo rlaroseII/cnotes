@@ -152,14 +152,38 @@ The preview colours Markdown so it is easy to scan: headings (`#`), `**bold**`,
 `*italic*`, `` `code` ``, lists and `[[links]]`. The symbols stay visible,
 because that is exactly what is in the file.
 
+### Reading and copying without opening the editor
+
+Press `→` (right arrow) to move into the note's text; its name lights up and
+the bottom line lists the keys. There:
+
+- `↑` `↓` scroll a line, `PgUp` `PgDn` (or `Space`) a page, `Home` `End` jump
+  to the top and bottom;
+- `y` copies the whole note to the clipboard, exactly as it is in the file;
+- `v` starts selecting lines: move with `↑` `↓`, then `y` copies them
+  (`Esc` cancels);
+- `z` makes the note fill the window, with no lists or borders, so you can
+  also select text with the mouse as you would in any terminal; `z` or `Esc`
+  comes back;
+- `Enter` opens the note in your editor, and `←` goes back to the list.
+
+`PgUp` and `PgDn` scroll the note from the list too, without moving in.
+
+Copying uses your desktop's clipboard tool: `wl-copy` on Fedora's usual
+desktop, or `xclip`. If neither is installed, cnotes asks the terminal to do
+it, which many terminals (but not all) support; `sudo dnf install
+wl-clipboard` makes it work everywhere on Fedora. Another tool can be set with
+`clipboard = …` in the settings ([section 12](#12-settings)).
+
 ## 5. Link two notes
 
 Your note links to `[[Groceries]]`, which doesn't exist yet, so it shows **red**
 in the Links pane. Following the link creates it:
 
-1. Press `Tab` twice. The highlight moves from the note list to **Backlinks**,
-   then to **Links**. (`Tab` cycles through the three panes; `Shift-Tab` goes
-   back.)
+1. Press `Shift-Tab` (hold `Shift`, press `Tab`). The highlight jumps from the
+   note list back to **Links**, the last pane. (`Tab` goes forward through the
+   panes: the note list, the note's text, **Backlinks**, **Links**;
+   `Shift-Tab` goes backward.)
 2. `Groceries` is selected. Press `Enter`.
 3. cnotes creates `Groceries.md` and opens it in your editor. Add a line such
    as `- milk`, then save and close.
@@ -586,6 +610,7 @@ new_note_location = folder           # ...with this line (default: root)
 delete_mode       = trash            # or: permanent (no .trash, no undo)
 remind_at         = 08:00            # time of the morning task reminder
 properties        = visible          # or: hidden, source (the YAML as written)
+clipboard         = wl-copy          # what y copies with (normally found for you)
 ```
 
 Then check what cnotes understood:
@@ -701,6 +726,11 @@ when it looks like a number or date (`year: "1977"`). `cnotes properties
 NOTE` shows how each property was read, and `cnotes check` points out the old
 `tag:` and `alias:` names.
 
+**`y` says "copied", but pasting gives nothing**
+Your terminal doesn't accept cnotes's request to copy. Install the
+clipboard tool: `sudo dnf install wl-clipboard` (or `xclip` on older X11
+desktops), and try again. Or press `z` and select the text with the mouse.
+
 **I deleted a note by mistake**
 Press `u` in cnotes right away, or `T` later to find it in the trash and
 `Enter` to put it back. Notes deleted with `delete_mode = permanent` can't be
@@ -715,7 +745,10 @@ what you expected, and what happened.
 | Key | Does |
 |---|---|
 | `j` `k` or arrows | move |
-| `Tab`, `Shift-Tab` | next or previous pane: notes, backlinks, links |
+| `Tab`, `Shift-Tab` | next or previous pane: notes, the note's text, backlinks, links |
+| `→` / `←` | into the note's text, and back to the list |
+| in the note's text | `↑` `↓` scroll, `PgUp` `PgDn` page, `Home` `End`, `y` copy, `v` select lines, `Enter` edit |
+| `z` | the note fills the window (for copying with the mouse); `z` or `Esc` to go back |
 | `Enter` | notes: edit · backlinks: go there · links: follow or create |
 | `L` | backlinks: turn the selected unlinked mention into a link |
 | `e` | edit the selected note |

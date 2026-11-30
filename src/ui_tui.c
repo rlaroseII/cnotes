@@ -20,7 +20,7 @@
 #include "util.h"
 #include "vault.h"
 
-enum { FOCUS_LIST, FOCUS_BACK, FOCUS_LINKS, FOCUS_COUNT };
+enum { FOCUS_LIST, FOCUS_PREVIEW, FOCUS_BACK, FOCUS_LINKS, FOCUS_COUNT };
 enum { MODE_NORMAL, MODE_SEARCH, MODE_NEW, MODE_RENAME, MODE_PICK, MODE_SWITCH,
        MODE_HELP, MODE_DELETE, MODE_AGENDA };
 enum { CP_LINK = 1, CP_MISSING, CP_HEAD, CP_CODE, CP_LIST, CP_HIT };
@@ -58,6 +58,9 @@ typedef struct {
     Buf trashtext;          /* the selected deleted note, for the preview */
     int restoring;          /* the rename box restores the selected deleted note */
     int purging;            /* the delete box deletes it from the trash for good */
+    int zoom;               /* z: the note fills the window */
+    int selecting;          /* v: lines selected in the preview */
+    size_t sel_anchor, sel_cursor;  /* first and current selected line */
     char undo_rel[608];     /* u: the last note deleted, in .trash (no .md) */
     char undo_as[608];      /*    and where it was */
     StrVec picks;           /* template names in the picker */
@@ -87,6 +90,7 @@ typedef struct {
 } Layout;
 
 static int g_hit_attr = A_REVERSE;
+static size_t g_sel_lo = 1, g_sel_hi = 0;    /* selected preview text [lo, hi) */
 
 static void layout(int rows, int cols, Layout *l)
 {
@@ -406,15 +410,30 @@ static int open_or_create(App *a, const char *raw)
 }
 
 static size_t wrap_row(const char *s, int w, const char *stop);
+static const char *line_at(const char *s, size_t k);
 
-static void preview_size(int *w, int *h)
+/* The preview's text area: beside the list, or the whole window (z). */
+static void preview_size(const App *a, int *w, int *h)
 {
     int rows, cols;
     getmaxyx(stdscr, rows, cols);
+    if (a->zoom) {
+        *w = cols;
+        *h = rows - 2;              /* a title row and the status bar */
+        return;
+    }
     Layout L;
     layout(rows, cols, &L);
     *w = L.pv_w;
     *h = L.pv_h;
+}
+
+/* What the preview shows: the note as drawn, or a note in the trash. */
+static const char *preview_text(const App *a)
+{
+    if (a->trashview)
+        return a->trashtext.s ? a->trashtext.s : "";
+    return a->disp.s ? a->disp.s : "";
 }
 
 /* Scrolls the preview so the heading or block `anchor` of the current note
@@ -432,7 +451,7 @@ static int jump_to_anchor(App *a, const char *anchor)
         return -1;
     }
     int w, h;
-    preview_size(&w, &h);
+    preview_size(a, &w, &h);
     if (w < 1 || h < 1)
         return 0;
     size_t off = links_map_offset(&a->dmap, at);
@@ -979,6 +998,8 @@ static void draw_preview(const char *start, const IdxVec *hits,
             int cells;
             size_t l = char_cells(p, &cells), off = (size_t)(p - start);
             int ca = attr;
+            if (off >= g_sel_lo && off < g_sel_hi)
+                ca |= A_REVERSE;
             while (hi + 1 < hits->len && hits->items[hi + 1] <= off)
                 hi += 2;
             if (hi + 1 < hits->len && hits->items[hi] <= off)
@@ -1551,6 +1572,31 @@ static void draw(App *a, int *cy, int *cx)
     layout(rows, cols, &L);
     const Note *n = current(a);
 
+    g_sel_lo = 1;                           /* the selected lines, as offsets */
+    g_sel_hi = 0;
+    if (a->selecting) {
+        const char *t = preview_text(a);
+        size_t lo = a->sel_anchor < a->sel_cursor ? a->sel_anchor : a->sel_cursor;
+        size_t hi = a->sel_anchor < a->sel_cursor ? a->sel_cursor : a->sel_anchor;
+        g_sel_lo = (size_t)(line_at(t, lo) - t);
+        const char *e = line_at(t, hi);
+        while (*e && *e != '\n')
+            e++;
+        g_sel_hi = (size_t)(e - t) + 1;     /* the newline too, so empty lines show */
+    }
+
+    if (a->zoom && (n || a->trashview)) {   /* z: just the note, edge to edge */
+        const TrashItem *t = trash_cur(a);
+        attron(A_BOLD | A_REVERSE);
+        mvprintw(0, 0, "%*s", cols, "");
+        put(0, 1, cols - 2, a->trashview ? (t ? t->restore_as : "") : note_label(n));
+        attroff(A_BOLD | A_REVERSE);
+        IdxVec none = {0};
+        draw_preview(preview_text(a), a->trashview ? &none : &a->hits, 1, 0, cols, rows - 2,
+                     a->pscroll);
+        goto status;
+    }
+
     if (a->trashview)
         draw_pane(a, 0, 0, L.lw, rows - 1, "Trash", a->trash.len, a->trsel,
                   a->focus == FOCUS_LIST, label_trash);
@@ -1567,9 +1613,10 @@ static void draw(App *a, int *cy, int *cx)
 
     if (a->trashview) {                 /* the deleted note, and what to do */
         const TrashItem *t = trash_cur(a);
-        attron(A_BOLD);
+        int ta = A_BOLD | (a->focus == FOCUS_PREVIEW ? A_REVERSE : 0);
+        attron(ta);
         put(0, L.rx + 1, L.rw - 2, t ? t->restore_as : "The trash is empty");
-        attroff(A_BOLD);
+        attroff(ta);
         if (t) {
             char age[32], info[700];
             age_of(t->deleted, age, sizeof age);
@@ -1599,9 +1646,10 @@ static void draw(App *a, int *cy, int *cx)
 
     /* title row: name, then this note's tags */
     const char *ttl = n ? note_label(n) : "(no notes)";
-    attron(A_BOLD);
+    int ta = A_BOLD | (a->focus == FOCUS_PREVIEW ? A_REVERSE : 0);    /* the focus */
+    attron(ta);
     put(0, L.rx + 1, L.rw - 2, ttl);
-    attroff(A_BOLD);
+    attroff(ta);
     if (n && n->tags.len) {
         Buf tg = {0};
         for (size_t k = 0; k < n->tags.len; k++) {
@@ -1674,6 +1722,17 @@ status:;
     default:
         if (a->msg[0])
             snprintf(bar, sizeof bar, " %s", a->msg);
+        else if (a->selecting)
+            snprintf(bar, sizeof bar,
+                     " selecting lines: \xE2\x86\x91\xE2\x86\x93 extend  y copy them  Esc cancel");
+        else if (a->zoom)
+            snprintf(bar, sizeof bar,
+                     " \xE2\x86\x91\xE2\x86\x93 scroll  PgUp/PgDn page  y copy  v select lines  "
+                     "z or Esc: back");
+        else if (a->focus == FOCUS_PREVIEW)
+            snprintf(bar, sizeof bar,
+                     " \xE2\x86\x91\xE2\x86\x93 scroll  PgUp/PgDn page  y copy  v select lines  "
+                     "z full screen  \xE2\x86\x90 back  Enter edit");
         else if (a->trashview && a->focus == FOCUS_LIST)
             snprintf(bar, sizeof bar,
                      " trash: Enter put back  D delete for good  Esc back to notes");
@@ -1754,6 +1813,7 @@ static void move_selection(App *a, int delta)
 {
     size_t *sel, count;
     switch (a->focus) {
+    case FOCUS_PREVIEW: return;
     case FOCUS_BACK:  sel = &a->bsel; count = a->back.len + a->ment.len; break;
     case FOCUS_LINKS: sel = &a->lsel; count = current(a) ? current(a)->nrefs : 0; break;
     default:
@@ -1784,24 +1844,260 @@ static void move_selection(App *a, int delta)
         recompute(a);
 }
 
+/* Scrolls the preview by `lines` rows (negative: up), staying in range. */
+static void scroll_rows(App *a, long lines)
+{
+    int w, h;
+    preview_size(a, &w, &h);
+    if (w < 1 || h < 1)
+        return;
+    size_t total = wrap_row(preview_text(a), w, NULL);
+    size_t max = total > (size_t)h ? total - (size_t)h : 0;
+    long to = (long)a->pscroll + lines;
+    a->pscroll = to < 0 ? 0 : (size_t)to > max ? max : (size_t)to;
+}
+
+static long page_rows(const App *a)
+{
+    int w, h;
+    preview_size(a, &w, &h);
+    return h > 2 ? h - 1 : 1;
+}
+
 static void scroll_preview(App *a, int dir)
 {
-    const Note *n = current(a);
-    if (!n)
+    if (current(a) || a->trashview)
+        scroll_rows(a, dir * page_rows(a));
+}
+
+/* Logical lines of the preview text: where line k starts, and how many. */
+static const char *line_at(const char *s, size_t k)
+{
+    for (; k > 0 && *s; s++)
+        if (*s == '\n')
+            k--;
+    return s;
+}
+
+static size_t line_count(const char *s)
+{
+    size_t n = 1;
+    for (; *s; s++)
+        n += *s == '\n' && s[1];
+    return n;
+}
+
+/* Keeps the selection's moving end on screen. */
+static void show_cursor_line(App *a)
+{
+    int w, h;
+    preview_size(a, &w, &h);
+    if (w < 1 || h < 1)
         return;
-    int rows, cols;
-    getmaxyx(stdscr, rows, cols);
-    Layout L;
-    layout(rows, cols, &L);
-    if (L.pv_w < 1 || L.pv_h < 1)
+    const char *t = preview_text(a), *ls = line_at(t, a->sel_cursor);
+    const char *le = strchr(ls, '\n');
+    size_t top = wrap_row(t, w, ls);
+    size_t bottom = le ? wrap_row(t, w, le) : wrap_row(t, w, NULL);
+    if (top < a->pscroll)
+        a->pscroll = top;
+    else if (bottom >= a->pscroll + (size_t)h)
+        a->pscroll = bottom - (size_t)h + 1;
+}
+
+/* v: starts a selection at the first line on screen. */
+static void start_selection(App *a)
+{
+    int w, h;
+    preview_size(a, &w, &h);
+    const char *t = preview_text(a);
+    size_t n = line_count(t), k = 0;
+    while (k + 1 < n && wrap_row(t, w, line_at(t, k + 1)) <= a->pscroll)
+        k++;
+    a->sel_anchor = a->sel_cursor = k;
+    a->selecting = 1;
+}
+
+/* The text between offsets [lo, hi) of the preview, without the marks the
+ * preview uses for embeds and properties. */
+static char *clean_text(const char *lo, const char *hi)
+{
+    Buf b = {0};
+    for (const char *p = lo; p < hi; p++)
+        if (*p != LINKS_EMBED_MARK && *p != PROP_ROW && *p != PROP_NAME_END)
+            buf_add(&b, p, 1);
+    if (!b.s)
+        buf_add(&b, "", 0);
+    return buf_take(&b);
+}
+
+static int on_path(const char *cmd)
+{
+    const char *path = getenv("PATH");
+    if (!path)
+        return 0;
+    for (const char *p = path; *p; ) {
+        const char *e = strchr(p, ':');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        Buf f = {0};
+        buf_add(&f, p, n);
+        buf_adds(&f, "/");
+        buf_adds(&f, cmd);
+        int ok = access(f.s, X_OK) == 0;
+        buf_free(&f);
+        if (ok)
+            return 1;
+        p = e ? e + 1 : p + n;
+    }
+    return 0;
+}
+
+static void base64(const char *s, size_t n, Buf *out)
+{
+    static const char t[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    for (size_t i = 0; i < n; i += 3) {
+        unsigned v = (unsigned char)s[i] << 16;
+        if (i + 1 < n) v |= (unsigned char)s[i + 1] << 8;
+        if (i + 2 < n) v |= (unsigned char)s[i + 2];
+        char q[4] = { t[v >> 18 & 63], t[v >> 12 & 63],
+                      i + 1 < n ? t[v >> 6 & 63] : '=', i + 2 < n ? t[v & 63] : '=' };
+        buf_add(out, q, 4);
+    }
+}
+
+/* Puts text on the system clipboard: the clipboard setting, else wl-copy
+ * (Wayland), xclip or xsel (X11), else the terminal's OSC 52. Sets *via to
+ * what was used; returns 0 if a program took it. */
+static int copy_text(const App *a, const char *s, const char **via)
+{
+    const char *cmd = NULL;
+    if (a->set->clipboard[0])
+        cmd = a->set->clipboard, *via = "your clipboard setting";
+    else if (getenv("WAYLAND_DISPLAY") && on_path("wl-copy"))
+        cmd = "wl-copy", *via = "wl-copy";
+    else if (getenv("DISPLAY") && on_path("xclip"))
+        cmd = "xclip -selection clipboard", *via = "xclip";
+    else if (getenv("DISPLAY") && on_path("xsel"))
+        cmd = "xsel --clipboard --input", *via = "xsel";
+    if (cmd) {
+        Buf c = {0};                        /* grouped: its own > still works */
+        buf_adds(&c, "{ ");
+        buf_adds(&c, cmd);
+        buf_adds(&c, "\n} >/dev/null 2>&1");    /* keep the screen clean */
+        FILE *f = popen(c.s, "w");
+        buf_free(&c);
+        if (f) {
+            fwrite(s, 1, strlen(s), f);
+            if (pclose(f) == 0)
+                return 0;
+        }
+        if (a->set->clipboard[0])
+            return -1;
+    }
+    Buf e = {0};                            /* the terminal's clipboard */
+    buf_adds(&e, "\033]52;c;");
+    base64(s, strlen(s), &e);
+    buf_adds(&e, "\a");
+    fwrite(e.s, 1, e.len, stdout);
+    fflush(stdout);
+    buf_free(&e);
+    *via = "the terminal (OSC 52)";
+    return 1;
+}
+
+/* y: copies the selected lines, or the whole note as it is in its file. */
+static void copy_preview(App *a)
+{
+    char *text;
+    size_t lines;
+    if (a->selecting) {
+        size_t lo = a->sel_anchor < a->sel_cursor ? a->sel_anchor : a->sel_cursor;
+        size_t hi = a->sel_anchor < a->sel_cursor ? a->sel_cursor : a->sel_anchor;
+        const char *t = preview_text(a), *s = line_at(t, lo), *e = line_at(t, hi + 1);
+        text = clean_text(s, e);
+        lines = hi - lo + 1;
+        a->selecting = 0;
+    } else if (a->trashview || current(a)) {
+        text = xstrdup(a->trashview ? preview_text(a) : current(a)->text);
+        lines = line_count(text);
+    } else {
         return;
-    size_t total = wrap_row(a->disp.s, L.pv_w, NULL);
-    size_t max = total > (size_t)L.pv_h ? total - (size_t)L.pv_h : 0;
-    size_t step = L.pv_h > 2 ? (size_t)L.pv_h - 1 : 1;
-    if (dir > 0)
-        a->pscroll = a->pscroll + step < max ? a->pscroll + step : max;
+    }
+    const char *via = "";
+    int rc = copy_text(a, text, &via);
+    if (rc < 0)
+        snprintf(a->msg, sizeof a->msg, "copy failed: '%s' did not work", a->set->clipboard);
+    else if (rc > 0)
+        snprintf(a->msg, sizeof a->msg, "copied %zu line%s via %s; if pasting gives nothing, "
+                 "install wl-clipboard", lines, lines == 1 ? "" : "s", via);
     else
-        a->pscroll = a->pscroll > step ? a->pscroll - step : 0;
+        snprintf(a->msg, sizeof a->msg, "copied %zu line%s (%s)", lines, lines == 1 ? "" : "s",
+                 via);
+    free(text);
+}
+
+/* Keys while the preview has the focus (or fills the window). Returns 1 if
+ * the key was handled here. */
+static int key_preview(App *a, int ch)
+{
+    const char *t = preview_text(a);
+    size_t n = line_count(t);
+    long move = 0;
+    switch (ch) {
+    case 'j': case KEY_DOWN:    move = 1; break;
+    case 'k': case KEY_UP:      move = -1; break;
+    case ' ': case KEY_NPAGE:   move = page_rows(a); break;
+    case KEY_PPAGE:             move = -page_rows(a); break;
+    case CTRL('d'):             move = page_rows(a) / 2 + 1; break;
+    case CTRL('u'):             move = -(page_rows(a) / 2 + 1); break;
+    case 'g': case KEY_HOME:
+        if (a->selecting) {
+            a->sel_cursor = 0;
+            show_cursor_line(a);
+        } else {
+            a->pscroll = 0;
+        }
+        return 1;
+    case 'G': case KEY_END:
+        if (a->selecting) {
+            a->sel_cursor = n - 1;
+            show_cursor_line(a);
+        } else {
+            scroll_rows(a, 1L << 30);
+        }
+        return 1;
+    case 'v':
+        if (a->selecting)
+            a->selecting = 0;
+        else
+            start_selection(a);
+        return 1;
+    case 'y':
+        copy_preview(a);
+        return 1;
+    case 'z':
+        a->zoom = !a->zoom;
+        a->pscroll = 0;
+        return 1;
+    case 27: case KEY_LEFT: case 'h':
+        if (a->selecting) {
+            a->selecting = 0;               /* Esc first drops the selection */
+        } else if (a->zoom) {
+            a->zoom = 0;
+        } else {
+            a->focus = FOCUS_LIST;
+        }
+        return 1;
+    default:
+        return 0;
+    }
+    if (a->selecting) {                     /* moves the selection's end */
+        long c = (long)a->sel_cursor + move;
+        a->sel_cursor = c < 0 ? 0 : (size_t)c >= n ? n - 1 : (size_t)c;
+        show_cursor_line(a);
+    } else {
+        scroll_rows(a, move);
+    }
+    return 1;
 }
 
 /* Opens the note with the selected mention, scrolled to it and highlighted. */
@@ -1848,6 +2144,11 @@ static void activate(App *a)
 {
     const Note *n = current(a);
     switch (a->focus) {
+    case FOCUS_PREVIEW:                     /* Enter: edit, as from the list */
+        a->selecting = 0;
+        if (n && !a->trashview)
+            edit_note(a, n);
+        break;
     case FOCUS_LIST:
         if (a->trashview) {                 /* Enter on a deleted note: put it back */
             const TrashItem *t = trash_cur(a);
@@ -2047,14 +2348,30 @@ static void key_prompt(App *a, int ch)
 static int key_normal(App *a, int ch)
 {
     a->msg[0] = '\0';
+    if ((a->focus == FOCUS_PREVIEW || a->zoom) && key_preview(a, ch))
+        return 1;
+    if (a->selecting && ch != '\n' && ch != KEY_ENTER)
+        a->selecting = 0;                   /* any other key ends a selection */
     switch (ch) {
+    case KEY_RIGHT: case 'l':               /* into the note's text */
+        if (a->focus == FOCUS_LIST && (current(a) || a->trashview))
+            a->focus = FOCUS_PREVIEW;
+        break;
+    case 'z':
+        if (current(a) || a->trashview) {
+            a->zoom = 1;
+            a->focus = FOCUS_PREVIEW;
+        }
+        break;
     case 'q':
         return 0;
     case '\t':
         a->focus = (a->focus + 1) % FOCUS_COUNT;
+        a->selecting = 0;
         break;
     case KEY_BTAB:
         a->focus = (a->focus + FOCUS_COUNT - 1) % FOCUS_COUNT;
+        a->selecting = 0;
         break;
     case 'j': case KEY_DOWN:   move_selection(a, 1); break;
     case 'k': case KEY_UP:     move_selection(a, -1); break;

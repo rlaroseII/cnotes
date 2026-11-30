@@ -246,6 +246,24 @@ Task list: overdue, today's, upcoming and undated open tasks.
 .B x
 ticks the selected one off, Enter opens its note.
 .TP
+.BR \(-> " (or " l )
+Moves into the preview, which then scrolls with the arrow keys,
+.BR PgUp / PgDn " (or Space), " Home / End
+.RB ( g / G ").
+.B y
+copies the note (as in its file) to the clipboard;
+.B v
+selects lines, which
+.B y
+then copies;
+.B z
+makes the note fill the window, for selecting with the mouse;
+.BR \(<- ,
+.B h
+or Esc goes back. The clipboard program is
+.B clipboard
+if set, else wl-copy, xclip or xsel, else the terminal (OSC 52).
+.TP
 .B u
 Undoes the last delete: the note goes back where it was.
 .TP
@@ -453,6 +471,7 @@ new_note_folder   = inbox
 delete_mode       = trash         # or permanent
 remind_at         = 08:00         # morning task summary
 properties        = visible       # or hidden, source
+clipboard         = wl-copy       # what y copies with
 .fi
 .RE
 .PP

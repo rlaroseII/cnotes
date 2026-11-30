@@ -114,9 +114,9 @@ check("4", "file starts with the heading", (read("Welcome.md") or "").startswith
 check("4", "note listed", "Welcome" in text())
 check("5", "missing link shown in red in Links", red_somewhere("Groceries"))
 
-# 5. Link two notes: Tab twice to Links, Enter follows and creates
+# 5. Link two notes: Shift-Tab to Links, Enter follows and creates
 typing(("append", "- milk\n"))
-keys(TAB + TAB)
+os.write(fd, b"\x1b\t"); drain(0.3)               # Shift-Tab: Esc Tab in one go (linux terminal)
 keys(ENTER, 0.6)
 check("5", "Groceries.md created and edited", read("Groceries.md") == "# Groceries\n\n- milk\n",
       read("Groceries.md"))
@@ -393,7 +393,8 @@ out = subprocess.run(["./cnotes", "--vault", vault, "config"],
 check("11", "guide settings example is valid", out.returncode == 0, out.stderr)
 for want in ("daily_folder       daily", "new_note_location  folder", "new_note_folder    inbox",
              "delete_mode        trash", "remind_at          08:00",
-             "editor             nano", f"vault              {tmp}/notes"):
+             "editor             nano", f"vault              {tmp}/notes",
+             "properties         visible", "clipboard          wl-copy"):
     check("11", "setting " + want.split()[0], want in out.stdout, out.stdout)
 
 shutil.rmtree(tmp)

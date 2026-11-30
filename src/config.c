@@ -112,6 +112,7 @@ static int set_key(Settings *s, const char *k, const char *v)
     Key keys[] = {
         { "vault",             s->vault,             sizeof s->vault, 0 },
         { "editor",            s->editor,            sizeof s->editor, 0 },
+        { "clipboard",         s->clipboard,         sizeof s->clipboard, 0 },
         { "daily_folder",      s->daily_folder,      sizeof s->daily_folder, 1 },
         { "daily_format",      s->daily_format,      sizeof s->daily_format, 0 },
         { "daily_template",    s->daily_template,    sizeof s->daily_template, 1 },

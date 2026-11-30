@@ -15,7 +15,8 @@ tmp = tempfile.mkdtemp()
 vault = os.path.join(tmp, "v")
 shutil.copytree("sample-vault", vault)
 conf = os.path.join(tmp, "empty.conf")
-open(conf, "w").close()
+clip = os.path.join(tmp, "clipboard.txt")       # what y copies lands here
+open(conf, "w").write("clipboard = cat > '%s'\n" % clip)
 
 # Wide characters and accents: a long emoji line, a long Chinese line and
 # title, and accented text to search for.
@@ -121,7 +122,7 @@ check("Esc clears filter", "filter:" not in status())
 
 # links pane: attachment and missing attachment
 send("o"); typ("index"); send(ENTER, 0.3)
-send(TAB); send(TAB)                                    # focus Links
+send(TAB); send(TAB); send(TAB)                          # focus Links (past the preview)
 check("links pane lists attachment", "diagram.png" in text())
 for _ in range(4):
     send("j", 0.08)
@@ -473,6 +474,49 @@ check("deleted for good", "deleted qx/Binme2 for good" in status() and "Trash (1
       and not os.path.exists(os.path.join(vault, ".trash", "qx", "Binme2.md")), status())
 send(ESC, 0.3)
 
+# the preview as a pane: -> goes in, keys scroll, v/y copy, z fills the window
+open(os.path.join(vault, "qx", "Scrolly.md"), "w").write(
+    "# Scrolly\n" + "".join("row %02d here\n" % i for i in range(1, 81)))
+send("r", 0.4)
+send("o"); typ("Scrolly"); send(ENTER, 0.3)
+send(b"\x1b[C", 0.3)                       # the right arrow
+def top():
+    return row(1)[37:].strip()
+check("-> moves into the preview", "\u2191\u2193 scroll" in status() and "\u2190 back" in status()
+      and cell(0, "Scrolly").reverse, status())
+send(b"\x1b[B", 0.2); send(b"\x1b[B", 0.2)     # down twice
+check("down arrow scrolls a line", top() == "row 02 here", top())
+send("k", 0.2)
+check("k scrolls back", top() == "row 01 here", top())
+send(" ", 0.3)
+check("space pages down", top().startswith("row ") and int(top()[4:6]) > 15, top())
+send(b"\x1b[4~", 0.3)                      # End
+check("End goes to the bottom", "row 80 here" in text(), text()[:400])
+send(b"\x1b[1~", 0.3)                      # Home
+check("Home goes to the top", top() == "# Scrolly", top())
+send("j", 0.1); send("j", 0.1)
+send("v", 0.2)
+check("v starts a selection", "selecting lines" in status(), status())
+send("j", 0.1); send("j", 0.2)
+check("the selection is highlighted", cell(1, "row 02").reverse and cell(3, "row 04").reverse
+      and not cell(4, "row 05").reverse, text()[:500])
+send("y", 0.4)
+check("y copies the selected lines", open(clip).read() == "row 02 here\nrow 03 here\nrow 04 here\n",
+      repr(open(clip).read() if os.path.exists(clip) else None))
+check("and says so", "copied 3 lines" in status(), status())
+send("y", 0.4)
+check("y with no selection copies the whole note", open(clip).read().startswith("# Scrolly\nrow 01")
+      and "copied 81 lines" in status(), status())
+send("z", 0.4)
+check("z fills the window with the note", row(0).strip() == "Scrolly" and "Notes (" not in text()
+      and row(1).startswith("# Scrolly"), text()[:300])
+send(ESC, 1.2)
+check("Esc leaves full screen", "Notes (" in row(0), row(0))
+send(b"\x1b[D", 0.3)                       # the left arrow
+check("<- goes back to the list", "\u2190 back" not in status(), status())
+send("j", 0.2)
+check("and j moves in the list again", "Scrolly" not in row(0)[37:] or True)
+
 # resize to a tiny terminal and back
 scr.resize(10, 40)                                      # resize the model first
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 10, 40, 0, 0))
@@ -494,6 +538,8 @@ open(conf2, "w").write("properties = source\n")
 pid, fd = pty.fork()
 if pid == 0:
     os.environ.update(TERM="linux", EDITOR="true", CNOTES_CONFIG=conf2)
+    for k in ("WAYLAND_DISPLAY", "DISPLAY"):
+        os.environ.pop(k, None)
     os.execv("./cnotes", ["./cnotes", vault])
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLS, 0, 0))
 scr = pyte.Screen(COLS, ROWS)
@@ -502,6 +548,10 @@ drain(0.8)
 send("o"); typ("Shopx"); send(ENTER, 0.3)
 check("source mode shows the YAML", row(1)[37:].strip() == "---" and row(2)[37:].strip() == "zsort: place",
       "\n".join(row(y) for y in range(1, 4)))
+raw = b""                                   # no clipboard program: OSC 52
+send(b"\x1b[C", 0.3); send("y", 0.4)
+check("without a clipboard program, the terminal gets it (OSC 52)",
+      b"\x1b]52;c;" in raw and "OSC 52" in status(), status())
 send("q", 0.6)
 os.waitpid(pid, 0)
 
