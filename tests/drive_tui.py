@@ -263,6 +263,25 @@ check("negated path", "Notes (1)" in row(0) and any(r_.strip().startswith("Beta"
       (row(y)[:35] for y in range(1, 5))), text()[:300])
 send(ESC)
 
+# Tab completes tags and operators in search, and folders for a new note
+open(os.path.join(vault, "qx", "Tagged.md"), "w").write("#zz-alpha #zz-beta\n")
+send("r", 0.4)
+send("/"); typ("#zz")
+send(TAB, 0.3)
+check("Tab fills in what the tags share", status().rstrip().endswith("/#zz-"), status())
+check("and lists the choices", "Tab: #zz-alpha  #zz-beta" in row(ROWS - 2), row(ROWS - 2))
+send(TAB, 0.3)
+check("next Tab picks the first", status().rstrip().endswith("/#zz-alpha"), status())
+send(TAB, 0.3)
+check("and the next", status().rstrip().endswith("/#zz-beta"), status())
+send(ESC)
+send("/"); typ("task-to"); send(TAB, 0.3)
+check("operator completed", status().rstrip().endswith("/task-todo:"), status())
+send(ESC)
+send("n"); typ("q"); send(TAB, 0.3)
+check("new note: Tab completes a folder", any("\u2502  qx/" in row(y) for y in range(ROWS)), text()[:800])
+send(ESC)
+
 # heading links jump to the heading; embeds show the embedded text
 open(os.path.join(vault, "Long.md"), "w").write(
     "# Long\n" + "filler line\n" * 60 + "## Far heading\nfar text ^blk\n" + "more\n" * 40)

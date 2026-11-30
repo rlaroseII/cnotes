@@ -41,6 +41,9 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - **Tab completion** in bash and zsh for commands, options, note names (with
   or without their folder, ignoring case), templates, tags and search
   operators. `make install` installs it.
+- **Tab in the TUI's search and new-note boxes** completes tags, search
+  operators, `path:` folders, `file:` names and folders for a new note; with
+  several choices it lists them and further Tabs go through them.
 - `cnotes headings NOTE [--json]` lists a note's headings and block ids.
 - cnotes sets `CNOTES_VAULT` for the editor it starts.
 

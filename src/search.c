@@ -554,3 +554,120 @@ void search_fuzzy(const Vault *v, const char *query, IdxVec *out)
         iv_push(out, r[i].idx);
     free(r);
 }
+
+/* ------------------------------------------------------- Tab completion */
+
+static int cmp_icase(const void *a, const void *b)
+{
+    int r = str_icmp(*(char *const *)a, *(char *const *)b);
+    return r ? r : strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+static void add_cand(StrVec *out, const char *prefix, const char *value, const char *suffix,
+                     const char *typed)
+{
+    Buf b = {0};
+    buf_adds(&b, prefix);
+    int quote = strchr(value, ' ') != NULL && *prefix && prefix[strlen(prefix) - 1] == ':';
+    if (quote)
+        buf_adds(&b, "\"");
+    buf_adds(&b, value);
+    if (quote)
+        buf_adds(&b, "\"");
+    buf_adds(&b, suffix);
+    char *s = buf_take(&b);
+    size_t ml;
+    Buf plain = {0};                        /* file:C N matches file:"C Notes" */
+    buf_adds(&plain, prefix);
+    buf_adds(&plain, value);
+    int hit = str_istarts(s, typed, &ml) || str_istarts(plain.s, typed, &ml);
+    buf_free(&plain);
+    if (hit && !sv_has_i(out, s))
+        sv_push(out, s);
+    else
+        free(s);
+}
+
+/* Every folder that holds a note, with its parents: "a/", "a/b/". */
+static void folders(const Vault *v, StrVec *out)
+{
+    for (size_t i = 0; i < v->count; i++) {
+        const char *rel = v->notes[i].rel;
+        for (const char *p = strchr(rel, '/'); p; p = strchr(p + 1, '/')) {
+            char *f = xstrndup(rel, (size_t)(p - rel) + 1);
+            if (sv_has_i(out, f))
+                free(f);
+            else
+                sv_push(out, f);
+        }
+    }
+}
+
+void search_complete(const Vault *v, const char *input, int kind, StrVec *out, size_t *start)
+{
+    StrVec dirs = {0};
+    if (kind == SEARCH_COMPLETE_FOLDER) {
+        *start = 0;
+        folders(v, &dirs);
+        for (size_t k = 0; k < dirs.len; k++)
+            add_cand(out, "", dirs.items[k], "", input);
+    } else {
+        size_t s = strlen(input);
+        while (s > 0 && input[s - 1] != ' ' && input[s - 1] != '\t' && input[s - 1] != '(')
+            s--;
+        const char *tok = input + s;
+        if (*tok == '-')                    /* -#tag: complete the tag, keep the - */
+            tok++, s++;
+        *start = s;
+        size_t ml;
+        StrVec tags = {0};
+        IdxVec counts = {0};
+        if (*tok == '#' || str_istarts(tok, "tag:", &ml)) {
+            vault_tags(v, &tags, &counts);
+            const char *pre = *tok == '#' ? "#" : "tag:";
+            for (size_t k = 0; k < tags.len; k++)
+                add_cand(out, pre, tags.items[k], " ", tok);
+        } else if (str_istarts(tok, "path:", &ml)) {
+            folders(v, &dirs);
+            for (size_t k = 0; k < dirs.len; k++)
+                add_cand(out, "path:", dirs.items[k], "", tok);
+        } else if (str_istarts(tok, "file:", &ml)) {
+            for (size_t i = 0; i < v->count; i++)
+                add_cand(out, "file:", v->notes[i].title, " ", tok);
+        } else if (*tok && !strchr(tok, ':') && !strchr(tok, '"')) {
+            static const char *const ops[] = { "tag:", "file:", "path:", "content:", "line:(",
+                                               "task:", "task-todo:", "task-done:" };
+            for (size_t k = 0; k < sizeof ops / sizeof ops[0]; k++)
+                add_cand(out, "", ops[k], "", tok);
+        }
+        sv_free(&tags);
+        iv_free(&counts);
+    }
+    sv_free(&dirs);
+    if (out->len > 1)
+        qsort(out->items, out->len, sizeof *out->items, cmp_icase);
+}
+
+size_t search_common_prefix(const StrVec *v)
+{
+    if (v->len == 0)
+        return 0;
+    const char *a = v->items[0];
+    size_t best = strlen(a);
+    for (size_t k = 1; k < v->len; k++) {
+        size_t n = 0;                       /* whole characters, case folded */
+        const char *p = a, *q = v->items[k];
+        while (*p && *q) {
+            unsigned x, y;
+            size_t lx = utf8_decode(p, &x), ly = utf8_decode(q, &y);
+            if (!lx || !ly || fold_cp(x) != fold_cp(y))
+                break;
+            p += lx;
+            q += ly;
+            n = (size_t)(p - a);
+        }
+        if (n < best)
+            best = n;
+    }
+    return best;
+}

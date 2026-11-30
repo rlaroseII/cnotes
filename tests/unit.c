@@ -434,6 +434,40 @@ static void test_queries(void)
     search_hits("abcd", "abc bc", &h);
     CHECK(h.len == 2 && h.items[0] == 0 && h.items[1] == 3, "overlapping hits merged");
     iv_free(&h);
+    /* Tab completion */
+    struct { const char *in; int kind; const char *want; size_t start; } tc[] = {
+        { "#wo", SEARCH_COMPLETE_QUERY, "#work |#work/old ", 0 },
+        { "budget -#work/o", SEARCH_COMPLETE_QUERY, "#work/old ", 8 },
+        { "x tag:WORK/", SEARCH_COMPLETE_QUERY, "tag:work/old ", 2 },
+        { "(a OR path:pro", SEARCH_COMPLETE_QUERY, "path:projects/", 6 },
+        { "file:rev", SEARCH_COMPLETE_QUERY, "file:Review ", 0 },
+        { "task-", SEARCH_COMPLETE_QUERY, "task-done:|task-todo:", 0 },
+        { "ta", SEARCH_COMPLETE_QUERY, "tag:|task-done:|task-todo:|task:", 0 },
+        { "budget", SEARCH_COMPLETE_QUERY, "", 0 },
+        { "", SEARCH_COMPLETE_QUERY, "", 0 },
+        { "pro", SEARCH_COMPLETE_FOLDER, "projects/", 0 },
+        { "", SEARCH_COMPLETE_FOLDER, "projects/", 0 },
+        { "x/", SEARCH_COMPLETE_FOLDER, "", 0 },
+    };
+    for (size_t k = 0; k < sizeof tc / sizeof tc[0]; k++) {
+        StrVec c = {0};
+        size_t st = 99;
+        search_complete(&v, tc[k].in, tc[k].kind, &c, &st);
+        char got[300] = "";
+        for (size_t j = 0; j < c.len; j++) {
+            if (j)
+                strcat(got, "|");
+            strncat(got, c.items[j], 60);
+        }
+        CHECK(strcmp(got, tc[k].want) == 0 && (!c.len || st == tc[k].start),
+              "complete [%s] -> '%s' at %zu, want '%s' at %zu", tc[k].in, got, st, tc[k].want, tc[k].start);
+        sv_free(&c);
+    }
+    StrVec pv = {0};
+    sv_push(&pv, xstrdup("#Work/a"));
+    sv_push(&pv, xstrdup("#work/b"));
+    CHECK(search_common_prefix(&pv) == 6, "common prefix ignores case");
+    sv_free(&pv);
     vault_free(&v);
     char p[700];
     snprintf(p, sizeof p, "%s/Budget.md", sub); unlink(p);

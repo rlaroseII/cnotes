@@ -271,6 +271,11 @@ order. To narrow it down further:
 | `task-done:call` | with a finished task mentioning "call" |
 | `task:(call OR email)` | with any task mentioning either |
 
+While typing a search, `Tab` completes the word you are on: `#wo` becomes
+`#work`, `path:pro` becomes `path:projects/`, `task-t` becomes `task-todo:`.
+With several choices it fills in what they share and lists them above the
+prompt; press `Tab` again to go through them.
+
 These combine: `task-todo:call path:projects -#someday` is the open tasks
 about calls in your projects folder, leaving out ones tagged `#someday`. They
 are the same as in Obsidian's search. `OR` must be in capitals; a lowercase
@@ -601,7 +606,7 @@ what you expected, and what happened.
 | `Enter` | notes: edit · backlinks: go there · links: follow or create |
 | `L` | backlinks: turn the selected unlinked mention into a link |
 | `e` | edit the selected note |
-| `n` | new note (`folder/Name` makes the folder) |
+| `n` | new note (`folder/Name` makes the folder; `Tab` completes folders) |
 | `N` | new note from a template |
 | `d` | today's daily note |
 | `a` | tasks; `x` ticks one off |

@@ -59,7 +59,8 @@ program (needs pyte and Pillow).
     L             backlinks pane: link the selected unlinked mention
     r             reload                       q                quit
 In the quick switcher, Enter opens the top match, or creates the note if
-nothing matches. In prompts, Ctrl-U clears the line.
+nothing matches. In prompts, Ctrl-U clears the line; in the search and
+new-note boxes, Tab completes tags, operators, folders and file names.
 
 ## Command line
     cnotes [--vault DIR] COMMAND [args] [--json]

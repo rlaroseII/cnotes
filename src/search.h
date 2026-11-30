@@ -38,6 +38,21 @@ size_t search_text_terms(const char *query, StrVec *out);
  * term in bytes, e.g. "ſ" matches "s"). */
 void search_hits(const char *text, const char *query, IdxVec *out);
 
+/*
+ * Tab completion for a text box. Finds what the end of `input` could become:
+ *   SEARCH_COMPLETE_QUERY  the last word of a search: #tag, -#tag, tag:tag,
+ *                          path:folder/, file:name, or an operator (task-todo:)
+ *   SEARCH_COMPLETE_FOLDER the whole text, as folder/ names for a new note
+ * Candidates go to `out` (sorted, each the full replacement for the part
+ * from *start on). A finished value ends with a space; folders and
+ * operators don't, so more can follow.
+ */
+enum { SEARCH_COMPLETE_QUERY, SEARCH_COMPLETE_FOLDER };
+void search_complete(const Vault *v, const char *input, int kind, StrVec *out, size_t *start);
+
+/* The longest start shared by all of `v`, ignoring case, in bytes of v[0]. */
+size_t search_common_prefix(const StrVec *v);
+
 #define FUZZY_NONE INT_MIN
 
 /* Fuzzy subsequence score of `cand` against `query` (spaces in the query are

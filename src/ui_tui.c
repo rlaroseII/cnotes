@@ -59,6 +59,10 @@ typedef struct {
     int focus, mode;
     char query[256];        /* active search filter */
     char input[256];        /* text being typed in a prompt */
+    StrVec tabc;            /* Tab completion: the choices being cycled */
+    size_t tabi, tabpos;    /* which one is shown; where it goes in input */
+    int tabbing;            /* the last key was Tab and cycles on */
+    char tabhint[512];      /* the choices, shown under the text box */
     char msg[1600];         /* one-shot status message */
 } App;
 
@@ -1157,7 +1161,7 @@ static void draw_delete(const App *a, int rows, int cols)
  * cursor at the end of the text; long text scrolls to keep the end shown. */
 static void draw_input(const App *a, int rows, int cols, int *cy, int *cx)
 {
-    char title[600], info[160] = "";
+    char title[600], info[600] = "";
     const char *keys = a->mode == MODE_RENAME ? "Enter  rename        Esc  cancel"
                                               : "Enter  create        Esc  cancel";
     if (a->mode == MODE_RENAME) {
@@ -1172,7 +1176,9 @@ static void draw_input(const App *a, int rows, int cols, int *cy, int *cx)
         snprintf(title, sizeof title, " New note ");
     }
     if (a->mode == MODE_NEW)
-        snprintf(info, sizeof info, "Title, or folder/title. An existing note just opens.");
+        snprintf(info, sizeof info, "Title, or folder/title (Tab: folders). An existing note opens.");
+    if (a->tabhint[0])
+        snprintf(info, sizeof info, "Tab: %s", a->tabhint);
 
     int w = 56;
     if (ulen(title) + 6 > w) w = ulen(title) + 6;
@@ -1357,6 +1363,16 @@ static void draw(App *a, int *cy, int *cx)
         int c = ulen(bar);
         *cy = rows - 1;
         *cx = c < cols - 1 ? c : cols - 1;
+        if (a->tabhint[0] && rows > 2) {     /* the choices, just above the prompt */
+            attron(A_REVERSE | A_DIM);
+            mvprintw(rows - 2, 0, "%*s", cols, "");
+            Buf hb = {0};
+            buf_adds(&hb, " Tab: ");
+            buf_adds(&hb, a->tabhint);
+            put(rows - 2, 0, cols, hb.s);
+            buf_free(&hb);
+            attroff(A_REVERSE | A_DIM);
+        }
     } else if (a->mode == MODE_PICK) {
         draw_pick(a, rows, cols);
     } else if (a->mode == MODE_SWITCH) {
@@ -1555,14 +1571,80 @@ static void key_pick(App *a, int ch)
     } else if (ch == '\n' || ch == KEY_ENTER) {
         snprintf(a->tpl, sizeof a->tpl, "%s", a->picks.items[a->psel]);
         a->mode = MODE_NEW;
+        a->tabbing = 0;
+        a->tabhint[0] = '\0';
         a->input[0] = '\0';
     } else if (ch == 27) {
         a->mode = MODE_NORMAL;
     }
 }
 
+static void tab_put(App *a, size_t pos, const char *s)
+{
+    snprintf(a->input + pos, sizeof a->input - pos, "%s", s);
+}
+
+/* Tab in the search, new note and rename boxes: completes the last word;
+ * with several choices, the part they share, then each in turn. */
+static void tab_complete(App *a)
+{
+    if (a->tabbing && a->tabc.len > 1) {
+        a->tabi = (a->tabi + 1) % a->tabc.len;
+        tab_put(a, a->tabpos, a->tabc.items[a->tabi]);
+        return;
+    }
+    sv_free(&a->tabc);
+    a->tabbing = 0;
+    a->tabhint[0] = '\0';
+    size_t start;
+    search_complete(&a->vault, a->input,
+                    a->mode == MODE_SEARCH ? SEARCH_COMPLETE_QUERY : SEARCH_COMPLETE_FOLDER,
+                    &a->tabc, &start);
+    if (a->tabc.len == 0) {
+        snprintf(a->tabhint, sizeof a->tabhint, "(nothing to complete)");
+        return;
+    }
+    if (a->tabc.len == 1) {
+        tab_put(a, start, a->tabc.items[0]);
+        return;
+    }
+    for (size_t k = 0; k < a->tabc.len; k++) {
+        size_t n = strlen(a->tabhint);
+        const char *it = a->tabc.items[k];
+        int il = (int)strlen(it);
+        if (il > 0 && it[il - 1] == ' ')
+            il--;                           /* the space that follows a value */
+        snprintf(a->tabhint + n, sizeof a->tabhint - n, "%s%.*s", k ? "  " : "", il, it);
+    }
+    size_t common = search_common_prefix(&a->tabc), typed = strlen(a->input + start);
+    if (common > typed) {                   /* fill in what they all share */
+        char *shared = xstrndup(a->tabc.items[0], common);
+        tab_put(a, start, shared);
+        free(shared);
+        a->tabbing = 1;
+        a->tabi = a->tabc.len - 1;          /* the next Tab shows the first */
+    } else {
+        a->tabbing = 1;
+        a->tabi = 0;
+        tab_put(a, start, a->tabc.items[0]);
+    }
+    a->tabpos = start;
+}
+
 static void key_prompt(App *a, int ch)
 {
+    if (ch == '\t' && (a->mode == MODE_SEARCH || a->mode == MODE_NEW)) {
+        tab_complete(a);
+        if (a->mode == MODE_SEARCH) {
+            memcpy(a->query, a->input, sizeof a->query);
+            a->sel = 0;
+            refilter(a);
+            recompute(a);
+        }
+        return;
+    }
+    a->tabbing = 0;
+    a->tabhint[0] = '\0';
     int r = prompt_key(a->input, sizeof a->input, ch);
     if (a->mode == MODE_SEARCH) {
         if (r == -1)
@@ -1609,6 +1691,8 @@ static int key_normal(App *a, int ch)
         break;
     case '/':
         a->mode = MODE_SEARCH;
+        a->tabbing = 0;
+        a->tabhint[0] = '\0';
         memcpy(a->input, a->query, sizeof a->input);
         break;
     case 'o': case CTRL('p'):
@@ -1622,6 +1706,8 @@ static int key_normal(App *a, int ch)
         break;
     case 'n':
         a->mode = MODE_NEW;
+        a->tabbing = 0;
+        a->tabhint[0] = '\0';
         a->input[0] = '\0';
         a->tpl[0] = '\0';
         break;
@@ -1766,6 +1852,7 @@ int tui_run(const char *root, const Settings *set)
     iv_free(&a.hits);
     buf_free(&a.disp);
     iv_free(&a.dmap);
+    sv_free(&a.tabc);
     iv_free(&a.sw);
     sv_free(&a.tagnames);
     iv_free(&a.tagcounts);
