@@ -68,6 +68,24 @@ void links_expand(const Vault *v, size_t note, Buf *out, IdxVec *map);
 /* Translates an offset in the note's text to one in the expanded text. */
 size_t links_map_offset(const IdxVec *map, size_t off);
 
+/*
+ * Unlinked mentions: places in other notes where a note's title or one of
+ * its aliases appears as plain text, ignoring case, as a whole word. Text in
+ * links, code, frontmatter and tags (#word) is not searched.
+ */
+typedef struct {
+    size_t note;    /* where the mention is */
+    size_t off;     /* byte offset in that note's text */
+    size_t len;     /* length of the mentioned text */
+    size_t line;    /* 1-based */
+} Mention;
+typedef struct {
+    Mention *items;
+    size_t len, cap;
+} MentionVec;
+void links_mentions(const Vault *v, size_t target, MentionVec *out);
+void mentions_free(MentionVec *m);
+
 /* Extracts the distinct link targets of `text` into `out`. */
 void links_parse(const char *text, StrVec *out);
 

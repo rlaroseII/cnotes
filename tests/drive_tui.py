@@ -298,6 +298,41 @@ for _ in range(3):                          # back to the notes list
         break
     send(TAB, 0.1)
 
+# unlinked mentions: listed under the backlinks; Enter goes there; L links it
+open(os.path.join(vault, "Gadget.md"), "w").write("# Gadget\n")
+open(os.path.join(vault, "Diary.md"), "w").write(
+    "# Diary\n" + "line\n" * 40 + "bought a gadget today\n" + "end\n" * 20)
+send("r", 0.4)
+send("o"); typ("Gadget"); send(ENTER, 0.3)
+check("backlinks header counts unlinked", "Backlinks (0) + 1 unlinked" in text(), text()[-900:])
+check("mention listed with its words", any("Diary: " in row(y) and "gadget" in row(y) for y in range(ROWS)))
+for _ in range(3):
+    if any(" Backlinks (" in row(y) and scr.buffer[y][row(y).find(" Backlinks (") + 1].reverse
+           for y in range(ROWS)):
+        break
+    send(TAB, 0.1)
+check("hint for a selected mention", "L link it" in status(), status())
+send(ENTER, 0.3)
+hl = [(y, x) for y in range(1, 20) for x in range(37, COLS)
+      if scr.buffer[y][x].data == "g" and scr.buffer[y][x].bg != "default"]
+check("Enter opens the note scrolled to the mention, highlighted",
+      row(0)[37:].lstrip().startswith("Diary") and bool(hl), text()[:600])
+send("o"); typ("Gadget"); send(ENTER, 0.3)
+for _ in range(3):
+    if any(" Backlinks (" in row(y) and scr.buffer[y][row(y).find(" Backlinks (") + 1].reverse
+           for y in range(ROWS)):
+        break
+    send(TAB, 0.1)
+send("L", 0.5)
+check("L links the mention in the file",
+      "bought a [[gadget]] today" in open(os.path.join(vault, "Diary.md")).read())
+check("it becomes a backlink", "Backlinks (1)" in text() and "unlinked" not in text()
+      and "linked in Diary, line 42" in status(), status())
+for _ in range(3):
+    if " Notes (" in row(0) and scr.buffer[0][1].reverse:
+        break
+    send(TAB, 0.1)
+
 # new note and rename open a centred box; Esc cancels without changes
 send("n")
 long_title = "Box test \u00e9t\u00e9 \u4f1a\u8bae " + "x" * 80 + " END"

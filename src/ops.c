@@ -507,3 +507,50 @@ int ops_delete(const Vault *v, const Settings *s, size_t idx, int dry_run,
     free(dest);
     return 0;
 }
+
+int ops_link_mention(const Vault *v, const Mention *m, size_t target,
+                     char *err, size_t errlen)
+{
+    const Note *n = &v->notes[m->note], *t = &v->notes[target];
+    char *disk = read_file(n->path);
+    if (!disk) {
+        snprintf(err, errlen, "cannot read %s", n->path);
+        return -1;
+    }
+    if (strcmp(disk, n->text) != 0) {
+        snprintf(err, errlen, "%s changed since it was loaded; reload and try again",
+                 n->title);
+        free(disk);
+        return -1;
+    }
+    char *said = xstrndup(n->text + m->off, m->len);
+    const char *name = vault_resolve(v, t->title) == (long)target ? t->title : t->rel;
+    const char *ls = n->text + m->off;
+    while (ls > n->text && ls[-1] != '\n')
+        ls--;
+    while (*ls == ' ' || *ls == '\t')
+        ls++;
+    const char *pipe = *ls == '|' ? "\\|" : "|";      /* inside a table */
+
+    Buf b = {0};
+    buf_add(&b, disk, m->off);
+    buf_adds(&b, "[[");
+    /* the words as the link only if they are the title: Obsidian does not
+     * resolve aliases in links, so those get [[Title|words]] */
+    if (str_ieq(said, t->title) && vault_resolve(v, said) == (long)target) {
+        buf_adds(&b, said);
+    } else {
+        buf_adds(&b, name);
+        buf_adds(&b, pipe);
+        buf_adds(&b, said);
+    }
+    buf_adds(&b, "]]");
+    buf_adds(&b, disk + m->off + m->len);
+    int rc = write_file_atomic(n->path, b.s, b.len);
+    if (rc != 0)
+        snprintf(err, errlen, "could not write %s", n->path);
+    buf_free(&b);
+    free(said);
+    free(disk);
+    return rc;
+}

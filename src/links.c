@@ -547,3 +547,216 @@ void links_expand(const Vault *v, size_t note, Buf *out, IdxVec *map)
     if (!out->s)
         buf_add(out, "", 0);
 }
+
+/* Whether a code point continues a word, for mention boundaries. Letters and
+ * digits do; punctuation, symbols and emoji don't. CJK characters don't
+ * either: those scripts don't put spaces between words. */
+static int word_cp(unsigned cp)
+{
+    if (cp < 128)
+        return isalnum((int)cp) || cp == '_';
+    if ((cp >= 0x2000 && cp <= 0x2BFF) || (cp >= 0x3000 && cp <= 0x30FF) ||
+        (cp >= 0x3400 && cp <= 0x9FFF) || (cp >= 0xAC00 && cp <= 0xD7AF) ||
+        (cp >= 0xF900 && cp <= 0xFAFF) || (cp >= 0xFF00 && cp <= 0xFFEF) || cp >= 0x1F000)
+        return 0;
+    return cp != 0xA0;
+}
+
+/* The code point that ends just before p (p > lo). */
+static unsigned cp_before(const char *lo, const char *p)
+{
+    const char *q = p - 1;
+    while (q > lo && ((unsigned char)*q & 0xC0) == 0x80)
+        q--;
+    unsigned cp;
+    if (utf8_decode(q, &cp) == 0)
+        cp = (unsigned char)*q;
+    return cp;
+}
+
+static void push_mention(MentionVec *m, Mention x)
+{
+    if (m->len == m->cap) {
+        m->cap = m->cap ? m->cap * 2 : 16;
+        m->items = xrealloc(m->items, m->cap * sizeof *m->items);
+    }
+    m->items[m->len++] = x;
+}
+
+/* Quick test: might `s` contain any of the names, ignoring case? Uses memchr
+ * on the first byte, so most notes are ruled out at memory speed. Names that
+ * start with a non-ASCII character are always "maybe". */
+static int may_mention(const char *s, size_t len, const StrVec *names, size_t nn)
+{
+    for (size_t k = 0; k < nn; k++) {
+        unsigned char c0 = (unsigned char)names->items[k][0];
+        if (c0 >= 0x80)
+            return 1;
+        int lo = tolower(c0), up = toupper(c0);
+        for (int pass = 0; pass < (lo == up ? 1 : 2); pass++) {
+            const char *p = s, *e = s + len;
+            while ((p = memchr(p, pass ? up : lo, (size_t)(e - p))) != NULL) {
+                size_t ml;
+                if (str_istarts(p, names->items[k], &ml))
+                    return 1;
+                p++;
+            }
+        }
+    }
+    return 0;
+}
+
+void links_mentions(const Vault *v, size_t target, MentionVec *out)
+{
+    const Note *tn = &v->notes[target];
+    StrVec names = {0};
+    sv_push(&names, xstrdup(tn->title));
+    for (size_t k = 0; k < tn->aliases.len; k++)
+        if (tn->aliases.items[k][0] && !sv_has_i(&names, tn->aliases.items[k]))
+            sv_push(&names, xstrdup(tn->aliases.items[k]));
+    unsigned first[64];
+    char first_ascii[128] = {0};            /* punctuation a name starts with */
+    size_t nn = names.len < 64 ? names.len : 64;
+    for (size_t k = 0; k < nn; k++) {
+        unsigned cp;
+        if (utf8_decode(names.items[k], &cp) == 0)
+            cp = (unsigned char)names.items[k][0];
+        first[k] = fold_cp(cp);
+        if (cp < 128)
+            first_ascii[cp] = 1;
+    }
+
+    for (size_t i = 0; i < v->count; i++) {
+        if (i == target)
+            continue;
+        const Note *n = &v->notes[i];
+        const char *body = n->text + n->body_off;
+        if (!may_mention(body, strlen(body), &names, nn))
+            continue;
+        size_t line = 1;
+        for (const char *q = n->text; q < body; q++)
+            line += *q == '\n';
+        char fch = 0;
+        size_t flen = 0;
+        int ls = 1;
+        for (const char *p = body; *p; ) {
+            if (ls) {
+                ls = 0;
+                size_t run;
+                char fc = fence_at(p, &run);
+                if (fc && (!fch || (fc == fch && run >= flen))) {
+                    if (fch)
+                        fch = 0;
+                    else
+                        fch = fc, flen = run;
+                    p = next_line(p);
+                    line++;
+                    ls = 1;
+                    continue;
+                }
+                if (fch) {
+                    p = next_line(p);
+                    line++;
+                    ls = 1;
+                    continue;
+                }
+            }
+            if (*p == '\n') {
+                p++;
+                line++;
+                ls = 1;
+                continue;
+            }
+            if (*p == '`') {                    /* inline code */
+                const char *e = p + 1;
+                while (*e && *e != '\n' && *e != '`')
+                    e++;
+                p = *e == '`' ? e + 1 : p + 1;
+                continue;
+            }
+            if (p[0] == '[' && p[1] == '[') {   /* a link already */
+                const char *e = p + 2;
+                while (*e && *e != '\n' && !(e[0] == ']' && e[1] == ']'))
+                    e++;
+                p = *e == ']' ? e + 2 : p + 2;
+                continue;
+            }
+            if (*p == '[') {                    /* a Markdown link: [text](address) */
+                const char *e = p + 1;
+                while (*e && *e != '\n' && *e != ']')
+                    e++;
+                if (e[0] == ']' && e[1] == '(') {
+                    const char *z = e + 2;
+                    while (*z && *z != '\n' && *z != ')')
+                        z++;
+                    if (*z == ')') {
+                        p = z + 1;
+                        continue;
+                    }
+                }
+            }
+            if (p[0] == '#' || (p[0] == 'h' && strncmp(p, "http", 4) == 0 &&
+                                (strncmp(p + 4, "://", 3) == 0 || strncmp(p + 4, "s://", 4) == 0))) {
+                while (*p && *p != '\n' && *p != ' ' && *p != '\t')
+                    p++;                        /* a tag or a URL */
+                continue;
+            }
+            unsigned char b0 = (unsigned char)*p;
+            if (b0 < 0x80 && !isalnum(b0) && b0 != '_' && !first_ascii[b0]) {
+                p++;                            /* space or punctuation */
+                continue;
+            }
+            unsigned cp;
+            size_t cl = utf8_decode(p, &cp);
+            if (cl == 0)
+                cp = b0, cl = 1;
+            int wc = word_cp(cp);
+            if (!(wc && p > body && word_cp(cp_before(body, p)))) {
+                unsigned f = fold_cp(cp);
+                size_t best = 0;
+                for (size_t k = 0; k < nn; k++) {
+                    size_t ml;
+                    if (first[k] != f || !str_istarts(p, names.items[k], &ml) || ml <= best)
+                        continue;
+                    unsigned after;
+                    if (p[ml] && utf8_decode(p + ml, &after) && word_cp(after) &&
+                        word_cp(cp_before(p, p + ml)))
+                        continue;               /* "Idea" in "Ideas" */
+                    int crosses = 0;
+                    for (const char *z = p; z < p + ml; z++)
+                        crosses |= *z == '\n' || (z[0] == '[' && z[1] == '[') || *z == '`';
+                    if (!crosses)
+                        best = ml;
+                }
+                if (best) {
+                    push_mention(out, (Mention){ i, (size_t)(p - n->text), best, line });
+                    p += best;
+                    continue;
+                }
+            }
+            p += cl;
+            if (wc)                             /* skip the rest of the word */
+                while (*p) {
+                    unsigned char b = (unsigned char)*p;
+                    if (b < 0x80) {
+                        if (!isalnum(b) && b != '_')
+                            break;
+                        p++;
+                    } else {
+                        unsigned w;
+                        size_t l = utf8_decode(p, &w);
+                        if (l == 0 || !word_cp(w))
+                            break;
+                        p += l;
+                    }
+                }
+        }
+    }
+    sv_free(&names);
+}
+
+void mentions_free(MentionVec *m)
+{
+    free(m->items);
+    memset(m, 0, sizeof *m);
+}

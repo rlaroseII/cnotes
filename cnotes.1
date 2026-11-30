@@ -51,6 +51,13 @@ or
 Notes that link to
 .IR note .
 .TP
+.BI mentions " note"
+Unlinked mentions of
+.IR note :
+its title or an alias written as a whole word in other notes, ignoring case,
+outside links, code and tags; one per line as
+.IR note : line : text .
+.TP
 .B tags
 Each tag with the number of notes carrying it.
 .TP
@@ -167,6 +174,12 @@ note when nothing matches.
 .TP
 .B Enter
 Notes: edit. Backlinks: jump. Links: follow, creating a missing note.
+.TP
+.B L
+In the backlinks pane, below the backlinks, are the unlinked mentions:
+places that name the note (its title or an alias) in plain text.
+.B L
+turns the selected one into a link; Enter shows it in its note.
 .TP
 .B /
 Search text or

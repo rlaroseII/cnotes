@@ -54,6 +54,7 @@ program (needs pyte and Pillow).
     e             edit                         n / N            new note / from template
     d             today's daily note           R                rename + update links
     D             delete (to .trash; asks)     a                tasks; x ticks one off
+    L             backlinks pane: link the selected unlinked mention
     r             reload                       q                quit
 In the quick switcher, Enter opens the top match, or creates the note if
 nothing matches. In prompts, Ctrl-U clears the line.
@@ -64,6 +65,7 @@ nothing matches. In prompts, Ctrl-U clears the line.
       search QUERY               text matches as note:line:text, or #tag
       links NOTE                 outgoing links: note, (missing) or (attachment)
       backlinks NOTE             notes linking to NOTE
+      mentions NOTE              unlinked mentions: NOTE named in plain text, as note:line:text
       tags                       tag<TAB>count
       daily                      create today's daily note if needed, print path
       new NAME [--template T]    create (or find) a note, print path
@@ -129,7 +131,8 @@ Heading and block links work as in Obsidian: `[[Note#Heading]]` and
 `[[Note#^id]]` open the note at that spot, `[[#Heading]]` jumps within the
 note, and an embed on its own line, `![[Note]]` or `![[Note#Heading]]`, shows
 the embedded text in the preview (nested up to three deep). `cnotes check`
-reports links to headings and blocks that don't exist.
+reports links to headings and blocks that don't exist. Below the backlinks the pane lists unlinked mentions (the
+note's title or an alias in plain text elsewhere); `L` turns one into a link.
 
 Templates support `{{title}}`, `{{date}}`, `{{time}}`, `{{date:FORMAT}}` and
 `{{time:FORMAT}}`. Links to attachments (`![[image.png]]`, PDFs, canvases) are

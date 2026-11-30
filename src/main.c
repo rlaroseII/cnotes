@@ -39,6 +39,7 @@ static void usage(FILE *f)
           "                            print as note:line:text\n"
           "  links NOTE                outgoing links and what they resolve to\n"
           "  backlinks NOTE            notes that link to NOTE\n"
+          "  mentions NOTE             places that name NOTE without linking to it\n"
           "  tags                      tags with note counts\n"
           "  daily                     create today's daily note if needed, print path\n"
           "  new NAME [--template T]   create a note (or find it), print path\n"
@@ -286,6 +287,61 @@ static int cmd_backlinks(const Ctx *c, const Vault *v)
     if (c->json)
         puts("]");
     iv_free(&back);
+    return 0;
+}
+
+/* The line around offset off in text, without leading spaces or "\r". */
+static void line_around(const char *text, size_t off, const char **lo, size_t *len)
+{
+    const char *s = text + off, *e = s;
+    while (s > text && s[-1] != '\n')
+        s--;
+    while (*e && *e != '\n')
+        e++;
+    while (s < e && (*s == ' ' || *s == '\t'))
+        s++;
+    while (e > s && (e[-1] == '\r' || e[-1] == ' '))
+        e--;
+    *lo = s;
+    *len = (size_t)(e - s);
+}
+
+static int cmd_mentions(const Ctx *c, const Vault *v)
+{
+    if (need_args(c, 1, "mentions") != 0)
+        return 2;
+    long i = need_note(v, c->argv[0]);
+    if (i < 0)
+        return 1;
+    MentionVec mv = {0};
+    links_mentions(v, (size_t)i, &mv);
+    if (c->json)
+        putchar('[');
+    for (size_t k = 0; k < mv.len; k++) {
+        const Mention *x = &mv.items[k];
+        const Note *n = &v->notes[x->note];
+        const char *lo;
+        size_t len;
+        line_around(n->text, x->off, &lo, &len);
+        char *ln = xstrndup(lo, len), *said = xstrndup(n->text + x->off, x->len);
+        if (c->json) {
+            if (k)
+                putchar(',');
+            putchar('{');
+            jkey("note", 1); jstr(n->rel);
+            printf(",\"line\":%zu", x->line);
+            jkey("text", 0); jstr(said);
+            jkey("context", 0); jstr(ln);
+            putchar('}');
+        } else {
+            printf("%s:%zu: %s\n", n->rel, x->line, ln);
+        }
+        free(ln);
+        free(said);
+    }
+    if (c->json)
+        puts("]");
+    mentions_free(&mv);
     return 0;
 }
 
@@ -966,6 +1022,7 @@ static const struct {
 } COMMANDS[] = {
     { "list", cmd_list },         { "search", cmd_search },
     { "links", cmd_links },       { "backlinks", cmd_backlinks },
+    { "mentions", cmd_mentions },
     { "tags", cmd_tags },         { "daily", cmd_daily },
     { "new", cmd_new },           { "rename", cmd_rename },
     { "delete", cmd_delete },

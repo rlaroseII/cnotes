@@ -24,7 +24,7 @@ enum { FOCUS_LIST, FOCUS_BACK, FOCUS_LINKS, FOCUS_COUNT };
 enum { MODE_NORMAL, MODE_SEARCH, MODE_NEW, MODE_RENAME, MODE_PICK, MODE_SWITCH,
        MODE_HELP, MODE_DELETE, MODE_AGENDA };
 enum { CP_LINK = 1, CP_MISSING, CP_HEAD, CP_CODE, CP_LIST, CP_HIT };
-enum { STYLE_PLAIN, STYLE_MISSING, STYLE_ATTACH };
+enum { STYLE_PLAIN, STYLE_MISSING, STYLE_ATTACH, STYLE_MENTION };
 
 #define CTRL(c) ((c) & 0x1f)
 
@@ -36,6 +36,7 @@ typedef struct {
     IdxVec viewhits;        /* text query: match count per row of `view` */
     size_t sel;             /* selected row in `view` */
     IdxVec back;            /* notes linking to the current note */
+    MentionVec ment;        /* unlinked mentions of it, listed after `back` */
     size_t bsel, lsel;      /* selection in backlinks / links panes */
     size_t pscroll;         /* preview scroll, in wrapped rows */
     Buf disp;               /* the note as the preview shows it: embeds filled in */
@@ -120,6 +121,7 @@ static void refilter(App *a)
 static void recompute(App *a)
 {
     a->back.len = 0;
+    a->ment.len = 0;
     a->hits.len = 0;
     a->bsel = a->lsel = a->pscroll = 0;
     a->scroll_to_hit = 0;
@@ -129,6 +131,7 @@ static void recompute(App *a)
     if (!n)
         return;
     links_backlinks(&a->vault, a->view.items[a->sel], &a->back);
+    links_mentions(&a->vault, a->view.items[a->sel], &a->ment);
     links_expand(&a->vault, a->view.items[a->sel], &a->disp, &a->dmap);
     if (text_query(a)) {
         search_hits(a->disp.s, a->query, &a->hits);
@@ -749,8 +752,31 @@ static const char *label_list(const App *a, size_t i, int *style)
 
 static const char *label_back(const App *a, size_t i, int *style)
 {
-    (void)style;
-    return note_label(&a->vault.notes[a->back.items[i]]);
+    if (i < a->back.len)
+        return note_label(&a->vault.notes[a->back.items[i]]);
+    static char buf[700];
+    const Mention *m = &a->ment.items[i - a->back.len];
+    const Note *n = &a->vault.notes[m->note];
+    const char *s = n->text + m->off, *ls = s;
+    while (ls > n->text && ls[-1] != '\n')
+        ls--;
+    while (*ls == ' ' || *ls == '\t')
+        ls++;
+    const char *from = ls, *dots = "";
+    if (s - ls > 16) {                      /* start a few words before it */
+        from = s - 12;
+        while (from > ls && ((unsigned char)*from & 0xC0) == 0x80)
+            from--;
+        while (from < s && from[-1] != ' ')
+            from++;
+        dots = "\xE2\x80\xA6";               /* … */
+    }
+    const char *e = from;
+    while (*e && *e != '\n' && *e != '\r' && e - from < 300)
+        e++;
+    snprintf(buf, sizeof buf, "%s: %s%.*s", note_label(n), dots, (int)(e - from), from);
+    *style = STYLE_MENTION;
+    return buf;
 }
 
 static const char *label_link(const App *a, size_t i, int *style)
@@ -777,8 +803,11 @@ static const char *label_tag(const App *a, size_t i, int *style)
 static void draw_pane(const App *a, int y, int x, int w, int h, const char *title,
                       size_t count, size_t sel, int focused, LabelFn label)
 {
-    char head[96];
-    snprintf(head, sizeof head, " %s (%zu)", title, count);
+    char head[160];
+    if (strchr(title, '('))                 /* caller wrote the count itself */
+        snprintf(head, sizeof head, " %s", title);
+    else
+        snprintf(head, sizeof head, " %s (%zu)", title, count);
     int hattr = A_BOLD | (focused ? A_REVERSE : 0);
     attron(hattr);
     mvprintw(y, x, "%*s", w, "");
@@ -798,7 +827,7 @@ static void draw_pane(const App *a, int y, int x, int w, int h, const char *titl
             attr |= focused ? A_REVERSE : A_UNDERLINE;
         if (style == STYLE_MISSING)
             attr |= COLOR_PAIR(CP_MISSING) | A_DIM;
-        else if (style == STYLE_ATTACH)
+        else if (style == STYLE_ATTACH || style == STYLE_MENTION)
             attr |= A_DIM;
         attron(attr);
         mvprintw(y + 1 + r, x, "%*s", w, "");
@@ -893,6 +922,7 @@ static const char *const HELP[] = {
     "Move",
     "  j/k, arrows      move in the focused pane",
     "  Tab, Shift-Tab   switch pane: notes, backlinks, links",
+    "  L                backlinks: link the selected unlinked mention",
     "  PgUp, PgDn       scroll the preview",
     "  o, Ctrl-P        quick switcher: type to fuzzy-find a note",
     "  Enter            notes: edit   backlinks: jump   links: follow",
@@ -1269,7 +1299,12 @@ static void draw(App *a, int *cy, int *cx)
     mvhline(1 + L.pv_h, L.rx, ACS_HLINE, L.rw);
 
     int by = 2 + L.pv_h, half = L.rw / 2;
-    draw_pane(a, by, L.rx, half, L.bh, "Backlinks", a->back.len, a->bsel,
+    char bhead[96];
+    if (a->ment.len)
+        snprintf(bhead, sizeof bhead, "Backlinks (%zu) + %zu unlinked", a->back.len, a->ment.len);
+    else
+        snprintf(bhead, sizeof bhead, "Backlinks (%zu)", a->back.len);
+    draw_pane(a, by, L.rx, half, L.bh, bhead, a->back.len + a->ment.len, a->bsel,
               a->focus == FOCUS_BACK, label_back);
     mvvline(by, L.rx + half, ACS_VLINE, L.bh);
     draw_pane(a, by, L.rx + half + 1, L.rw - half - 1, L.bh, "Links",
@@ -1299,6 +1334,9 @@ static void draw(App *a, int *cy, int *cx)
     default:
         if (a->msg[0])
             snprintf(bar, sizeof bar, " %s", a->msg);
+        else if (a->focus == FOCUS_BACK && a->bsel >= a->back.len && a->ment.len)
+            snprintf(bar, sizeof bar,
+                     " unlinked mention: Enter go to it  L link it  Tab next pane  ? more keys");
         else if (a->query[0])
             snprintf(bar, sizeof bar, " filter: %s  (%zu)  Esc clears  / edit  ? help",
                      a->query, a->view.len);
@@ -1360,7 +1398,7 @@ static void move_selection(App *a, int delta)
 {
     size_t *sel, count;
     switch (a->focus) {
-    case FOCUS_BACK:  sel = &a->bsel; count = a->back.len; break;
+    case FOCUS_BACK:  sel = &a->bsel; count = a->back.len + a->ment.len; break;
     case FOCUS_LINKS: sel = &a->lsel; count = current(a) ? current(a)->nrefs : 0; break;
     default:
         if (a->tagview) {
@@ -1402,6 +1440,46 @@ static void scroll_preview(App *a, int dir)
         a->pscroll = a->pscroll > step ? a->pscroll - step : 0;
 }
 
+/* Opens the note with the selected mention, scrolled to it and highlighted. */
+static void go_to_mention(App *a)
+{
+    Mention m = a->ment.items[a->bsel - a->back.len];
+    select_note(a, m.note);
+    size_t off = links_map_offset(&a->dmap, m.off);
+    a->hits.len = 0;
+    iv_push(&a->hits, off);
+    iv_push(&a->hits, off + m.len);
+    a->scroll_to_hit = 1;
+}
+
+/* L: turns the selected unlinked mention into a link. */
+static void link_mention(App *a)
+{
+    if (a->focus != FOCUS_BACK || a->bsel < a->back.len ||
+        a->bsel >= a->back.len + a->ment.len) {
+        snprintf(a->msg, sizeof a->msg,
+                 "L links an unlinked mention: pick one in the Backlinks pane first");
+        return;
+    }
+    const Mention m = a->ment.items[a->bsel - a->back.len];
+    const Note *n = current(a);
+    char *keep = xstrdup(n->rel);
+    char *where = xstrdup(note_label(&a->vault.notes[m.note]));
+    char err[400] = "";
+    if (ops_link_mention(&a->vault, &m, a->view.items[a->sel], err, sizeof err) != 0) {
+        snprintf(a->msg, sizeof a->msg, "%s", err);
+    } else {
+        size_t j = a->bsel - a->back.len;   /* the next mention takes its place */
+        reload(a, keep);
+        a->focus = FOCUS_BACK;
+        size_t total = a->back.len + a->ment.len;
+        a->bsel = a->back.len + j < total ? a->back.len + j : total ? total - 1 : 0;
+        snprintf(a->msg, sizeof a->msg, "linked in %s, line %zu", where, m.line);
+    }
+    free(keep);
+    free(where);
+}
+
 static void activate(App *a)
 {
     const Note *n = current(a);
@@ -1422,6 +1500,8 @@ static void activate(App *a)
     case FOCUS_BACK:
         if (a->bsel < a->back.len)
             select_note(a, a->back.items[a->bsel]);
+        else if (a->bsel < a->back.len + a->ment.len)
+            go_to_mention(a);
         break;
     case FOCUS_LINKS:
         follow_link(a);
@@ -1558,6 +1638,9 @@ static int key_normal(App *a, int ch)
     case 'D':
         ask_delete(a);
         break;
+    case 'L':
+        link_mention(a);
+        break;
     case 'R':
         if (current(a)) {
             const Note *n = current(a);
@@ -1678,6 +1761,7 @@ int tui_run(const char *root, const Settings *set)
     iv_free(&a.view);
     iv_free(&a.viewhits);
     iv_free(&a.back);
+    mentions_free(&a.ment);
     iv_free(&a.hits);
     buf_free(&a.disp);
     iv_free(&a.dmap);

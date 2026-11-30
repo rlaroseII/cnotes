@@ -356,6 +356,15 @@ has   "missing own heading"      "$E" "broken: Home:3: [[#Gone]] (no such headin
 has   "only those three"         "$E" "3 broken links"
 has   "reason in --json"         "$(./cnotes --vault "$T/hl" check --json 2>/dev/null)" '"target":"Plan#Nope","reason":"no such heading"'
 
+# unlinked mentions
+mkdir -p "$T/mn"
+printf '# Plan\n' > "$T/mn/Plan.md"
+printf 'about the plan\n[[Plan]] and `Plan`\nPlans, #plan\n' > "$T/mn/Week.md"
+M=$(./cnotes --vault "$T/mn" mentions Plan)
+[ "$M" = "Week:1: about the plan" ] && ok "mentions lists plain-text mentions only" || bad "mentions: '$M'"
+has  "mentions --json"          "$(./cnotes --vault "$T/mn" mentions Plan --json)" '"line":1,"text":"plan","context":"about the plan"'
+json "mentions --json valid"    "$(./cnotes --vault "$T/mn" mentions Plan --json)"
+
 # repeating tasks and routines
 mkdir -p "$T/rp"
 cat > "$T/rp/Life.md" <<'EOF2'

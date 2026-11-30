@@ -235,6 +235,11 @@ open(os.path.join(hv, "Week.md"), "w").write(
 r = subprocess.run(["./cnotes", "--vault", hv, "check"], capture_output=True, text=True)
 check("5", "heading, block and embed examples all resolve", "0 broken links" in r.stderr, r.stdout + r.stderr)
 
+open(os.path.join(hv, "Errands.md"), "w").write("pick up groceries on the way\n")
+r = subprocess.run(["./cnotes", "--vault", hv, "mentions", "Groceries"], capture_output=True, text=True)
+check("5", "plain 'groceries' is an unlinked mention", r.stdout == "Errands:1: pick up groceries on the way\n",
+      r.stdout + r.stderr)
+
 # 9. The task example in the guide: two open tasks, one dated, one done
 guide = open("docs/GUIDE.md").read()
 sec9 = guide.split("## 9. Tasks and reminders", 1)[1]

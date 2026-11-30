@@ -11,6 +11,12 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - **Embeds.** A line that is just `![[Note]]`, `![[Note#Heading]]` or
   `![[Note#^id]]` shows that text in the preview, nested up to three deep.
 - `cnotes check` reports links to headings and blocks that don't exist.
+- **Unlinked mentions.** Under the backlinks, the Backlinks pane lists places
+  that name the note in plain text without linking to it (its title or an
+  alias, as a whole word, ignoring case; not in code, links or tags). Enter
+  shows the mention in its note, highlighted; `L` turns it into a link,
+  keeping the words (`[[plan]]`, or `[[Plan|Big Plan]]` for an alias).
+- `cnotes mentions NOTE [--json]` lists unlinked mentions.
 - **Things that repeat.** `[repeat:: every day]`, or `🔁 every day` as
   Obsidian's Tasks plugin writes it.
   - A **repeating task** has a due date: ticking it off marks it done with

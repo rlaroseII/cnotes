@@ -139,6 +139,12 @@ Now `Groceries` is selected, and its **Backlinks** pane lists `Welcome`. You
 never wrote anything in Groceries about Welcome; cnotes found the link the other
 way round. Press `Enter` on a backlink to jump to that note.
 
+Below the backlinks, dimmed, come **unlinked mentions**: places where another
+note says "groceries" in plain words without linking to it. They are worth a
+look: often a link belongs there. Select one and press `Enter` to see it in its
+note, or `L` to turn the words into a link, `[[groceries]]`, right there. The
+pane's title counts them: `Backlinks (1) + 2 unlinked`.
+
 Other ways to write a link:
 
 | You write | It links to | It reads as |
@@ -533,6 +539,7 @@ what you expected, and what happened.
 | `j` `k` or arrows | move |
 | `Tab`, `Shift-Tab` | next or previous pane: notes, backlinks, links |
 | `Enter` | notes: edit · backlinks: go there · links: follow or create |
+| `L` | backlinks: turn the selected unlinked mention into a link |
 | `e` | edit the selected note |
 | `n` | new note (`folder/Name` makes the folder) |
 | `N` | new note from a template |

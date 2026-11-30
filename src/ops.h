@@ -5,6 +5,7 @@
 #include <time.h>
 
 #include "config.h"
+#include "links.h"
 #include "vault.h"
 
 /*
@@ -80,5 +81,14 @@ typedef struct {
  */
 int ops_delete(const Vault *v, const Settings *s, size_t idx, int dry_run,
                DeleteReport *rep, char *err, size_t errlen);
+
+/*
+ * Turns an unlinked mention into a link to notes[target]: "[[Text]]" when the
+ * mentioned text is the note's title (in any case), else "[[Title|Text]]", as
+ * Obsidian links an alias (the path replaces the title if it is shared). Refuses if the file changed since it was loaded.
+ * Reload the vault afterwards. Returns 0 on success.
+ */
+int ops_link_mention(const Vault *v, const Mention *m, size_t target,
+                     char *err, size_t errlen);
 
 #endif

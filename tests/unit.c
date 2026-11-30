@@ -8,6 +8,7 @@
 #include "datefmt.h"
 #include "json.h"
 #include "links.h"
+#include "ops.h"
 #include "recur.h"
 #include "search.h"
 
@@ -267,6 +268,92 @@ static void test_anchors(void)
     rmdir(dir);
 }
 
+static char *slurp(const char *dir, const char *name)
+{
+    char p[512];
+    snprintf(p, sizeof p, "%s/%s.md", dir, name);
+    return read_file(p);
+}
+
+static void test_mentions(void)
+{
+    char dir[] = "/tmp/cnotes-unit-XXXXXX";
+    if (!mkdtemp(dir)) {
+        CHECK(0, "mkdtemp");
+        return;
+    }
+    write_note(dir, "Plan", "---\naliases: [Big Plan]\n---\n# Plan\nthe plan itself\n");
+    write_note(dir, "Notes",
+               "---\nsummary: Plan\n---\n"
+               "The plan. [[Plan]] `Plan` #plan Plans planning airplane PLAN!\n"
+               "The Big Plan [Plan](Plan.md) http://x/Plan\n"
+               "```\nPlan\n```\n"
+               "| a | Big Plan |\n"
+               "caf\xC3\xA9 Plan\xC3\xA9 \xC3\xA9Plan (Plan)\n");
+    Vault v;
+    vault_load(&v, dir);
+    long plan = vault_resolve(&v, "Plan"), notes = vault_resolve(&v, "Notes");
+    MentionVec mv = {0};
+    links_mentions(&v, (size_t)plan, &mv);
+    const char *want[] = { "plan", "PLAN", "Big Plan", "Big Plan", "Plan" };
+    size_t lines[] = { 4, 4, 5, 9, 10 };
+    CHECK(mv.len == 5, "5 mentions, got %zu", mv.len);
+    for (size_t k = 0; k < mv.len && k < 5; k++) {
+        const Mention *m = &mv.items[k];
+        CHECK(m->note == (size_t)notes && m->len == strlen(want[k]) &&
+              strncmp(v.notes[notes].text + m->off, want[k], m->len) == 0 && m->line == lines[k],
+              "mention %zu: '%.*s' line %zu", k, (int)m->len, v.notes[notes].text + m->off, m->line);
+    }
+
+    /* linking: the words are kept; an alias needs the title; a table needs \| */
+    char err[300];
+    int rc = ops_link_mention(&v, &mv.items[3], (size_t)plan, err, sizeof err);
+    char *after = slurp(dir, "Notes");
+    CHECK(rc == 0 && strstr(after, "| a | [[Plan\\|Big Plan]] |"), "table mention linked: %s", after);
+    free(after);
+    vault_free(&v);
+    mentions_free(&mv);
+
+    vault_load(&v, dir);
+    links_mentions(&v, (size_t)vault_resolve(&v, "Plan"), &mv);
+    CHECK(mv.len == 4, "one fewer mention after linking (%zu)", mv.len);
+    rc = ops_link_mention(&v, &mv.items[0], (size_t)vault_resolve(&v, "Plan"), err, sizeof err);
+    after = slurp(dir, "Notes");
+    CHECK(rc == 0 && strstr(after, "The [[plan]]. [[Plan]]"), "own words kept: %s", after);
+    free(after);
+    write_note(dir, "Notes", "changed on disk\n");
+    rc = ops_link_mention(&v, &mv.items[2], (size_t)vault_resolve(&v, "Plan"), err, sizeof err);
+    CHECK(rc != 0 && strstr(err, "changed since"), "refuses when the file changed: %s", err);
+    mentions_free(&mv);
+    vault_free(&v);
+
+    vault_load(&v, dir);
+    links_mentions(&v, (size_t)vault_resolve(&v, "Plan"), &mv);
+    long nt = vault_resolve(&v, "Notes");
+    /* alias outside a table */
+    write_note(dir, "Notes", "see the Big Plan\n");
+    vault_free(&v);
+    mentions_free(&mv);
+    vault_load(&v, dir);
+    links_mentions(&v, (size_t)vault_resolve(&v, "Plan"), &mv);
+    CHECK(mv.len == 1, "alias mention (%zu)", mv.len);
+    if (mv.len)
+        ops_link_mention(&v, &mv.items[0], (size_t)vault_resolve(&v, "Plan"), err, sizeof err);
+    after = slurp(dir, "Notes");
+    CHECK(strcmp(after, "see the [[Plan|Big Plan]]\n") == 0, "alias linked via title: %s", after);
+    free(after);
+    (void)nt;
+    mentions_free(&mv);
+    vault_free(&v);
+    const char *names[] = { "Plan", "Notes" };
+    for (int i = 0; i < 2; i++) {
+        char p[512];
+        snprintf(p, sizeof p, "%s/%s.md", dir, names[i]);
+        unlink(p);
+    }
+    rmdir(dir);
+}
+
 static void test_search(void)
 {
     IdxVec h = {0};
@@ -444,6 +531,7 @@ int main(void)
     test_casefold();
     test_recur();
     test_anchors();
+    test_mentions();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }
