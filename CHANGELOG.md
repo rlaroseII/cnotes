@@ -23,6 +23,10 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   match. In the preview a bar marks the current line, `v` selects from it,
   `:20` jumps to line 20 and `:5-15` selects lines 5 to 15; `y` copies
   selected lines as written in the file.
+- **Copying several chunks at once.** In the preview `+` keeps the selection
+  (or the current line) as a chunk, in its own colour, and `y` copies all
+  kept chunks top to bottom with a blank line between them. `+` on a kept
+  chunk drops it, Esc drops them all; `:5-15 20-25 40` keeps several at once.
 - `cnotes trash [--json]` lists deleted notes; `cnotes restore NOTE [AS]
   [--dry-run]` puts one back. Both are in the shell completion.
 

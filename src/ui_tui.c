@@ -23,7 +23,7 @@
 enum { FOCUS_LIST, FOCUS_PREVIEW, FOCUS_BACK, FOCUS_LINKS, FOCUS_COUNT };
 enum { MODE_NORMAL, MODE_SEARCH, MODE_NEW, MODE_RENAME, MODE_PICK, MODE_SWITCH,
        MODE_HELP, MODE_DELETE, MODE_AGENDA, MODE_GOTO };
-enum { CP_LINK = 1, CP_MISSING, CP_HEAD, CP_CODE, CP_LIST, CP_HIT };
+enum { CP_LINK = 1, CP_MISSING, CP_HEAD, CP_CODE, CP_LIST, CP_HIT, CP_KEPT };
 enum { STYLE_PLAIN, STYLE_MISSING, STYLE_ATTACH, STYLE_MENTION };
 
 #define CTRL(c) ((c) & 0x1f)
@@ -61,6 +61,7 @@ typedef struct {
     int zoom;               /* z: the note fills the window */
     int selecting;          /* v: lines selected in the preview */
     size_t sel_anchor;      /* where the selection started (a preview line) */
+    IdxVec kept;            /* +: chunks kept for y, as pairs of preview lines */
     size_t cur;             /* the cursor line in the preview */
     IdxVec lnum;            /* each preview line's line in the file, 0 if none */
     int numbers;            /* # : line numbers shown */
@@ -247,6 +248,7 @@ static void recompute(App *a)
     a->bsel = a->lsel = a->pscroll = 0;
     a->cur = 0;
     a->selecting = 0;
+    a->kept.len = 0;
     a->scroll_to_hit = 0;
     buf_free(&a->disp);
     a->dmap.len = 0;
@@ -294,6 +296,7 @@ static void trash_load(App *a)
     a->pscroll = 0;
     a->cur = 0;
     a->selecting = 0;
+    a->kept.len = 0;
     const TrashItem *t = trash_cur(a);
     if (!t)
         return;
@@ -1322,8 +1325,9 @@ static const char *const HELP[] = {
     "  Tab, Shift-Tab   switch pane: notes, backlinks, links",
     "  L                backlinks: link the selected unlinked mention",
     "  \xE2\x86\x92 \xE2\x86\x90             into the note's text and back: \xE2\x86\x91\xE2\x86\x93 move, v select,",
-    "                   y copy, z full screen",
-    "  # :              line numbers on/off; :20 goes to line 20, :5-15 selects",
+    "                   y copy, + keep chunks to copy together, z full screen",
+    "  # :              line numbers on/off; :20 goes to line 20, :5-15 selects,",
+    "                   :5-15 20-25 40 keeps those chunks for y",
     "  T                the trash: Enter puts a note back, D deletes it for good",
     "  u                undo the last delete",
     "  p                all properties, with counts and types (Enter: notes with it,",
@@ -1569,12 +1573,20 @@ static void draw_text_pane(App *a, const IdxVec *hits, int y0, int x0, int w, in
     g_gutter = 0;
     if (a->focus != FOCUS_PREVIEW && !a->zoom)
         return;
+    size_t first, last, f2, l2;
+    for (size_t i = 0; i + 1 < a->kept.len; i += 2) {      /* kept chunks */
+        line_rows(a, a->kept.items[i], &first, &l2);
+        line_rows(a, a->kept.items[i + 1], &f2, &last);
+        for (size_t r = first; r <= last; r++)
+            if (r >= a->pscroll && r < a->pscroll + (size_t)h)
+                mvchgat(y0 + (int)(r - a->pscroll), x0, w,
+                        has_colors() ? A_NORMAL : A_UNDERLINE, has_colors() ? CP_KEPT : 0, NULL);
+    }
     size_t lo = a->cur, hi = a->cur;
     if (a->selecting) {
         lo = a->sel_anchor < a->cur ? a->sel_anchor : a->cur;
         hi = a->sel_anchor < a->cur ? a->cur : a->sel_anchor;
     }
-    size_t first, last, f2, l2;
     line_rows(a, lo, &first, &l2);
     line_rows(a, hi, &f2, &last);
     for (size_t r = first; r <= last; r++)
@@ -1833,10 +1845,15 @@ status:;
             snprintf(bar, sizeof bar, " %s", a->msg);
         else if (a->selecting)
             snprintf(bar, sizeof bar,
-                     " selecting lines: \xE2\x86\x91\xE2\x86\x93 extend  y copy them  Esc cancel");
+                     " selecting lines: \xE2\x86\x91\xE2\x86\x93 extend  + keep, pick another  "
+                     "y copy  Esc cancel");
+        else if (a->kept.len && (a->focus == FOCUS_PREVIEW || a->zoom))
+            snprintf(bar, sizeof bar,
+                     " %zu chunk%s kept: v and + add more, + on one drops it  y copies them  Esc clears",
+                     a->kept.len / 2, a->kept.len > 2 ? "s" : "");
         else if (a->mode == MODE_NORMAL && a->focus == FOCUS_PREVIEW && !a->zoom)
             snprintf(bar, sizeof bar,
-                     " \xE2\x86\x91\xE2\x86\x93 move  v select  :5-15 lines  y copy  # numbers  "
+                     " \xE2\x86\x91\xE2\x86\x93 move  v select  + keep  :5-15 lines  y copy  # numbers  "
                      "z full screen  \xE2\x86\x90 back  Enter edit");
         else if (a->zoom)
             snprintf(bar, sizeof bar,
@@ -2060,61 +2077,143 @@ static char *clean_text(const char *lo, const char *hi)
     return buf_take(&b);
 }
 
-/* :20 puts the cursor on line 20 of the file; :5-15 (or 5,15) selects
- * lines 5 to 15. Numbers are the file's, as Vim shows them. */
-static void goto_lines(App *a, const char *spec)
+/* The preview lines that show file lines from..to (*first..*last). Returns
+ * 0, or -1 if the note has no such line (*most: how many it has). */
+static int map_lines(const App *a, long from, long to, size_t *first, size_t *last,
+                     size_t *most)
 {
-    char *end;
-    while (*spec == ' ' || *spec == ':')
-        spec++;
-    long from = strtol(spec, &end, 10), to = from;
-    while (*end == ' ')
-        end++;
-    if (*end == '-' || *end == ',') {
-        to = strtol(end + 1, &end, 10);
-        while (*end == ' ')
-            end++;
-    }
-    if (from < 1 || to < from || *end) {
-        snprintf(a->msg, sizeof a->msg, "type a line, like 20, or lines, like 5-15");
-        return;
-    }
-    size_t n = line_count(preview_text(a)), first = (size_t)-1, last = (size_t)-1, most = 0;
+    size_t n = line_count(preview_text(a));
+    *first = *last = (size_t)-1;
+    *most = 0;
     for (size_t k = 0; k < n; k++) {
         size_t l = file_line(a, k);
-        if (l > most)
-            most = l;
-        if (l && l >= (size_t)from && first == (size_t)-1)
-            first = k;
+        if (l > *most)
+            *most = l;
+        if (l && l >= (size_t)from && *first == (size_t)-1)
+            *first = k;
         if (l && l <= (size_t)to)
-            last = k;
+            *last = k;
     }
-    if (first == (size_t)-1 || (size_t)from > most) {
-        snprintf(a->msg, sizeof a->msg, "the note has %zu line%s", most, most == 1 ? "" : "s");
+    if (*first == (size_t)-1 || (size_t)from > *most)
+        return -1;
+    if (*last == (size_t)-1 || *last < *first)
+        *last = *first;
+    return 0;
+}
+
+/* Keeps the chunk lo..hi for y, or drops it if it is already kept. */
+static int toggle_kept(App *a, size_t lo, size_t hi)
+{
+    for (size_t i = 0; i + 1 < a->kept.len; i += 2)
+        if (a->kept.items[i] == lo && a->kept.items[i + 1] == hi) {
+            memmove(a->kept.items + i, a->kept.items + i + 2,
+                    (a->kept.len - i - 2) * sizeof *a->kept.items);
+            a->kept.len -= 2;
+            return 0;
+        }
+    iv_push(&a->kept, lo);
+    iv_push(&a->kept, hi);
+    return 1;
+}
+
+/* +: keeps the selection (or the cursor line) as a chunk for y, so several
+ * pieces of the note can be copied at once. */
+static void keep_chunk(App *a)
+{
+    size_t lo = a->cur, hi = a->cur;
+    if (a->selecting) {
+        lo = a->sel_anchor < a->cur ? a->sel_anchor : a->cur;
+        hi = a->sel_anchor < a->cur ? a->cur : a->sel_anchor;
+    }
+    a->selecting = 0;
+    int added = toggle_kept(a, lo, hi);
+    size_t n = a->kept.len / 2;
+    if (added)
+        snprintf(a->msg, sizeof a->msg, "%zu chunk%s kept: v selects another, + keeps it, "
+                 "y copies them all", n, n == 1 ? "" : "s");
+    else
+        snprintf(a->msg, sizeof a->msg, "chunk dropped: %zu kept", n);
+}
+
+/* :20 jumps to line 20; :5-15 (or :5,15) selects lines 5 to 15; several,
+ * like :5-15 20-25 40, are kept as chunks for y. Numbers are the file's. */
+static void goto_lines(App *a, const char *spec)
+{
+    long from[32], to[32];
+    int n = 0;
+    const char *p = spec;
+    for (;;) {
+        while (*p == ' ' || *p == ':')
+            p++;
+        if (!*p)
+            break;
+        char *end;
+        if (n == 32 || !isdigit((unsigned char)*p))
+            goto bad;
+        from[n] = to[n] = strtol(p, &end, 10);
+        const char *q = end;
+        while (*q == ' ')
+            q++;
+        if (*q == '-' || *q == ',') {
+            q++;
+            while (*q == ' ')
+                q++;
+            if (!isdigit((unsigned char)*q))
+                goto bad;
+            to[n] = strtol(q, &end, 10);
+        }
+        if (from[n] < 1 || to[n] < from[n] || (*end && *end != ' '))
+            goto bad;
+        p = end;
+        n++;
+    }
+    if (n == 0)
+        goto bad;
+    size_t first[32], last[32], most;
+    for (int i = 0; i < n; i++)
+        if (map_lines(a, from[i], to[i], &first[i], &last[i], &most) < 0) {
+            snprintf(a->msg, sizeof a->msg, "the note has %zu line%s", most, most == 1 ? "" : "s");
+            return;
+        }
+    a->focus = FOCUS_PREVIEW;
+    a->selecting = 0;
+    if (n > 1) {                            /* several: keep them all */
+        a->kept.len = 0;
+        Buf m = {0};
+        for (int i = 0; i < n; i++) {
+            toggle_kept(a, first[i], last[i]);
+            char r[48];
+            snprintf(r, sizeof r, to[i] > from[i] ? "%s%ld-%ld" : "%s%ld", i ? ", " : "",
+                     from[i], to[i]);
+            buf_adds(&m, r);
+        }
+        a->cur = first[0];
+        show_cursor_line(a);
+        snprintf(a->msg, sizeof a->msg, "kept lines %s: y copies them", m.s);
+        buf_free(&m);
         return;
     }
-    if (last == (size_t)-1 || last < first)
-        last = first;
-    a->focus = FOCUS_PREVIEW;
-    if (to == from) {
-        a->selecting = 0;
-        a->cur = first;
+    if (to[0] == from[0]) {
+        a->cur = first[0];
         show_cursor_line(a);
         return;
     }
     a->selecting = 1;
-    a->sel_anchor = first;
-    a->cur = last;
+    a->sel_anchor = first[0];
+    a->cur = last[0];
     show_cursor_line(a);
     size_t top, bottom;                     /* and the start in view too, if it fits */
-    line_rows(a, first, &top, &bottom);
+    line_rows(a, first[0], &top, &bottom);
     int w, h;
     preview_size(a, &w, &h);
     size_t lt, lb;
-    line_rows(a, last, &lt, &lb);
+    line_rows(a, last[0], &lt, &lb);
     if (lb - top < (size_t)h)
         a->pscroll = top < a->pscroll ? top : a->pscroll;
-    snprintf(a->msg, sizeof a->msg, "lines %ld-%ld selected: y copies them", from, to);
+    snprintf(a->msg, sizeof a->msg, "lines %ld-%ld selected: y copies them", from[0], to[0]);
+    return;
+bad:
+    snprintf(a->msg, sizeof a->msg, "type a line, like 20, lines, like 5-15, or several, like 5-15 40");
 }
 
 static int on_path(const char *cmd)
@@ -2191,39 +2290,94 @@ static int copy_text(const App *a, const char *s, const char **via)
     return 1;
 }
 
-/* y: copies the selected lines, or the whole note as it is in its file.
- * Lines are taken from the file: the frontmatter as written, not the
- * properties table; embedded text only if nothing else is selected. */
+/* The text of preview lines lo..hi, taken from the file: the frontmatter
+ * as written, not the properties table. Only embedded text is taken as
+ * shown. Describes it in `what`. */
+static char *chunk_text(const App *a, const char *file, size_t lo, size_t hi,
+                        char *what, size_t wn)
+{
+    size_t fl = 0, fh = 0;
+    for (size_t k = lo; k <= hi; k++) {
+        size_t l = file_line(a, k);
+        if (l && (!fl || l < fl))
+            fl = l;
+        if (l > fh)
+            fh = l;
+    }
+    if (fl) {
+        const char *s = line_at(file, fl - 1), *e = line_at(file, fh);
+        if (fl == fh)
+            snprintf(what, wn, "line %zu", fl);
+        else
+            snprintf(what, wn, "lines %zu-%zu", fl, fh);
+        return xstrndup(s, (size_t)(e - s));
+    }
+    const char *t = preview_text(a);        /* only embedded text */
+    snprintf(what, wn, "%zu embedded line%s", hi - lo + 1, hi > lo ? "s" : "");
+    return clean_text(line_at(t, lo), line_at(t, hi + 1));
+}
+
+static int cmp_pair(const void *x, const void *y)
+{
+    const size_t *p = x, *q = y;
+    return p[0] < q[0] ? -1 : p[0] > q[0] ? 1 : p[1] < q[1] ? -1 : p[1] > q[1];
+}
+
+/* y: copies the kept chunks (and the selection), top to bottom with a blank
+ * line between them; or the selected lines; or the whole note as it is in
+ * its file. */
 static void copy_preview(App *a)
 {
     const char *file = a->trashview ? preview_text(a) : current(a) ? current(a)->text : NULL;
     if (!file)
         return;
     char *text;
-    char what[64];
+    char what[160];
+    size_t lo = a->cur, hi = a->cur;
     if (a->selecting) {
-        size_t lo = a->sel_anchor < a->cur ? a->sel_anchor : a->cur;
-        size_t hi = a->sel_anchor < a->cur ? a->cur : a->sel_anchor;
-        size_t fl = 0, fh = 0;
-        for (size_t k = lo; k <= hi; k++) {
-            size_t l = file_line(a, k);
-            if (l && (!fl || l < fl))
-                fl = l;
-            if (l > fh)
-                fh = l;
+        lo = a->sel_anchor < a->cur ? a->sel_anchor : a->cur;
+        hi = a->sel_anchor < a->cur ? a->cur : a->sel_anchor;
+    }
+    if (a->kept.len) {
+        IdxVec c = {0};
+        for (size_t i = 0; i < a->kept.len; i++)
+            iv_push(&c, a->kept.items[i]);
+        if (a->selecting) {
+            iv_push(&c, lo);
+            iv_push(&c, hi);
         }
-        if (fl) {
-            const char *s = line_at(file, fl - 1), *e = line_at(file, fh);
-            text = xstrndup(s, (size_t)(e - s));
-            if (fl == fh)
-                snprintf(what, sizeof what, "line %zu", fl);
-            else
-                snprintf(what, sizeof what, "lines %zu-%zu", fl, fh);
-        } else {                            /* only embedded text */
-            const char *t = preview_text(a);
-            text = clean_text(line_at(t, lo), line_at(t, hi + 1));
-            snprintf(what, sizeof what, "%zu embedded line%s", hi - lo + 1, hi > lo ? "s" : "");
+        qsort(c.items, c.len / 2, 2 * sizeof *c.items, cmp_pair);
+        size_t m = 0;                       /* overlapping chunks become one */
+        for (size_t i = 0; i < c.len; i += 2) {
+            if (m && c.items[i] <= c.items[m - 1]) {
+                if (c.items[i + 1] > c.items[m - 1])
+                    c.items[m - 1] = c.items[i + 1];
+                continue;
+            }
+            c.items[m++] = c.items[i];
+            c.items[m++] = c.items[i + 1];
         }
+        Buf b = {0}, d = {0};
+        for (size_t i = 0; i < m; i += 2) {
+            char w[64];
+            char *t = chunk_text(a, file, c.items[i], c.items[i + 1], w, sizeof w);
+            if (i)
+                buf_adds(&b, "\n");         /* a blank line between chunks */
+            buf_adds(&b, t);
+            if (!b.len || b.s[b.len - 1] != '\n')
+                buf_adds(&b, "\n");
+            free(t);
+            buf_adds(&d, i ? ", " : "");
+            buf_adds(&d, w);
+        }
+        snprintf(what, sizeof what, "%zu chunk%s (%s)", m / 2, m > 2 ? "s" : "", d.s);
+        text = buf_take(&b);
+        buf_free(&d);
+        iv_free(&c);
+        a->kept.len = 0;
+        a->selecting = 0;
+    } else if (a->selecting) {
+        text = chunk_text(a, file, lo, hi, what, sizeof what);
         a->selecting = 0;
     } else {
         text = xstrdup(file);
@@ -2284,6 +2438,9 @@ static int key_preview(App *a, int ch)
     case 'y':
         copy_preview(a);
         return 1;
+    case '+':
+        keep_chunk(a);
+        return 1;
     case 'z':
         a->zoom = !a->zoom;
         show_cursor_line(a);
@@ -2291,6 +2448,10 @@ static int key_preview(App *a, int ch)
     case 27: case KEY_LEFT: case 'h':
         if (a->selecting)
             a->selecting = 0;               /* Esc first drops the selection */
+        else if (a->kept.len) {
+            a->kept.len = 0;                /* then the kept chunks */
+            snprintf(a->msg, sizeof a->msg, "kept chunks cleared");
+        }
         else if (a->zoom)
             a->zoom = 0;
         else
@@ -2591,12 +2752,14 @@ static int key_normal(App *a, int ch)
     case '\t':
         a->focus = (a->focus + 1) % FOCUS_COUNT;
         a->selecting = 0;
+        a->kept.len = 0;
         if (a->focus == FOCUS_PREVIEW)
             cursor_to_top(a);
         break;
     case KEY_BTAB:
         a->focus = (a->focus + FOCUS_COUNT - 1) % FOCUS_COUNT;
         a->selecting = 0;
+        a->kept.len = 0;
         if (a->focus == FOCUS_PREVIEW)
             cursor_to_top(a);
         break;
@@ -2776,6 +2939,7 @@ int tui_run(const char *root, const Settings *set)
         init_pair(CP_CODE, COLOR_GREEN, -1);
         init_pair(CP_LIST, COLOR_MAGENTA, -1);
         init_pair(CP_HIT, COLOR_BLACK, COLOR_YELLOW);
+        init_pair(CP_KEPT, COLOR_BLACK, COLOR_CYAN);
         g_hit_attr = COLOR_PAIR(CP_HIT) | A_BOLD;
     }
 
@@ -2824,6 +2988,7 @@ int tui_run(const char *root, const Settings *set)
     iv_free(&a.dmap);
     sv_free(&a.tabc);
     iv_free(&a.lnum);
+    iv_free(&a.kept);
     trash_free(&a.trash);
     buf_free(&a.trashtext);
     iv_free(&a.sw);

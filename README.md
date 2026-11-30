@@ -59,6 +59,7 @@ program (needs pyte and Pillow).
     u             undo the last delete         T                trash: Enter put back, D for good
     L             backlinks pane: link the selected unlinked mention
     :20, :5-15    jump to a line; select lines (then y)     #   line numbers (and Vim's)
+    +             keep a chunk; y copies all kept chunks    :5-15 20-25 40  keep several
     p             all properties (counts, types); Enter: notes with it, R: rename it
     → / ←         into the note's text and back: ↑↓ PgUp PgDn Home End move,
                   y copy the note (or the lines picked with v), z full screen

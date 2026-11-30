@@ -269,6 +269,14 @@ selects lines
 to
 .I B
 (the file's numbering, as in Vim);
+.B +
+keeps the selection (or the current line) as a chunk, and
+.B y
+then copies every kept chunk, top to bottom, with a blank line between;
+.B "+"
+on a kept chunk drops it, and
+.BI : A - B " " C - D
+keeps several at once;
 .B z
 makes the note fill the window, for selecting with the mouse;
 .BR \(<- ,

@@ -164,6 +164,12 @@ a bar marks the line you are on, and the bottom line lists the keys. There:
   lines (`Esc` cancels);
 - `:` picks lines by number: `:20` jumps to line 20, `:5-15` selects lines 5
   to 15, ready for `y`. The numbers are the file's, as Vim counts them;
+- `+` keeps the selection (or the line under the bar) as a chunk, shown in
+  its own colour, so you can pick another piece of the note, the way Ctrl-click
+  works elsewhere. `y` then copies all the kept chunks, top to bottom, with a
+  blank line between them. `+` on a kept chunk drops it; `Esc` drops them all;
+- `:5-15 20-25 40` keeps those three chunks at once (spaces between them,
+  because `:5,15` means lines 5 to 15, as in Vim);
 - `#` turns line numbers on and off, here and in Vim (below);
 - `z` makes the note fill the window, with no lists or borders, so you can
   also select text with the mouse as you would in any terminal; `z` or `Esc`
@@ -765,6 +771,7 @@ what you expected, and what happened.
 | `→` / `←` | into the note's text, and back to the list |
 | in the note's text | `↑` `↓` move, `PgUp` `PgDn` page, `Home` `End`, `y` copy, `v` select lines, `Enter` edit |
 | `:20`, `:5-15` | jump to line 20; select lines 5 to 15 (then `y`) |
+| `+`, `:5-15 20-25` | keep chunks; `y` copies them all, a blank line between |
 | `#` | line numbers on or off, in the preview and in Vim |
 | `z` | the note fills the window (for copying with the mouse); `z` or `Esc` to go back |
 | `Enter` | notes: edit · backlinks: go there · links: follow or create |

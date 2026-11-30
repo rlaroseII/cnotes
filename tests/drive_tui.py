@@ -524,6 +524,36 @@ check(":500 says how long the note is", "the note has 84 lines" in status(), sta
 send("y", 0.4)
 check("y with no selection copies the whole note", open(clip).read().startswith("---\nzstate: live\n---\n# Scrolly")
       and "copied the note (84 lines)" in status(), status())
+# several chunks, like Ctrl-click: + keeps one, y copies them with a blank line between
+def kept_rows():
+    return [y for y in range(1, 23) if scr.buffer[y][45].bg == "cyan"]
+send(":", 0.2); typ("6-7"); send(ENTER, 0.3)
+send("+", 0.3)
+check("+ keeps the selection, in its own colour", kept_rows() == [5] and cursor_rows() == [6] and "1 chunk kept" in status(),
+      repr((kept_rows(), status())))
+send(":", 0.2); typ("10"); send(ENTER, 0.3)
+send("v", 0.1); send("j", 0.2); send("+", 0.3)
+check("and another", kept_rows() == [5, 6, 9] and cursor_rows() == [10] and "2 chunks kept" in status(), repr((kept_rows(), status())))
+send("k", 0.1); send("k", 0.1); send("+", 0.2); send("+", 0.3)
+check("+ twice on a line drops it again", "chunk dropped: 2 kept" in status(), status())
+send(":", 0.2); typ("2"); send(ENTER, 0.3); send("+", 0.3)
+send("y", 0.4)
+check("y copies the chunks top to bottom, a blank line between",
+      open(clip).read() == "zstate: live\n\nrow 02 here\nrow 03 here\n\nrow 06 here\nrow 07 here\n",
+      repr(open(clip).read()))
+check("and says which", "copied 3 chunks (line 2, lines 6-7, lines 10-11)" in status() and kept_rows() == [],
+      status())
+send(":", 0.2); typ("8-9 4 20"); send(ENTER, 0.3)
+check(":8-9 4 20 keeps those chunks", "kept lines 8-9, 4, 20" in status() and kept_rows() == [3, 8, 19],
+      repr((status(), kept_rows())))
+send(ESC, 1.2)
+check("Esc clears them", kept_rows() == [] and "kept chunks cleared" in status(), repr((kept_rows(), status())))
+send(":", 0.2); typ("8-9 20"); send(ENTER, 0.3)
+send(":", 0.2); typ("30"); send(ENTER, 0.3); send("v", 0.1); send("j", 0.2)
+send("y", 0.4)
+check("a selection still open is copied with them",
+      open(clip).read() == "row 04 here\nrow 05 here\n\nrow 16 here\n\nrow 26 here\nrow 27 here\n", repr(open(clip).read()))
+send(b"\x1b[1~", 0.3)                      # Home
 send("#", 0.3)
 check("# hides them again", top().startswith("zstate"), top())
 send("z", 0.4)
