@@ -163,6 +163,47 @@ reminder time came since the previous run, and gives the summary above at
 Prints nothing. See
 .BR TASKS .
 .TP
+.B ssh \fR[\fP\-\-record\fR|\fP\-\-no\-record\fR] [\fP\fIhost\fP \fR[\fP\fIssh-args\fP\fR]]\fP
+Opens an SSH session to
+.I host
+in
+.BR tmux (1)
+(a new window inside tmux, else a new session), with cnotes beside it on the
+host's note,
+.IR ssh_folder / host .
+The note is made on the first visit, with
+.B host
+and
+.B last_connected
+properties; every visit updates
+.B last_connected
+and adds a
+.B ##
+heading with the date and time. A
+.IB user @
+in front is kept for ssh and left out of the note's name; arguments after
+.I host
+go to ssh as they are. With
+.B \-\-record
+(or
+.BR "ssh_record = on" )
+the session's output is kept, as plain text, in a note under
+.IR ssh_folder /logs,
+linked from the visit.
+.B \-\-dry\-run
+prints the note and the tmux commands without running them.
+With no
+.IR host ,
+lists the hosts in
+.I ~/.ssh/config
+and those with a note.
+In the cnotes beside the session,
+.B c
+adds the session's screen to the host's note and
+.B !
+runs a code block in it; see
+.BR KEYS .
+.TP
 .B config
 Shows the settings in effect.
 .TP
@@ -187,10 +228,21 @@ include done and cancelled tasks.
 .TP
 .B \-\-dry\-run
 With
-.B rename
+.BR rename ,
+.BR delete ,
+.B restore
 or
-.BR delete :
-report what would change without touching any file.
+.BR rename\-property :
+report what would change without touching any file; with
+.BR ssh :
+print the tmux commands instead of running them.
+.TP
+.BR \-\-record ", " \-\-no\-record
+With
+.BR ssh :
+record this session, or don't, whatever
+.B ssh_record
+says.
 .TP
 .BI \-\-template " name"
 With
@@ -304,6 +356,26 @@ All properties in the vault, with how many notes use each and its type.
 Enter shows the notes that have the selected one;
 .B R
 renames it in every note.
+.TP
+.B c
+Beside a
+.B cnotes ssh
+session: adds the session's screen to the end of the host's note, as a code
+block.
+.TP
+.B !
+Beside a
+.B cnotes ssh
+session, in the note's text: runs the fenced code block under the bar (or the
+lines selected with
+.BR v )
+in the session. A box shows the commands and the host first;
+.B y
+sends them, any other key cancels. A leading
+.B "$ "
+is left out, as are blank lines and
+.B #
+comments.
 .TP
 .B e n N d R D r q
 Edit, new note, new note from a template, daily note, rename, delete (asks
@@ -499,6 +571,9 @@ remind_at         = 08:00         # morning task summary
 properties        = visible       # or hidden, source
 clipboard         = wl-copy       # what y copies with
 line_numbers      = on            # number the preview and Vim
+ssh_folder        = hosts         # cnotes ssh: a note per host
+ssh_command       = ssh           # what cnotes ssh runs
+ssh_record        = off           # record cnotes ssh sessions
 .fi
 .RE
 .PP
@@ -536,6 +611,12 @@ nor
 chose. The Vim plugin turns
 .B number
 on or off to match.
+.TP
+.B CNOTES_SSH_PANE\fR, \fPCNOTES_SSH_HOST\fR, \fPCNOTES_SSH_NOTE
+Set by
+.B cnotes ssh
+for the cnotes beside the session: the session's tmux pane, its host and the
+host's note.
 .TP
 .B CNOTES_CONFIG
 Configuration file to read instead of the default.
@@ -578,6 +659,7 @@ cnotes search TODO | fzf
 cnotes \-\-vault ~/notes check || echo "broken links"
 cnotes rename "Old name" "New name" \-\-dry\-run
 cnotes tasks
+cnotes ssh \-\-record ann@web01
 .fi
 .SH SEE ALSO
 The beginner's guide,

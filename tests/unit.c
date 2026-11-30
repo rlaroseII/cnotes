@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include "datefmt.h"
+#include "hosts.h"
 #include "json.h"
 #include "links.h"
 #include "ops.h"
@@ -765,6 +766,91 @@ static void test_recur(void)
           !rule_on(&r, 20270102), "rule_on month day");
 }
 
+static int str_is(char *got, const char *want)
+{
+    int ok = got && !strcmp(got, want);
+    if (!ok)
+        printf("  got: [%s]\n  want: [%s]\n", got ? got : "(null)", want);
+    free(got);
+    return ok;
+}
+
+static void test_hosts(void)
+{
+    char name[64];
+    hosts_name("ann@web01", name, sizeof name);
+    CHECK(!strcmp(name, "web01"), "host name without the user");
+    hosts_name("db2", name, sizeof name);
+    CHECK(!strcmp(name, "db2"), "plain host name");
+
+    const char *conf = "/tmp/cnotes-unit-sshconf";
+    FILE *f = fopen(conf, "w");
+    fputs("Host web01 web02\n  HostName 10.0.0.1\nhost *.lan\nHost=db\n"
+          "  # Host commented\nMatch all\nHost !bad jump # a comment\n", f);
+    fclose(f);
+    StrVec hs = {0};
+    hosts_list(conf, NULL, "hosts", &hs);
+    CHECK(hs.len == 4 && !strcmp(hs.items[0], "db") && !strcmp(hs.items[1], "jump") &&
+          !strcmp(hs.items[3], "web02"), "hosts from ssh config: %zu", hs.len);
+    sv_free(&hs);
+    unlink(conf);
+
+    CHECK(str_is(hosts_set_prop("# Web\n", "host", "web01"), "---\nhost: web01\n---\n# Web\n"),
+          "frontmatter added");
+    CHECK(str_is(hosts_set_prop("---\nhost: a\nlast_connected: 1\n---\nx\n", "last_connected", "2"),
+                 "---\nhost: a\nlast_connected: 2\n---\nx\n"), "property replaced");
+    CHECK(str_is(hosts_set_prop("---\ntags:\n  - a\n  - b\nz: 1\n---\n", "tags", "c"),
+                 "---\ntags: c\nz: 1\n---\n"), "list property replaced");
+    CHECK(str_is(hosts_set_prop("---\nhost: a\n---\nx\n", "seen", "y"),
+                 "---\nhost: a\nseen: y\n---\nx\n"), "property added");
+
+    CHECK(str_is(hosts_add_visit("# web01\n", "2026-11-30 14:05", NULL),
+                 "# web01\n\n## 2026-11-30 14:05\n"), "visit heading");
+    CHECK(str_is(hosts_add_visit("# web01\n\n", "D", "Log: [[x]]"),
+                 "# web01\n\n## D\n\nLog: [[x]]\n"), "visit with a line under it");
+    CHECK(str_is(hosts_add_block("## D\n", "$ uptime\n up 3 days\n\n\n"),
+                 "## D\n\n```\n$ uptime\n up 3 days\n```\n"), "screen added as a block");
+    CHECK(str_is(hosts_add_block("x", "a ``` b"), "x\n\n````\na ``` b\n````\n"),
+          "longer fence around backticks");
+
+    const char *rb = "# Fix\n\n```sh\n$ sudo systemctl restart nginx\n# check it\n\n"
+                     "systemctl status nginx\n```\ntext\n~~~\nuptime\n";
+    size_t a, b;
+    CHECK(hosts_code_block(rb, 5, &a, &b) == 0 && a == 4 && b == 7, "block around a line: %zu-%zu", a, b);
+    CHECK(hosts_code_block(rb, 3, &a, &b) == 0 && a == 4 && b == 7, "on the opening fence");
+    CHECK(hosts_code_block(rb, 9, &a, &b) == -1, "text after a block is not in it");
+    CHECK(hosts_code_block(rb, 11, &a, &b) == 0 && a == 11 && b == 11, "unclosed block runs to the end");
+    CHECK(hosts_code_block(rb, 1, &a, &b) == -1, "heading not in a block");
+    StrVec cmds = {0};
+    hosts_commands(rb, 4, 7, &cmds);
+    CHECK(cmds.len == 2 && !strcmp(cmds.items[0], "sudo systemctl restart nginx") &&
+          !strcmp(cmds.items[1], "systemctl status nginx"), "commands without prompts or comments");
+    sv_free(&cmds);
+    hosts_commands(rb, 3, 8, &cmds);
+    CHECK(cmds.len == 2, "fence lines are not commands");
+    sv_free(&cmds);
+
+    LogClean lc = {0};
+    Buf out = {0};
+    const char *raw = "\033]0;ann@web01: ~\a\033[01;32mann@web01\033[00m:~$ upd\bt\btime\r\n"
+                      " 14:05 up 3 days\r\n10%\r50%\r100%\r\n\033(Blast";
+    logclean_feed(&lc, raw, 20, &out);
+    logclean_feed(&lc, raw + 20, strlen(raw) - 20, &out);
+    logclean_end(&lc, &out);
+    CHECK(out.s && !strcmp(out.s, "ann@web01:~$ uptime\n 14:05 up 3 days\n100%\nlast\n"),
+          "terminal output cleaned: [%s]", out.s ? out.s : "");
+    buf_free(&out);
+
+    Buf q = {0};
+    hosts_shell_quote(&q, "it's");
+    CHECK(!strcmp(q.s, "'it'\\''s'"), "shell quoting");
+    buf_free(&q);
+    char *argv[] = { "sh", "-c", "printf hi; exit 3", NULL };
+    Buf o = {0};
+    CHECK(hosts_run(argv, &o) == 3 && !strcmp(o.s, "hi"), "run a program, get its output");
+    buf_free(&o);
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -779,6 +865,7 @@ int main(void)
     test_mentions();
     test_queries();
     test_props();
+    test_hosts();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

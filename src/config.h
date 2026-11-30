@@ -31,6 +31,9 @@ typedef struct {
     int  remind_at;              /* morning summary, minutes after midnight */
     int  props_mode;             /* PROPS_VISIBLE, PROPS_HIDDEN or PROPS_SOURCE */
     int  line_numbers;           /* 1 on, 0 off, -1 not chosen (off; Vim keeps its own) */
+    char ssh_folder[256];        /* cnotes ssh: a note per host in this folder */
+    char ssh_command[256];       /* what cnotes ssh runs, "ssh" */
+    int  ssh_record;             /* cnotes ssh records sessions */
     char config_path[1024];      /* config file that was read, "" if none */
     int  obsidian;               /* the vault has a .obsidian folder */
 } Settings;

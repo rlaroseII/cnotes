@@ -19,6 +19,12 @@ no other dependencies.
 <td align="center">Quick switcher (<code>o</code> or <code>Ctrl-P</code>) fuzzy-finds any note</td>
 </tr></table>
 
+**Notes while you SSH:** `cnotes ssh web01` opens the session in tmux with the
+host's note beside it, a dated entry per visit; `c` keeps the server's screen
+in the note, `!` runs a command block from a runbook note in the session
+(after showing it), and `--record` keeps the whole session as plain text.
+See [the guide](docs/GUIDE.md#15-notes-while-you-ssh).
+
 **New to cnotes?** The [beginner's guide](docs/GUIDE.md) goes from install to a
 set of linked notes in about fifteen minutes.
 
@@ -43,7 +49,8 @@ it. `man cnotes` has the full reference.
     python3 tests/test_guide.py  # walks through docs/GUIDE.md and checks every step
     python3 tests/test_vim.py    # types into a real Vim with the plugin (needs vim)
     python3 tests/test_completion.py  # presses Tab in real bash and zsh
-CI runs all six on Ubuntu and Fedora for every push.
+    python3 tests/test_ssh.py         # cnotes ssh in a private tmux, with a stand-in ssh
+CI runs all seven on Ubuntu and Fedora for every push.
 `python3 docs/make_screenshots.py` regenerates the screenshots from the real
 program (needs pyte and Pillow).
 
@@ -58,6 +65,7 @@ program (needs pyte and Pillow).
     D             delete (to .trash; asks)     a                tasks; x ticks one off
     u             undo the last delete         T                trash: Enter put back, D for good
     L             backlinks pane: link the selected unlinked mention
+    c / !         beside cnotes ssh: capture the session's screen / run the code block
     :20, :5-15    jump to a line; select lines (then y)     #   line numbers (and Vim's)
     +             keep a chunk; y copies all kept chunks    :5-15 20-25 40  keep several
     p             all properties (counts, types); Enter: notes with it, R: rename it
@@ -89,6 +97,9 @@ new-note boxes, Tab completes tags, operators, folders and file names.
       tasks [--all]              open tasks by due date (--all adds done ones)
       remind                     desktop notification of tasks due today or overdue
       remind --scheduled         the reminder timer's per-minute check
+      ssh [HOST [ssh args]]      SSH to HOST in tmux, its note beside it (needs tmux);
+                                 no HOST: hosts from ~/.ssh/config and host notes
+                                 [--record | --no-record] [--dry-run]
       config                     settings in effect and where they came from
 Tab completion for bash and zsh (commands, options, note names, tags) is
 installed by `make install`; the scripts are in `contrib/completion/`.
@@ -197,6 +208,9 @@ named by `$CNOTES_CONFIG`). `key = value`, `#` comments:
     delete_mode       = trash           # or permanent
     clipboard         = wl-copy         # what y copies with (default: wl-copy, xclip, xsel, OSC 52)
     line_numbers      = on              # preview and Vim (default: off; # toggles)
+    ssh_folder        = hosts           # cnotes ssh: a note per host here
+    ssh_command       = ssh             # what cnotes ssh runs
+    ssh_record        = off             # record sessions (or --record each time)
     remind_at         = 08:00           # morning task summary
 
 Order: built-in defaults, then this file, then the vault's `.obsidian`
@@ -214,6 +228,7 @@ keys are an error, so typos are caught.
     src/config.*   config file and .obsidian settings          }
     src/json.*     small JSON reader and string writer         }
     src/datefmt.*  moment.js date formatting                   }
+    src/hosts.*    cnotes ssh: host notes, visits, runbooks    }
     src/casefold.h Unicode case folding table (generated)      }
     src/ui_tui.*   ncurses interface (the only file that knows about ncurses)
     src/main.c     command line

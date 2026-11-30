@@ -8,6 +8,8 @@
 #include <time.h>
 
 #include "config.h"
+#include "datefmt.h"
+#include "hosts.h"
 #include "json.h"
 #include "links.h"
 #include "ops.h"
@@ -24,6 +26,7 @@ typedef struct {
     int json, dry, all, scheduled;
     int at;                 /* --at HH:MM for remind, minutes; -1 if not given */
     const char *tpl;
+    int record;             /* --record 1, --no-record 0, else -1 */
     int argc;               /* arguments after the command name */
     char **argv;
 } Ctx;
@@ -56,6 +59,9 @@ static void usage(FILE *f)
           "  remind                    desktop notification of tasks due today or overdue\n"
           "  remind --scheduled [--at HH:MM]  the reminder timer's check: [remind:: HH:MM]\n"
           "                            times, and the morning summary (default 08:00)\n"
+          "  ssh [HOST [ssh args]]     SSH to HOST in tmux with its note beside it (a dated\n"
+          "                            entry per visit); no HOST: list known hosts.\n"
+          "                            --record keeps the session, --no-record doesn't\n"
           "  config                    show the settings in effect\n"
           "  dump                      everything, for debugging\n"
           "\n"
@@ -1300,6 +1306,9 @@ static int cmd_config(const Ctx *c)
         { "delete_mode", s->delete_permanent ? "permanent" : "trash" },
         { "remind_at", remind_at },
         { "line_numbers", s->line_numbers == 1 ? "on" : "off" },
+        { "ssh_folder", s->ssh_folder },
+        { "ssh_command", s->ssh_command },
+        { "ssh_record", s->ssh_record ? "on" : "off" },
         { "properties", s->props_mode == PROPS_HIDDEN ? "hidden"
                         : s->props_mode == PROPS_SOURCE ? "source" : "visible" },
     };
@@ -1334,10 +1343,320 @@ static void missing_vault_hint(const char *path, int also_commands)
 
 typedef int (*CmdFn)(const Ctx *c, const Vault *v);
 
+/* ------------------------------------------------------------------- ssh */
+
+static char *self_exe(void)
+{
+    char buf[4096];
+    ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
+    if (n <= 0)
+        return xstrdup("cnotes");
+    buf[n] = '\0';
+    return xstrdup(buf);
+}
+
+/* Runs tmux with `args` (or, with --dry-run, prints the command). */
+static int tmux_do(const Ctx *c, StrVec *args, Buf *out, const char *dry_out)
+{
+    if (c->dry) {
+        Buf b = {0};
+        for (size_t i = 0; i < args->len; i++) {
+            if (i)
+                buf_adds(&b, " ");
+            hosts_shell_quote(&b, args->items[i]);
+        }
+        puts(b.s);
+        buf_free(&b);
+        if (out)
+            buf_adds(out, dry_out);
+        return 0;
+    }
+    sv_push(args, NULL);
+    int rc = hosts_run(args->items, out);
+    args->len--;
+    return rc;
+}
+
+static void push2(StrVec *v, const char *a, const char *b)
+{
+    sv_push(v, xstrdup(a));
+    sv_push(v, xstrdup(b));
+}
+
+static void push_env(StrVec *v, const char *name, const char *value)
+{
+    Buf b = {0};
+    buf_adds(&b, name);
+    buf_adds(&b, "=");
+    buf_adds(&b, value);
+    sv_push(v, xstrdup("-e"));
+    sv_push(v, buf_take(&b));
+}
+
+static void join_rel(char *out, size_t n, const char *folder, const char *name)
+{
+    snprintf(out, n, "%s%s%s", folder, *folder ? "/" : "", name);
+}
+
+/* cnotes _ssh-log FILE: cleans a session's output (from tmux pipe-pane)
+ * into FILE, a note that ends with the open code block. */
+static int ssh_log(const char *file)
+{
+    FILE *f = fopen(file, "a");
+    if (!f)
+        return 1;
+    LogClean lc = {0};
+    Buf out = {0};
+    char tmp[4096];
+    ssize_t r;
+    while ((r = read(0, tmp, sizeof tmp)) > 0) {
+        logclean_feed(&lc, tmp, (size_t)r, &out);
+        if (out.len) {
+            fwrite(out.s, 1, out.len, f);
+            fflush(f);
+            out.len = 0;
+        }
+    }
+    logclean_end(&lc, &out);
+    if (out.len)
+        fwrite(out.s, 1, out.len, f);
+    fputs("~~~~~\n", f);
+    buf_free(&out);
+    return fclose(f) ? 1 : 0;
+}
+
+static int cmd_ssh(const Ctx *c, const Vault *v)
+{
+    const Settings *s = c->set;
+    if (c->argc == 0) {                     /* the hosts we know of */
+        StrVec hs = {0};
+        const char *home = getenv("HOME");
+        Buf conf = {0};
+        if (home) {
+            buf_adds(&conf, home);
+            buf_adds(&conf, "/.ssh/config");
+        }
+        hosts_list(conf.s, v, s->ssh_folder, &hs);
+        buf_free(&conf);
+        if (c->json) {
+            jstrv(&hs);
+            putchar('\n');
+        } else {
+            for (size_t i = 0; i < hs.len; i++)
+                puts(hs.items[i]);
+        }
+        sv_free(&hs);
+        return 0;
+    }
+    const char *dest = c->argv[0];
+    char name[256], rel[600];
+    hosts_name(dest, name, sizeof name);
+    if (dest[0] == '-' || !name[0] || name[0] == '.' || strchr(name, '/')) {
+        fprintf(stderr, "cnotes: '%s' is not a host name\n", dest);
+        return 2;
+    }
+    char *tv[] = { "tmux", "-V", NULL };
+    if (!c->dry && hosts_run(tv, NULL) != 0) {
+        fprintf(stderr, "cnotes: cnotes ssh runs the session in tmux, which is not installed\n"
+                        "  Fedora/RHEL:   sudo dnf install tmux\n"
+                        "  Debian/Ubuntu: sudo apt install tmux\n");
+        return 1;
+    }
+    join_rel(rel, sizeof rel, s->ssh_folder, name);
+    int record = c->record >= 0 ? c->record : s->ssh_record;
+
+    time_t now = cn_now();
+    struct tm tm;
+    localtime_r(&now, &tm);
+    char iso[32], stamp[32];
+    strftime(iso, sizeof iso, "%Y-%m-%dT%H:%M", &tm);
+    strftime(stamp, sizeof stamp, "%Y-%m-%d %H%M", &tm);
+    Buf heading = {0};
+    datefmt(&heading, s->date_format, &tm);
+    buf_adds(&heading, " ");
+    datefmt(&heading, s->time_format, &tm);
+
+    char err[400] = "", logrel[720] = "";
+    Buf body = {0};
+    if (record) {                           /* a note for the recording */
+        char logdir[300], base[400];
+        join_rel(logdir, sizeof logdir, s->ssh_folder, "logs");
+        snprintf(base, sizeof base, "%s %s", name, stamp);
+        join_rel(logrel, sizeof logrel, logdir, base);
+        for (int k = 2; vault_find_rel(v, logrel) >= 0 && k < 100; k++) {
+            snprintf(base, sizeof base, "%s %s %d", name, stamp, k);
+            join_rel(logrel, sizeof logrel, logdir, base);
+        }
+        buf_adds(&body, "Session log: [[");
+        buf_adds(&body, logrel);
+        buf_adds(&body, "]]\n");
+    }
+    if (c->dry) {
+        printf("note: %s%s\n", rel, vault_find_rel(v, rel) >= 0 ? "" : " (new)");
+        printf("visit: ## %s\n", heading.s);
+        if (record)
+            printf("log: %s\n", logrel);
+    } else {
+        long idx = vault_find_rel(v, rel);
+        char *text;
+        if (idx < 0) {
+            Buf n = {0};
+            buf_adds(&n, "---\nhost: ");
+            buf_adds(&n, dest);
+            buf_adds(&n, "\nlast_connected: ");
+            buf_adds(&n, iso);
+            buf_adds(&n, "\n---\n# ");
+            buf_adds(&n, name);
+            buf_adds(&n, "\n");
+            text = buf_take(&n);
+        } else {
+            text = hosts_set_prop(v->notes[idx].text, "last_connected", iso);
+        }
+        char *with = hosts_add_visit(text, heading.s, body.s);
+        free(text);
+        int rc;
+        if (idx < 0) {
+            rc = ops_create_note(v->root, rel, with, err, sizeof err);
+        } else {
+            char *path = ops_note_path(v->root, rel);
+            rc = write_file_atomic(path, with, strlen(with));
+            if (rc)
+                snprintf(err, sizeof err, "cannot write %s", path);
+            free(path);
+        }
+        free(with);
+        if (rc == 0 && record) {
+            Buf l = {0};
+            buf_adds(&l, "# ");
+            buf_adds(&l, name);
+            buf_adds(&l, " session ");
+            buf_adds(&l, heading.s);
+            buf_adds(&l, "\n\nRecorded by cnotes ssh, for [[");
+            buf_adds(&l, rel);
+            buf_adds(&l, "]].\n\n~~~~~\n");
+            rc = ops_create_note(v->root, logrel, l.s, err, sizeof err);
+            buf_free(&l);
+        }
+        if (rc) {
+            fprintf(stderr, "cnotes: %s\n", err);
+            buf_free(&heading);
+            buf_free(&body);
+            return 1;
+        }
+    }
+    buf_free(&heading);
+    buf_free(&body);
+
+    /* The session: ssh in a new tmux window (or session), cnotes beside it. */
+    char *exe = self_exe();
+    char *root = realpath(v->root, NULL);
+    if (!root)
+        root = xstrdup(v->root);
+    int inside = getenv("TMUX") && *getenv("TMUX");
+    StrVec a = {0};
+    sv_push(&a, xstrdup("tmux"));
+    if (inside) {
+        sv_push(&a, xstrdup("new-window"));
+        sv_push(&a, xstrdup("-P"));
+        push2(&a, "-F", "#{pane_id}");
+    } else {
+        push2(&a, "new-session", "-d");
+        sv_push(&a, xstrdup("-P"));
+        push2(&a, "-F", "#{session_id} #{pane_id}");
+    }
+    push2(&a, "-n", name);
+    char chan[64];                          /* recording: ssh waits for the recorder */
+    snprintf(chan, sizeof chan, "cnotes-ssh-%ld", (long)getpid());
+    if (record) {
+        sv_push(&a, xstrdup("sh"));
+        push2(&a, "-c", "tmux wait-for \"$0\"; exec \"$@\"");
+        sv_push(&a, xstrdup(chan));
+    }
+    char *cmd = xstrdup(s->ssh_command);
+    for (char *t = strtok(cmd, " \t"); t; t = strtok(NULL, " \t"))
+        sv_push(&a, xstrdup(t));
+    free(cmd);
+    for (int i = 0; i < c->argc; i++)
+        sv_push(&a, xstrdup(c->argv[i]));
+    Buf out = {0};
+    int rc = tmux_do(c, &a, &out, inside ? "%1" : "$1 %1");
+    sv_free(&a);
+    char sess[64] = "", pane[64] = "";
+    if (rc == 0 && out.s) {
+        if (inside)
+            sscanf(out.s, "%63s", pane);
+        else
+            sscanf(out.s, "%63s %63s", sess, pane);
+    }
+    buf_free(&out);
+    if (rc != 0 || !pane[0]) {
+        fprintf(stderr, "cnotes: tmux could not start the session\n");
+        free(exe);
+        free(root);
+        return 1;
+    }
+    sv_push(&a, xstrdup("tmux"));
+    push2(&a, "split-window", "-d");
+    sv_push(&a, xstrdup("-h"));
+    push2(&a, "-l", "45%");
+    push2(&a, "-t", pane);
+    push_env(&a, "CNOTES_SSH_PANE", pane);
+    push_env(&a, "CNOTES_SSH_HOST", name);
+    push_env(&a, "CNOTES_SSH_NOTE", rel);
+    static const char *const pass[] = { "CNOTES_CONFIG", "CNOTES_NOW", "CNOTES_EDITOR",
+                                        "VISUAL", "EDITOR", "XDG_CONFIG_HOME" };
+    for (size_t i = 0; i < sizeof pass / sizeof pass[0]; i++)
+        if (getenv(pass[i]))
+            push_env(&a, pass[i], getenv(pass[i]));
+    sv_push(&a, xstrdup(exe));
+    push2(&a, "--vault", root);
+    rc = tmux_do(c, &a, NULL, NULL);
+    sv_free(&a);
+    if (rc == 0 && record) {
+        char *logpath = ops_note_path(root, logrel);
+        Buf sh = {0};
+        buf_adds(&sh, "exec ");
+        hosts_shell_quote(&sh, exe);
+        buf_adds(&sh, " _ssh-log ");
+        hosts_shell_quote(&sh, logpath);
+        sv_push(&a, xstrdup("tmux"));
+        push2(&a, "pipe-pane", "-t");
+        sv_push(&a, xstrdup(pane));
+        sv_push(&a, buf_take(&sh));
+        rc = tmux_do(c, &a, NULL, NULL);
+        sv_free(&a);
+        free(logpath);
+        sv_push(&a, xstrdup("tmux"));       /* now ssh can start */
+        push2(&a, "wait-for", "-S");
+        sv_push(&a, xstrdup(chan));
+        if (tmux_do(c, &a, NULL, NULL) != 0)
+            rc = -1;
+        sv_free(&a);
+    }
+    free(exe);
+    free(root);
+    if (rc != 0) {
+        fprintf(stderr, "cnotes: tmux could not open the notes beside the session\n");
+        return 1;
+    }
+    if (inside || c->dry) {
+        if (c->dry && !inside)
+            printf("tmux attach-session -t '%s'\n", sess);
+        else if (!c->dry)
+            printf("%s: a new tmux window, with %s beside the session\n", name, rel);
+        return 0;
+    }
+    fflush(stdout);
+    execlp("tmux", "tmux", "attach-session", "-t", sess, (char *)NULL);
+    fprintf(stderr, "cnotes: cannot attach to tmux\n");
+    return 1;
+}
+
 static const struct {
     const char *name;
     CmdFn fn;
 } COMMANDS[] = {
+    { "ssh", cmd_ssh },
     { "list", cmd_list },         { "search", cmd_search },
     { "links", cmd_links },       { "backlinks", cmd_backlinks },
     { "mentions", cmd_mentions }, { "headings", cmd_headings },
@@ -1364,14 +1683,20 @@ int main(int argc, char **argv)
 {
     const char *vault_opt = NULL, *tpl = NULL;
     int scheduled = 0, at = -1;
-    int json = 0, dry = 0, all = 0, opts_done = 0;
+    int json = 0, dry = 0, all = 0, opts_done = 0, record = -1;
     char **pos = calloc((size_t)argc + 1, sizeof *pos);
     int npos = 0;
     if (!pos)
         return 1;
+    if (argc == 3 && !strcmp(argv[1], "_ssh-log")) {     /* tmux pipe-pane's end */
+        free(pos);
+        return ssh_log(argv[2]);
+    }
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
+        if (npos >= 2 && !strcmp(pos[0], "ssh"))
+            opts_done = 1;                  /* after the host: ssh's own options */
         if (opts_done || a[0] != '-' || !a[1]) {
             pos[npos++] = argv[i];
         } else if (!strcmp(a, "--")) {
@@ -1389,6 +1714,10 @@ int main(int argc, char **argv)
                 return 2;
             }
             i++;
+        } else if (!strcmp(a, "--record")) {
+            record = 1;
+        } else if (!strcmp(a, "--no-record")) {
+            record = 0;
         } else if (!strcmp(a, "--all")) {
             all = 1;
         } else if (!strcmp(a, "--dry-run")) {
@@ -1474,7 +1803,7 @@ int main(int argc, char **argv)
         }
     }
 
-    Ctx c = { root, &set, json, dry, all, scheduled, at, tpl, cmd >= 0 ? npos - 1 : 0,
+    Ctx c = { root, &set, json, dry, all, scheduled, at, tpl, record, cmd >= 0 ? npos - 1 : 0,
               cmd >= 0 ? pos + 1 : pos };
     int rc;
     if (cmd < 0) {

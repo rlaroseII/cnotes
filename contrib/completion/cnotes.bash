@@ -2,7 +2,7 @@
 # ~/.bashrc:  . /path/to/cnotes/contrib/completion/cnotes.bash
 # Completes commands, options, note names, tags and the vault directory.
 
-_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind config dump"
+_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind ssh config dump"
 
 # The --vault given so far on the line, as arguments for cnotes.
 _cnotes_vault_args() {
@@ -55,7 +55,9 @@ _cnotes() {
             -V|--vault) ((i++)) ;;
             --template|--at) ((i++)) ;;
             -*) ;;
-            *) if [[ -z $cmd ]]; then cmd=${COMP_WORDS[i]}; else ((nargs++)); fi ;;
+            @) ;;                           # user@host: bash splits at the @
+            *) [[ ${COMP_WORDS[i+1]} == @ ]] && continue
+               if [[ -z $cmd ]]; then cmd=${COMP_WORDS[i]}; else ((nargs++)); fi ;;
         esac
     done
 
@@ -63,6 +65,7 @@ _cnotes() {
         local opts="--vault --json --help --version"
         case $cmd in
             rename|delete|rename-property|restore) opts+=" --dry-run" ;;
+            ssh) ((nargs == 0)) && opts+=" --record --no-record --dry-run" ;;
             tasks) opts+=" --all" ;;
             new) opts+=" --template" ;;
             remind) opts+=" --scheduled --at" ;;
@@ -84,6 +87,14 @@ _cnotes() {
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" properties 2>/dev/null | cut -f1)" "$cur" ;;
         restore)
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" trash 2>/dev/null | cut -f3 | sed 's|^\.trash/||; s|\.md$||')" "$cur" ;;
+        ssh)                                # a host; user@ kept in front
+            if ((nargs == 0)); then
+                local user=
+                [[ $cur == *@* ]] && user=${cur%@*}@
+                [[ $prev == @ ]] && user=@     # readline replaces from the @
+                _cnotes_add "$(cnotes "${vault[@]}" ssh 2>/dev/null)" "${cur#*@}"
+                COMPREPLY=("${COMPREPLY[@]/#/$user}")
+            fi ;;
         rename|done)
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" list 2>/dev/null)" "$cur" ;;
         search)

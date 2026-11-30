@@ -1,0 +1,58 @@
+#ifndef HOSTS_H
+#define HOSTS_H
+
+#include "util.h"
+#include "vault.h"
+
+/*
+ * cnotes ssh: a note per host, a dated entry per visit, the SSH session's
+ * screen captured into it, command blocks run in the session, and an
+ * optional recording of the whole session. The session runs in tmux, next
+ * to cnotes; this file has the parts that need no ncurses.
+ */
+
+/* The note name for an ssh destination: "ann@web01" -> "web01". */
+void hosts_name(const char *dest, char *out, size_t n);
+
+/* Host names from an ssh config file (Host lines, without patterns) and
+ * from the notes in `folder` (not its subfolders), sorted, no repeats. */
+void hosts_list(const char *ssh_config, const Vault *v, const char *folder, StrVec *out);
+
+/* `text` with the frontmatter property `name` set to `value` (replacing
+ * it, or adding it, or adding frontmatter). Caller frees. */
+char *hosts_set_prop(const char *text, const char *name, const char *value);
+
+/* `text` with "## heading" (and `body`, if any) added at the end. */
+char *hosts_add_visit(const char *text, const char *heading, const char *body);
+
+/* `text` with `content` added at the end as a fenced code block, without
+ * trailing blank lines; the fence is longer than any ``` in it. */
+char *hosts_add_block(const char *text, const char *content);
+
+/* The fenced code block around file line `line` (1-based; the fence lines
+ * count as in it): its first and last lines inside the fences. Returns 0,
+ * or -1 if the line is not in a code block. */
+int hosts_code_block(const char *text, size_t line, size_t *first, size_t *last);
+
+/* The commands on lines first..last: without a leading "$ " prompt,
+ * skipping blank lines and # comments, and any fence lines. */
+void hosts_commands(const char *text, size_t first, size_t last, StrVec *out);
+
+/* Turns a terminal's output into plain text: escape sequences dropped,
+ * backspaces and carriage returns applied as the screen would show them. */
+typedef struct {
+    Buf line;
+    int state, cr;
+} LogClean;
+void logclean_feed(LogClean *c, const char *s, size_t n, Buf *out);  /* whole lines */
+void logclean_end(LogClean *c, Buf *out);                            /* the rest */
+
+/* Runs argv (no shell). Its output goes to `out` if given, else is
+ * discarded; stderr is discarded. Returns its exit status, -1 if it could
+ * not run. */
+int hosts_run(char *const argv[], Buf *out);
+
+/* Quotes `s` for sh: 'it'\''s'. */
+void hosts_shell_quote(Buf *b, const char *s);
+
+#endif

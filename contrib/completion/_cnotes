@@ -44,6 +44,13 @@ _cnotes_trashed() {
   _wanted notes expl 'deleted note' compadd -a t
 }
 
+_cnotes_hosts() {
+  local -a h
+  h=(${(f)"$(cnotes $_cnotes_v ssh 2>/dev/null)"})
+  compset -P '*@'                       # user@ stays in front
+  _wanted hosts expl host compadd -a h
+}
+
 _cnotes_templates() {
   local -a t
   t=(${(f)"$(cnotes $_cnotes_v list 2>/dev/null | sed -n 's|^templates/||p')"})
@@ -74,6 +81,7 @@ _cnotes() {
     'tasks:open tasks by due date'
     'done:complete the task on a line'
     'remind:desktop notification of tasks due'
+    'ssh:SSH to a host in tmux, with its note beside it'
     'config:settings in effect'
     'dump:everything, for debugging'
   )
@@ -115,6 +123,10 @@ _cnotes() {
           _arguments $common "--scheduled[the reminder timer's check]" '--at[summary time]:time (HH\:MM): ' ;;
         search)
           _arguments $common '1:query:_cnotes_query' ;;
+        ssh)
+          _arguments $common '(--no-record)--record[record the session]' \
+            '(--record)--no-record[do not record it]' '--dry-run[show what would run]' \
+            '1:host:_cnotes_hosts' '*::ssh option: ' ;;
         *)
           _arguments $common ;;
       esac ;;

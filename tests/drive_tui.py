@@ -94,9 +94,12 @@ check("twin titles show folder", "archive/Ideas" in text())
 
 # help overlay
 send("?")
-check("help opens", "Keys  (any key closes)" in text() and "quick switcher" in text())
+check("help opens", "Keys  (" in text() and "quick switcher" in text())
+check("too tall for the window: Space for more", "Space: more" in text() and "run the command block" not in text())
+send(" ")
+check("Space shows the rest", "Keys, continued" in text() and "run the command block" in text())
 send("x")
-check("help closes on any key", "Keys  (any key" not in text())
+check("help closes on any key", "Keys" not in text())
 
 # quick switcher
 send("o")

@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <wchar.h>
 
+#include "hosts.h"
 #include "links.h"
 #include "meta.h"
 #include "ops.h"
@@ -22,7 +23,7 @@
 
 enum { FOCUS_LIST, FOCUS_PREVIEW, FOCUS_BACK, FOCUS_LINKS, FOCUS_COUNT };
 enum { MODE_NORMAL, MODE_SEARCH, MODE_NEW, MODE_RENAME, MODE_PICK, MODE_SWITCH,
-       MODE_HELP, MODE_DELETE, MODE_AGENDA, MODE_GOTO };
+       MODE_HELP, MODE_DELETE, MODE_AGENDA, MODE_GOTO, MODE_RUN };
 enum { CP_LINK = 1, CP_MISSING, CP_HEAD, CP_CODE, CP_LIST, CP_HIT, CP_KEPT };
 enum { STYLE_PLAIN, STYLE_MISSING, STYLE_ATTACH, STYLE_MENTION };
 
@@ -73,6 +74,11 @@ typedef struct {
     char tpl[256];          /* template chosen for the note being created */
     IdxVec sw;              /* quick switcher results */
     char delname[512];      /* note awaiting delete confirmation */
+    char ssh_pane[64];      /* cnotes ssh: the session's tmux pane, "" if none */
+    char ssh_host[256];     /*   its host */
+    char ssh_note[600];     /*   and the host's note */
+    StrVec run;             /* !: commands waiting for a yes */
+    int help_top, help_next;  /* ?: first line shown, and of the next page (0: none) */
     size_t delback;         /* how many notes link to it */
     TaskVec agenda;         /* open tasks, while the task list is open */
     size_t agsel;
@@ -1349,6 +1355,10 @@ static const char *const HELP[] = {
     "  D                delete (moves it to the vault's .trash folder)",
     "  r                reload from disk",
     "  q                quit",
+    "SSH (cnotes ssh HOST)",
+    "  c                capture the session's screen into the host's note",
+    "  !                in the note's text: run the command block under the bar",
+    "                   (or the selected lines) in the session, after asking",
     NULL
 };
 
@@ -1562,6 +1572,52 @@ static void draw_delete(const App *a, int rows, int cols)
     attroff(A_DIM);
 }
 
+/* The commands ! is about to send, in the middle of the screen. */
+static void draw_run(const App *a, int rows, int cols)
+{
+    const char *keys = "y  run them        any other key  cancel";
+    char title[300];
+    snprintf(title, sizeof title, " Run on %s? ", a->ssh_host);
+    int w = ulen(keys) + 6;
+    if (ulen(title) + 4 > w)
+        w = ulen(title) + 4;
+    for (size_t i = 0; i < a->run.len; i++)
+        if (ulen(a->run.items[i]) + 8 > w)
+            w = ulen(a->run.items[i]) + 8;
+    if (w > cols - 2)
+        w = cols - 2;
+    int shown = (int)a->run.len, room = rows - 8;
+    if (room < 1)
+        room = 1;
+    if (shown > room)
+        shown = room - 1 > 0 ? room - 1 : 1;
+    int h = shown + (shown < (int)a->run.len) + 5;
+    int y = (rows - h) / 2, x = (cols - w) / 2;
+    if (y < 0)
+        y = 0;
+    attron(COLOR_PAIR(CP_HEAD));
+    draw_box(y, x, h, w, title);
+    attroff(COLOR_PAIR(CP_HEAD));
+    int r = y + 2;
+    attron(A_BOLD);
+    for (int i = 0; i < shown; i++) {
+        Buf l = {0};
+        buf_adds(&l, "$ ");
+        buf_adds(&l, a->run.items[i]);
+        put(r++, x + 3, w - 6, l.s);
+        buf_free(&l);
+    }
+    attroff(A_BOLD);
+    if (shown < (int)a->run.len) {
+        char more[64];
+        snprintf(more, sizeof more, "... and %zu more", a->run.len - (size_t)shown);
+        put(r++, x + 3, w - 6, more);
+    }
+    attron(A_DIM);
+    put(y + h - 2, x + 3, w - 6, keys);
+    attroff(A_DIM);
+}
+
 /* Draws the preview text in [x0, x0 + w) with line numbers if on, then
  * lights up the cursor line, or the selected lines, across the pane. */
 static void draw_text_pane(App *a, const IdxVec *hits, int y0, int x0, int w, int h)
@@ -1663,7 +1719,8 @@ static void draw_input(const App *a, int rows, int cols, int *cy, int *cx)
     *cx = x + 3 + cells;
 }
 
-static void draw_help(int rows, int cols)
+/* The key list; when the window is too short for it, Space shows the rest. */
+static void draw_help(App *a, int rows, int cols)
 {
     int n = 0;
     while (HELP[n])
@@ -1675,13 +1732,20 @@ static void draw_help(int rows, int cols)
     if (w > cols - 4)
         w = cols - 4;
     int h = n + 2 < rows - 2 ? n + 2 : rows - 2;
+    if (h < 3)
+        h = 3;
+    if (a->help_top >= n)
+        a->help_top = 0;
+    int top = a->help_top;
+    a->help_next = top + (h - 2) < n ? top + (h - 2) : 0;
     int y = (rows - h) / 2, x = (cols - w) / 2;
-    draw_box(y, x, h, w, " Keys  (any key closes) ");
-    for (int i = 0; i < n && i < h - 2; i++) {
+    draw_box(y, x, h, w, a->help_next ? " Keys  (Space: more, any other key closes) "
+                         : top ? " Keys, continued  (any key closes) " : " Keys  (any key closes) ");
+    for (int i = top; i < n && i - top < h - 2; i++) {
         int sect = HELP[i][0] != ' ';
         if (sect)
             attron(A_BOLD);
-        put(y + 1 + i, x + 2, w - 4, HELP[i]);
+        put(y + 1 + i - top, x + 2, w - 4, HELP[i]);
         if (sect)
             attroff(A_BOLD);
     }
@@ -1851,6 +1915,10 @@ status:;
             snprintf(bar, sizeof bar,
                      " %zu chunk%s kept: v and + add more, + on one drops it  y copies them  Esc clears",
                      a->kept.len / 2, a->kept.len > 2 ? "s" : "");
+        else if (a->mode == MODE_NORMAL && a->focus == FOCUS_PREVIEW && !a->zoom && a->ssh_pane[0])
+            snprintf(bar, sizeof bar,
+                     " ! run block  c capture  \xE2\x86\x91\xE2\x86\x93 move  v select  y copy  "
+                     "\xE2\x86\x90 back  ? keys");
         else if (a->mode == MODE_NORMAL && a->focus == FOCUS_PREVIEW && !a->zoom)
             snprintf(bar, sizeof bar,
                      " \xE2\x86\x91\xE2\x86\x93 move  v select  + keep  :5-15 lines  y copy  # numbers  "
@@ -1875,6 +1943,9 @@ status:;
         else if (a->query[0])
             snprintf(bar, sizeof bar, " filter: %s  (%zu)  Esc clears  / edit  ? help",
                      a->query, a->view.len);
+        else if (a->ssh_pane[0])
+            snprintf(bar, sizeof bar, " %s: c capture screen  \xE2\x86\x92 then ! run a block  "
+                     "Enter open  ? keys", a->ssh_host);
         else
             snprintf(bar, sizeof bar,
                      " Enter open  Tab pane  o find  / search  t tags  n new  "
@@ -1906,11 +1977,13 @@ status:;
     } else if (a->mode == MODE_SWITCH) {
         draw_switch(a, rows, cols, cy, cx);
     } else if (a->mode == MODE_HELP) {
-        draw_help(rows, cols);
+        draw_help(a, rows, cols);
     } else if (a->mode == MODE_AGENDA) {
         draw_agenda(a, rows, cols);
     } else if (a->mode == MODE_DELETE) {
         draw_delete(a, rows, cols);
+    } else if (a->mode == MODE_RUN) {
+        draw_run(a, rows, cols);
     }
 }
 
@@ -2396,6 +2469,142 @@ static void copy_preview(App *a)
     free(text);
 }
 
+/* ------------------------------------------------------------------- ssh */
+
+static int no_session(App *a, const char *what)
+{
+    if (a->ssh_pane[0])
+        return 0;
+    snprintf(a->msg, sizeof a->msg, "%s works beside an SSH session: start one with "
+             "cnotes ssh HOST", what);
+    return 1;
+}
+
+/* c: the session's screen, added to the host's note as a code block. */
+static void capture_screen(App *a)
+{
+    if (no_session(a, "c"))
+        return;
+    char *argv[] = { "tmux", "capture-pane", "-p", "-J", "-t", a->ssh_pane, NULL };
+    Buf out = {0};
+    if (hosts_run(argv, &out) != 0) {
+        buf_free(&out);
+        snprintf(a->msg, sizeof a->msg, "the SSH session to %s has ended", a->ssh_host);
+        return;
+    }
+    Buf clean = {0};                        /* without trailing spaces or blank lines */
+    size_t lines = 0;
+    for (const char *p = out.s; *p; ) {
+        const char *e = strchr(p, '\n');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        while (n && (p[n - 1] == ' ' || p[n - 1] == '\r'))
+            n--;
+        if (n || clean.len) {
+            buf_add(&clean, p, n);
+            buf_adds(&clean, "\n");
+        }
+        p = e ? e + 1 : p + strlen(p);
+    }
+    while (clean.len && clean.s[clean.len - 1] == '\n' &&
+           (clean.len == 1 || clean.s[clean.len - 2] == '\n'))
+        clean.len--;
+    if (clean.s)
+        clean.s[clean.len] = '\0';
+    for (size_t i = 0; i < clean.len; i++)
+        lines += clean.s[i] == '\n';
+    buf_free(&out);
+    if (!clean.len) {
+        buf_free(&clean);
+        snprintf(a->msg, sizeof a->msg, "nothing on the SSH screen yet");
+        return;
+    }
+    char *path = ops_note_path(a->root, a->ssh_note);
+    char *text = read_file(path);
+    char *with = hosts_add_block(text ? text : "", clean.s);
+    int rc = write_file_atomic(path, with, strlen(with));
+    free(with);
+    free(text);
+    free(path);
+    buf_free(&clean);
+    if (rc != 0) {
+        snprintf(a->msg, sizeof a->msg, "cannot write %s", a->ssh_note);
+        return;
+    }
+    const Note *n = current(a);
+    char *keep = n ? xstrdup(n->rel) : xstrdup(a->ssh_note);
+    int here = n && !strcmp(n->rel, a->ssh_note);
+    reload(a, keep);
+    free(keep);
+    if (here) {                             /* show what came in */
+        a->cur = line_count(preview_text(a)) - 1;
+        scroll_rows(a, 1L << 30);
+    }
+    snprintf(a->msg, sizeof a->msg, "captured %zu line%s from %s into %s", lines,
+             lines == 1 ? "" : "s", a->ssh_host, a->ssh_note);
+}
+
+/* !: the command block under the bar (or the selected lines), shown in a
+ * box; y sends them to the session. */
+static void ask_run(App *a)
+{
+    if (no_session(a, "!"))
+        return;
+    const Note *n = current(a);
+    if (!n || a->trashview)
+        return;
+    size_t lo = a->cur, hi = a->cur;
+    if (a->selecting) {
+        lo = a->sel_anchor < a->cur ? a->sel_anchor : a->cur;
+        hi = a->sel_anchor < a->cur ? a->cur : a->sel_anchor;
+    }
+    size_t fl = 0, fh = 0, first, last;
+    for (size_t k = lo; k <= hi; k++) {
+        size_t l = file_line(a, k);
+        if (l && (!fl || l < fl))
+            fl = l;
+        if (l > fh)
+            fh = l;
+    }
+    if (a->selecting && fl) {
+        first = fl;
+        last = fh;
+    } else if (!fl || hosts_code_block(n->text, fl, &first, &last) != 0) {
+        snprintf(a->msg, sizeof a->msg, "put the bar on a command block (a ``` code block), "
+                 "or select lines with v");
+        return;
+    }
+    sv_free(&a->run);
+    hosts_commands(n->text, first, last, &a->run);
+    a->selecting = 0;
+    if (!a->run.len) {
+        snprintf(a->msg, sizeof a->msg, "no commands there");
+        return;
+    }
+    a->mode = MODE_RUN;
+}
+
+static void run_commands(App *a)
+{
+    size_t sent = 0;
+    for (size_t i = 0; i < a->run.len; i++) {
+        char *text[] = { "tmux", "send-keys", "-t", a->ssh_pane, "-l", a->run.items[i], NULL };
+        char *enter[] = { "tmux", "send-keys", "-t", a->ssh_pane, "Enter", NULL };
+        if (hosts_run(text, NULL) != 0 || hosts_run(enter, NULL) != 0)
+            break;
+        sent++;
+    }
+    if (sent < a->run.len) {
+        snprintf(a->msg, sizeof a->msg, "the SSH session to %s has ended%s", a->ssh_host,
+                 sent ? " part way" : "");
+    } else {
+        char *sel[] = { "tmux", "select-pane", "-t", a->ssh_pane, NULL };
+        hosts_run(sel, NULL);               /* over to the session, to watch it */
+        snprintf(a->msg, sizeof a->msg, "sent %zu command%s to %s", sent,
+                 sent == 1 ? "" : "s", a->ssh_host);
+    }
+    sv_free(&a->run);
+}
+
 /* Keys while the preview has the focus (or fills the window). Returns 1 if
  * the key was handled here. The arrow keys move the cursor line, and the
  * text scrolls to keep it in view. */
@@ -2440,6 +2649,9 @@ static int key_preview(App *a, int ch)
         return 1;
     case '+':
         keep_chunk(a);
+        return 1;
+    case '!':
+        ask_run(a);
         return 1;
     case 'z':
         a->zoom = !a->zoom;
@@ -2733,6 +2945,14 @@ static int key_normal(App *a, int ch)
             cursor_to_top(a);
         }
         break;
+    case 'c':
+        capture_screen(a);
+        break;
+    case '!':
+        if (!no_session(a, "!"))
+            snprintf(a->msg, sizeof a->msg, "\xE2\x86\x92 into the note, put the bar on a "
+                     "command block, then !");
+        break;
     case '#':                               /* line numbers on and off */
         a->numbers = !a->numbers;
         a->numbers_chosen = 1;
@@ -2786,6 +3006,7 @@ static int key_normal(App *a, int ch)
         break;
     case '?':
         a->mode = MODE_HELP;
+        a->help_top = 0;
         break;
     case 'n':
         a->mode = MODE_NEW;
@@ -2920,6 +3141,18 @@ int tui_run(const char *root, const Settings *set)
     a.numbers_chosen = set->line_numbers != -1;
     refilter(&a);
     recompute(&a);
+    const char *pane = getenv("CNOTES_SSH_PANE"), *note = getenv("CNOTES_SSH_NOTE");
+    if (pane && *pane && note && *note) {   /* started by cnotes ssh */
+        snprintf(a.ssh_pane, sizeof a.ssh_pane, "%s", pane);
+        snprintf(a.ssh_note, sizeof a.ssh_note, "%s", note);
+        const char *host = getenv("CNOTES_SSH_HOST");
+        snprintf(a.ssh_host, sizeof a.ssh_host, "%s", host && *host ? host : note);
+        long idx = vault_find_rel(&a.vault, note);
+        if (idx >= 0) {
+            select_note(&a, (size_t)idx);
+            scroll_rows(&a, 1L << 30);      /* this visit, at the end */
+        }
+    }
     char due[96];
     due_summary(&a, due, sizeof due);
     if (due[0])
@@ -2958,7 +3191,12 @@ int tui_run(const char *root, const Settings *set)
         if (ch == KEY_RESIZE || ch == ERR)
             continue;
         switch (a.mode) {
-        case MODE_HELP:   a.mode = MODE_NORMAL; break;
+        case MODE_HELP:                     /* Space: the rest, if it did not fit */
+            if ((ch == ' ' || ch == KEY_NPAGE || ch == KEY_DOWN || ch == 'j') && a.help_next)
+                a.help_top = a.help_next;
+            else
+                a.mode = MODE_NORMAL;
+            break;
         case MODE_AGENDA: key_agenda(&a, ch); break;
         case MODE_DELETE:
             a.mode = MODE_NORMAL;
@@ -2969,6 +3207,15 @@ int tui_run(const char *root, const Settings *set)
             else
                 snprintf(a.msg, sizeof a.msg, "not deleted");
             a.purging = 0;
+            break;
+        case MODE_RUN:
+            a.mode = MODE_NORMAL;
+            if (ch == 'y' || ch == 'Y')
+                run_commands(&a);
+            else {
+                sv_free(&a.run);
+                snprintf(a.msg, sizeof a.msg, "not run");
+            }
             break;
         case MODE_PICK:   key_pick(&a, ch); break;
         case MODE_SWITCH: key_switch(&a, ch); break;
@@ -2989,6 +3236,7 @@ int tui_run(const char *root, const Settings *set)
     sv_free(&a.tabc);
     iv_free(&a.lnum);
     iv_free(&a.kept);
+    sv_free(&a.run);
     trash_free(&a.trash);
     buf_free(&a.trashtext);
     iv_free(&a.sw);

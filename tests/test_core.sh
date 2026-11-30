@@ -576,6 +576,9 @@ has "Obsidian showLineNumber" "$($DV config)" "line_numbers       on"
 printf '{}' > "$T/d/.obsidian/app.json"
 printf 'line_numbers = maybe\n' > "$T/badln.conf"
 has "bad line_numbers reported" "$(CNOTES_CONFIG="$T/badln.conf" $DV list 2>&1)" "line_numbers must be on or off"
+has "ssh settings shown" "$($DV config)" "ssh_folder         hosts"
+printf 'ssh_record = sometimes\n' > "$T/badssh.conf"
+has "bad ssh_record reported" "$(CNOTES_CONFIG="$T/badssh.conf" $DV list 2>&1)" "ssh_record must be on or off"
 
 echo; [ $fail -eq 0 ] && echo "cli: all tests passed" || echo "cli: $fail test(s) failed"
 exit $fail

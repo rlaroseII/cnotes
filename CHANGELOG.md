@@ -27,10 +27,22 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   (or the current line) as a chunk, in its own colour, and `y` copies all
   kept chunks top to bottom with a blank line between them. `+` on a kept
   chunk drops it, Esc drops them all; `:5-15 20-25 40` keeps several at once.
+- **Notes while you SSH.** `cnotes ssh HOST [ssh args]` opens the session in
+  tmux with cnotes beside it, on the host's note (`hosts/HOST`, made on the
+  first visit with `host` and `last_connected` properties); every visit adds a
+  dated heading. `cnotes ssh` alone lists the hosts in `~/.ssh/config` and the
+  ones with notes, and Tab completes them in bash and zsh. Beside the session,
+  `c` adds its screen to the host's note as a code block, and `!` runs the code
+  block under the bar (or the selected lines) in the session, after showing
+  the commands and the host. `--record` (or `ssh_record = on`) keeps the whole
+  session as plain text in a note under `hosts/logs`, linked from the visit.
+  New settings: `ssh_folder`, `ssh_command`, `ssh_record`.
 - `cnotes trash [--json]` lists deleted notes; `cnotes restore NOTE [AS]
   [--dry-run]` puts one back. Both are in the shell completion.
 
 ### Changed
+- The key list (`?`) shows as much as fits, and Space shows the rest, instead
+  of cutting off the bottom in a short window.
 - `Tab` now also stops at the note's text: notes, text, backlinks, links.
 - After a delete, the message says how to undo it rather than where the file
   went.

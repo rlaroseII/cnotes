@@ -394,7 +394,8 @@ check("11", "guide settings example is valid", out.returncode == 0, out.stderr)
 for want in ("daily_folder       daily", "new_note_location  folder", "new_note_folder    inbox",
              "delete_mode        trash", "remind_at          08:00",
              "editor             nano", f"vault              {tmp}/notes",
-             "properties         visible", "clipboard          wl-copy"):
+             "properties         visible", "clipboard          wl-copy",
+             "ssh_folder         hosts", "ssh_record         on"):
     check("11", "setting " + want.split()[0], want in out.stdout, out.stdout)
 
 shutil.rmtree(tmp)

@@ -16,6 +16,11 @@ for rel, text in {"Groceries": "#home\n", "projects/C Notes": "#work\n", "Home":
                   "templates/meeting": ""}.items():
     open(os.path.join(vault, rel + ".md"), "w").write(text)
 
+os.makedirs(os.path.join(tmp, ".ssh"))
+open(os.path.join(tmp, ".ssh", "config"), "w").write("Host webserver01 db2\n  User ann\n")
+os.makedirs(os.path.join(vault, "hosts"))
+open(os.path.join(vault, "hosts", "printer7.md"), "w").write("# printer7\n")
+
 fails = 0
 def check(name, cond, detail=""):
     global fails
@@ -78,6 +83,10 @@ cases = [
     ("template",           V + "new x --template mee", 1, V + "new x --template meeting"),
     ("tag in a search",    V + "search \\#ho",   1, V + "search \\#home"),
     ("search operator",    V + "search task-t",  1, V + "search task-todo:"),
+    ("ssh host from ~/.ssh/config", V + "ssh webs", 1, V + "ssh webserver01"),
+    ("ssh host from its note", V + "ssh pri",     1, V + "ssh printer7"),
+    ("ssh user@host",      V + "ssh ann@we",     1, V + "ssh ann@webserver01"),
+    ("ssh option",         V + "ssh --rec",      1, V + "ssh --record"),
 ]
 
 for shell, argv, setup in (

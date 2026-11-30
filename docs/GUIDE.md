@@ -19,6 +19,7 @@ command. For the complete reference, see `man cnotes`.
 - [12. Settings](#12-settings)
 - [13. Using cnotes from scripts](#13-using-cnotes-from-scripts)
 - [14. Using it with Obsidian](#14-using-it-with-obsidian)
+- [15. Notes while you SSH](#15-notes-while-you-ssh)
 - [Troubleshooting](#troubleshooting)
 - [Cheat sheet](#cheat-sheet)
 
@@ -633,6 +634,8 @@ remind_at         = 08:00            # time of the morning task reminder
 properties        = visible          # or: hidden, source (the YAML as written)
 clipboard         = wl-copy          # what y copies with (normally found for you)
 line_numbers      = on               # number the preview's lines, and Vim's
+ssh_folder        = hosts            # cnotes ssh: a note per host in ~/notes/hosts
+ssh_record        = on               # record every cnotes ssh session (default: off)
 ```
 
 Then check what cnotes understood:
@@ -697,6 +700,67 @@ Two things Obsidian does that cnotes doesn't yet: links written as
 `![[photo.png]]` are recognised and listed, just not displayed. Embeds of notes
 (`![[Note]]`) are shown when they are on a line of their own, which is how
 Obsidian writes them.
+
+## 15. Notes while you SSH
+
+When you work on a server, `cnotes ssh` puts your notes about it right next to
+the session:
+
+```sh
+sudo dnf install tmux          # once: cnotes ssh runs the session in tmux
+cnotes ssh web01
+```
+
+The window splits in two: SSH to `web01` on the left, cnotes on the right,
+open on the note `hosts/web01`. The first time, cnotes makes that note, with
+`host` and `last_connected` properties. Every visit adds a heading with the
+date and time, like `## 2026-11-30 14:05`, so the note becomes a history of
+what you did on that server, visit by visit. Write in it as usual (`Enter`
+opens it in your editor).
+
+Anything you would type after `ssh` works: `cnotes ssh ann@web01`, or
+`cnotes ssh web01 -p 2222`. Your `~/.ssh/config` and keys are used as always.
+`cnotes ssh` on its own lists the hosts it knows, from `~/.ssh/config` and
+from your host notes, and `Tab` completes them on the command line.
+
+tmux keys you will want: `Ctrl-b` then an arrow moves between the two sides,
+and `Ctrl-b z` makes one side fill the window (again to go back). When you
+log out, the SSH side closes and your notes stay; `q` closes them.
+
+**Keep what the server showed you.** Press `c` in cnotes and the session's
+screen is added to the host's note, at the end, as a code block. Use it after
+a command whose output you want to remember.
+
+**Runbooks: run commands from a note.** Put the steps for a job in a note,
+as code blocks:
+
+````markdown
+# Restart nginx
+
+```sh
+sudo systemctl restart nginx
+systemctl status nginx --no-pager
+```
+````
+
+Open the note beside a session, press `→` to move into its text, put the bar
+on the code block and press `!`. A box shows the exact commands and the host
+they will run on; `y` sends them to the session, any other key cancels. A
+`$ ` in front of a command is left out, and so are `#` comment lines. To run
+only some of the lines, select them with `v` first. Commands that ask for
+something (a password, a yes) take the next line you send as the answer, so
+put those in a block of their own.
+
+**Recording a session.** `cnotes ssh --record web01` saves everything the
+session shows, as plain text, in a note under `hosts/logs`, linked from that
+visit's heading; `ssh_record = on` in the settings records every session
+(`--no-record` skips one). Search finds text in recordings like in any note.
+Be careful: anything the server prints, such as a configuration file with a
+password in it, ends up in your notes. Passwords you type are not recorded,
+because the server doesn't show them.
+
+Never keep passwords in notes: use SSH keys (`ssh-keygen`, then
+`ssh-copy-id web01`) and `ssh-agent` instead.
 
 ## Troubleshooting
 
@@ -773,6 +837,7 @@ what you expected, and what happened.
 | `:20`, `:5-15` | jump to line 20; select lines 5 to 15 (then `y`) |
 | `+`, `:5-15 20-25` | keep chunks; `y` copies them all, a blank line between |
 | `#` | line numbers on or off, in the preview and in Vim |
+| `cnotes ssh HOST` | SSH beside the host's note; `c` captures the screen, `!` runs a code block |
 | `z` | the note fills the window (for copying with the mouse); `z` or `Esc` to go back |
 | `Enter` | notes: edit · backlinks: go there · links: follow or create |
 | `L` | backlinks: turn the selected unlinked mention into a link |

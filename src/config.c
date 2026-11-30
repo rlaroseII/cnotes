@@ -27,6 +27,8 @@ void settings_defaults(Settings *s)
 {
     memset(s, 0, sizeof *s);
     s->line_numbers = -1;               /* not chosen: Vim keeps its own */
+    COPY(s->ssh_folder, "hosts");
+    COPY(s->ssh_command, "ssh");
     COPY(s->daily_format, "YYYY-MM-DD");
     COPY(s->template_folder, "templates");
     COPY(s->date_format, "YYYY-MM-DD");
@@ -122,6 +124,8 @@ static int set_key(Settings *s, const char *k, const char *v)
         { "time_format",       s->time_format,       sizeof s->time_format, 0 },
         { "new_note_template", s->new_note_template, sizeof s->new_note_template, 1 },
         { "new_note_folder",   s->new_folder,        sizeof s->new_folder, 1 },
+        { "ssh_folder",        s->ssh_folder,        sizeof s->ssh_folder, 1 },
+        { "ssh_command",       s->ssh_command,       sizeof s->ssh_command, 0 },
     };
     if (!strcmp(k, "new_note_location"))
         return parse_location(v, &s->new_location) == 0 ? 0 : -2;
@@ -131,6 +135,15 @@ static int set_key(Settings *s, const char *k, const char *v)
         if (t < 0 || v[n])
             return -5;
         s->remind_at = t;
+        return 0;
+    }
+    if (!strcmp(k, "ssh_record")) {
+        if (!strcmp(v, "on") || !strcmp(v, "true") || !strcmp(v, "yes"))
+            s->ssh_record = 1;
+        else if (!strcmp(v, "off") || !strcmp(v, "false") || !strcmp(v, "no"))
+            s->ssh_record = 0;
+        else
+            return -7;
         return 0;
     }
     if (!strcmp(k, "line_numbers")) {
