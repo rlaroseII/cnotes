@@ -154,20 +154,35 @@ because that is exactly what is in the file.
 
 ### Reading and copying without opening the editor
 
-Press `→` (right arrow) to move into the note's text; its name lights up and
-the bottom line lists the keys. There:
+Press `→` (right arrow) to move into the note's text; its name lights up,
+a bar marks the line you are on, and the bottom line lists the keys. There:
 
-- `↑` `↓` scroll a line, `PgUp` `PgDn` (or `Space`) a page, `Home` `End` jump
-  to the top and bottom;
+- `↑` `↓` move the bar a line (the text scrolls to follow it), `PgUp` `PgDn`
+  (or `Space`) a page, `Home` `End` jump to the top and bottom;
 - `y` copies the whole note to the clipboard, exactly as it is in the file;
-- `v` starts selecting lines: move with `↑` `↓`, then `y` copies them
-  (`Esc` cancels);
+- `v` starts selecting at the bar: move with `↑` `↓`, then `y` copies those
+  lines (`Esc` cancels);
+- `:` picks lines by number: `:20` jumps to line 20, `:5-15` selects lines 5
+  to 15, ready for `y`. The numbers are the file's, as Vim counts them;
+- `#` turns line numbers on and off, here and in Vim (below);
 - `z` makes the note fill the window, with no lists or borders, so you can
   also select text with the mouse as you would in any terminal; `z` or `Esc`
   comes back;
 - `Enter` opens the note in your editor, and `←` goes back to the list.
 
-`PgUp` and `PgDn` scroll the note from the list too, without moving in.
+`PgUp` and `PgDn` scroll the note from the list too, without moving in, and
+`:` works from the list as well.
+
+Line numbers count the file's lines, properties included, so line 20 here is
+line 20 in Vim. Lines that only the preview shows, like the text of an embed,
+have no number. Copying lines copies them as written in the file: a property
+row comes out as `status: active`, not as the table shows it.
+
+When cnotes opens a note in Vim it passes your choice along, so Vim shows
+numbers exactly when the preview does (with the Vim plugin installed,
+`make install-vim`). `:set number!` in Vim still turns them on and off there.
+To start with numbers on, set `line_numbers = on` ([section 12](#12-settings));
+Obsidian's *Show line number* setting does the same.
 
 Copying uses your desktop's clipboard tool: `wl-copy` on Fedora's usual
 desktop, or `xclip`. If neither is installed, cnotes asks the terminal to do
@@ -611,6 +626,7 @@ delete_mode       = trash            # or: permanent (no .trash, no undo)
 remind_at         = 08:00            # time of the morning task reminder
 properties        = visible          # or: hidden, source (the YAML as written)
 clipboard         = wl-copy          # what y copies with (normally found for you)
+line_numbers      = on               # number the preview's lines, and Vim's
 ```
 
 Then check what cnotes understood:
@@ -747,7 +763,9 @@ what you expected, and what happened.
 | `j` `k` or arrows | move |
 | `Tab`, `Shift-Tab` | next or previous pane: notes, the note's text, backlinks, links |
 | `→` / `←` | into the note's text, and back to the list |
-| in the note's text | `↑` `↓` scroll, `PgUp` `PgDn` page, `Home` `End`, `y` copy, `v` select lines, `Enter` edit |
+| in the note's text | `↑` `↓` move, `PgUp` `PgDn` page, `Home` `End`, `y` copy, `v` select lines, `Enter` edit |
+| `:20`, `:5-15` | jump to line 20; select lines 5 to 15 (then `y`) |
+| `#` | line numbers on or off, in the preview and in Vim |
 | `z` | the note fills the window (for copying with the mouse); `z` or `Esc` to go back |
 | `Enter` | notes: edit · backlinks: go there · links: follow or create |
 | `L` | backlinks: turn the selected unlinked mention into a link |

@@ -58,8 +58,9 @@ program (needs pyte and Pillow).
     D             delete (to .trash; asks)     a                tasks; x ticks one off
     u             undo the last delete         T                trash: Enter put back, D for good
     L             backlinks pane: link the selected unlinked mention
+    :20, :5-15    jump to a line; select lines (then y)     #   line numbers (and Vim's)
     p             all properties (counts, types); Enter: notes with it, R: rename it
-    → / ←         into the note's text and back: ↑↓ PgUp PgDn Home End scroll,
+    → / ←         into the note's text and back: ↑↓ PgUp PgDn Home End move,
                   y copy the note (or the lines picked with v), z full screen
     r             reload                       q                quit
 In the quick switcher, Enter opens the top match, or creates the note if
@@ -194,6 +195,7 @@ named by `$CNOTES_CONFIG`). `key = value`, `#` comments:
     new_note_folder   = inbox
     delete_mode       = trash           # or permanent
     clipboard         = wl-copy         # what y copies with (default: wl-copy, xclip, xsel, OSC 52)
+    line_numbers      = on              # preview and Vim (default: off; # toggles)
     remind_at         = 08:00           # morning task summary
 
 Order: built-in defaults, then this file, then the vault's `.obsidian`

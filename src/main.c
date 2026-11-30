@@ -1299,6 +1299,7 @@ static int cmd_config(const Ctx *c)
         { "new_note_folder", s->new_folder },
         { "delete_mode", s->delete_permanent ? "permanent" : "trash" },
         { "remind_at", remind_at },
+        { "line_numbers", s->line_numbers == 1 ? "on" : "off" },
         { "properties", s->props_mode == PROPS_HIDDEN ? "hidden"
                         : s->props_mode == PROPS_SOURCE ? "source" : "visible" },
     };

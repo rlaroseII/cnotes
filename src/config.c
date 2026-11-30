@@ -26,6 +26,7 @@ static int fit(char *dst, size_t cap, const char *src)
 void settings_defaults(Settings *s)
 {
     memset(s, 0, sizeof *s);
+    s->line_numbers = -1;               /* not chosen: Vim keeps its own */
     COPY(s->daily_format, "YYYY-MM-DD");
     COPY(s->template_folder, "templates");
     COPY(s->date_format, "YYYY-MM-DD");
@@ -130,6 +131,15 @@ static int set_key(Settings *s, const char *k, const char *v)
         if (t < 0 || v[n])
             return -5;
         s->remind_at = t;
+        return 0;
+    }
+    if (!strcmp(k, "line_numbers")) {
+        if (!strcmp(v, "on") || !strcmp(v, "true") || !strcmp(v, "yes"))
+            s->line_numbers = 1;
+        else if (!strcmp(v, "off") || !strcmp(v, "false") || !strcmp(v, "no"))
+            s->line_numbers = 0;
+        else
+            return -7;
         return 0;
     }
     if (!strcmp(k, "properties")) {
@@ -242,6 +252,9 @@ int settings_read_config(Settings *s, char *err, size_t errlen)
         } else if (r == -5) {
             snprintf(err, errlen, "%s:%d: %s must be a time like 08:00", path, line, k);
             rc = -1;
+        } else if (r == -7) {
+            snprintf(err, errlen, "%s:%d: %s must be on or off", path, line, k);
+            rc = -1;
         } else if (r == -6) {
             snprintf(err, errlen, "%s:%d: %s must be visible, hidden or source", path, line, k);
             rc = -1;
@@ -321,6 +334,13 @@ void settings_read_obsidian(Settings *s, const char *root)
         if (json_get_string(t, "propertiesInDocument", v, sizeof v) == 1)
             s->props_mode = !strcmp(v, "hidden") ? PROPS_HIDDEN
                           : !strcmp(v, "source") ? PROPS_SOURCE : PROPS_VISIBLE;
+        JsonValue doc;                  /* the editor's "Show line number" */
+        if (json_parse(t, &doc) == 0) {
+            const JsonValue *ln = json_object_get(&doc, "showLineNumber");
+            if (ln && ln->type == JSON_BOOL)
+                s->line_numbers = ln->boolean;
+            json_value_free(&doc);
+        }
         free(t);
     }
 }

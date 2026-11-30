@@ -247,15 +247,28 @@ Task list: overdue, today's, upcoming and undated open tasks.
 ticks the selected one off, Enter opens its note.
 .TP
 .BR \(-> " (or " l )
-Moves into the preview, which then scrolls with the arrow keys,
+Moves into the preview. A bar marks the current line; the arrow keys move it
+and the text follows, as do
 .BR PgUp / PgDn " (or Space), " Home / End
 .RB ( g / G ").
 .B y
 copies the note (as in its file) to the clipboard;
 .B v
-selects lines, which
+selects lines from the bar, which
 .B y
-then copies;
+then copies, as written in the file;
+.BI : N
+jumps to line
+.I N
+and
+.BI : A - B
+(or
+.IR A , B )
+selects lines
+.I A
+to
+.I B
+(the file's numbering, as in Vim);
 .B z
 makes the note fill the window, for selecting with the mouse;
 .BR \(<- ,
@@ -263,6 +276,11 @@ makes the note fill the window, for selecting with the mouse;
 or Esc goes back. The clipboard program is
 .B clipboard
 if set, else wl-copy, xclip or xsel, else the terminal (OSC 52).
+.TP
+.B #
+Turns line numbers on or off in the preview, and in the editor cnotes starts
+(see
+.BR CNOTES_LINE_NUMBERS ).
 .TP
 .B u
 Undoes the last delete: the note goes back where it was.
@@ -472,6 +490,7 @@ delete_mode       = trash         # or permanent
 remind_at         = 08:00         # morning task summary
 properties        = visible       # or hidden, source
 clipboard         = wl-copy       # what y copies with
+line_numbers      = on            # number the preview and Vim
 .fi
 .RE
 .PP
@@ -496,6 +515,19 @@ or directory is given. cnotes sets it for the editor it starts, so editor
 plugins (such as the Vim plugin,
 .BR "make install\-vim" )
 know the vault.
+.TP
+.B CNOTES_LINE_NUMBERS
+Set by cnotes for the editor it starts:
+.B 1
+when the preview shows line numbers,
+.B 0
+when it hides them, unset when neither
+.B line_numbers
+nor
+.B #
+chose. The Vim plugin turns
+.B number
+on or off to match.
 .TP
 .B CNOTES_CONFIG
 Configuration file to read instead of the default.

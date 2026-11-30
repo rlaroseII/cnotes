@@ -568,6 +568,14 @@ has "Obsidian trashOption local" "$($DV config)" "delete_mode        trash"
 printf 'delete_mode = shred\n' > "$T/badd.conf"
 E=$(CNOTES_CONFIG="$T/badd.conf" $DV list 2>&1)
 has "bad delete_mode reported" "$E" "delete_mode must be trash or permanent"
+has "line numbers off by default" "$($DV config)" "line_numbers       off"
+printf 'line_numbers = on\n' > "$T/ln.conf"
+has "line_numbers = on" "$(CNOTES_CONFIG="$T/ln.conf" $DV config)" "line_numbers       on"
+printf '{"showLineNumber": true}' > "$T/d/.obsidian/app.json"
+has "Obsidian showLineNumber" "$($DV config)" "line_numbers       on"
+printf '{}' > "$T/d/.obsidian/app.json"
+printf 'line_numbers = maybe\n' > "$T/badln.conf"
+has "bad line_numbers reported" "$(CNOTES_CONFIG="$T/badln.conf" $DV list 2>&1)" "line_numbers must be on or off"
 
 echo; [ $fail -eq 0 ] && echo "cli: all tests passed" || echo "cli: $fail test(s) failed"
 exit $fail

@@ -16,6 +16,13 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   lines for `y` to copy. `z` makes the note fill the window, without panes or
   borders, so the mouse can select text cleanly. Copying uses the new
   `clipboard` setting, else wl-copy, xclip or xsel, else the terminal (OSC 52).
+- **Line numbers and picking lines.** `#` numbers the preview's lines (the
+  file's numbering, as in Vim) and turns them off again; `line_numbers = on`
+  (or Obsidian's *Show line number*) starts with them on. Vim follows: cnotes
+  passes the choice as `CNOTES_LINE_NUMBERS` and the plugin sets `number` to
+  match. In the preview a bar marks the current line, `v` selects from it,
+  `:20` jumps to line 20 and `:5-15` selects lines 5 to 15; `y` copies
+  selected lines as written in the file.
 - `cnotes trash [--json]` lists deleted notes; `cnotes restore NOTE [AS]
   [--dry-run]` puts one back. Both are in the shell completion.
 

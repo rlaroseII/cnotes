@@ -21,6 +21,11 @@ does. CTRL-X CTRL-O completes by hand.
 A file is in a vault when cnotes opened it ($CNOTES_VAULT), when a folder
 above it has .obsidian, or when it is inside cnotes's default vault.
 
+Line numbers follow cnotes: a note opened from cnotes has them exactly
+when its preview shows them (# there turns them on and off). Opened by
+Vim itself, a note gets them if cnotes's settings say line_numbers = on;
+otherwise your vimrc decides. :set number! turns them on or off in Vim.
+
 Settings, in your vimrc:
   let g:cnotes_bin = 'cnotes'          the program to ask
   let g:cnotes_auto = 0                complete only on CTRL-X CTRL-O

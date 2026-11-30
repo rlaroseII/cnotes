@@ -41,6 +41,7 @@ function! cnotes#setup() abort
   endif
   let b:cnotes_vault = l:root
   setlocal omnifunc=cnotes#complete
+  call s:line_numbers()
   if g:cnotes_auto
     augroup cnotes_buffer
       autocmd! * <buffer>
@@ -48,6 +49,23 @@ function! cnotes#setup() abort
       autocmd CompleteDone <buffer> call s:done()
       autocmd InsertLeave <buffer> call s:restore_cot()
     augroup END
+  endif
+endfunction
+
+" Line numbers as cnotes shows them: opened from cnotes, it says (on or off,
+" as # left them); otherwise only line_numbers = on in its settings (or
+" Obsidian's "Show line number") turns them on, and your vimrc decides.
+function! s:line_numbers() abort
+  if $CNOTES_LINE_NUMBERS ==# '1'
+    setlocal number
+  elseif $CNOTES_LINE_NUMBERS ==# '0'
+    setlocal nonumber
+  elseif $CNOTES_LINE_NUMBERS ==# ''
+    let l:out = system(shellescape(g:cnotes_bin) . ' --vault ' . shellescape(b:cnotes_vault)
+          \ . ' config')
+    if !v:shell_error && l:out =~# '\nline_numbers\s\+on\>'
+      setlocal number
+    endif
   endif
 endfunction
 

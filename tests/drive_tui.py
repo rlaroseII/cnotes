@@ -474,48 +474,64 @@ check("deleted for good", "deleted qx/Binme2 for good" in status() and "Trash (1
       and not os.path.exists(os.path.join(vault, ".trash", "qx", "Binme2.md")), status())
 send(ESC, 0.3)
 
-# the preview as a pane: -> goes in, keys scroll, v/y copy, z fills the window
+# the preview as a pane: -> goes in; the arrows move a cursor line and the
+# text follows it; v/y copy, :5-15 picks lines, # numbers them, z fills the window
 open(os.path.join(vault, "qx", "Scrolly.md"), "w").write(
-    "# Scrolly\n" + "".join("row %02d here\n" % i for i in range(1, 81)))
+    "---\nzstate: live\n---\n# Scrolly\n" + "".join("row %02d here\n" % i for i in range(1, 81)))
 send("r", 0.4)
 send("o"); typ("Scrolly"); send(ENTER, 0.3)
 send(b"\x1b[C", 0.3)                       # the right arrow
 def top():
     return row(1)[37:].strip()
-check("-> moves into the preview", "\u2191\u2193 scroll" in status() and "\u2190 back" in status()
+def cursor_rows():
+    return [y for y in range(1, 23) if scr.buffer[y][45].reverse]
+check("-> moves into the preview", "\u2191\u2193 move" in status() and "\u2190 back" in status()
       and cell(0, "Scrolly").reverse, status())
+check("the cursor starts on the first line", cursor_rows() == [1], repr(cursor_rows()))
 send(b"\x1b[B", 0.2); send(b"\x1b[B", 0.2)     # down twice
-check("down arrow scrolls a line", top() == "row 02 here", top())
+check("down arrow moves the cursor", cursor_rows() == [3] and top().startswith("zstate"), repr(cursor_rows()))
 send("k", 0.2)
-check("k scrolls back", top() == "row 01 here", top())
+check("k moves it back up", cursor_rows() == [2], repr(cursor_rows()))
+for _ in range(25):
+    send("j", 0.03)
+drain(0.2)
+check("the text follows the cursor", not top().startswith("zstate") and cursor_rows() == [22],
+      repr((top(), cursor_rows())))
 send(" ", 0.3)
-check("space pages down", top().startswith("row ") and int(top()[4:6]) > 15, top())
+check("space pages down", int(top()[4:6]) > 20, top())
 send(b"\x1b[4~", 0.3)                      # End
 check("End goes to the bottom", "row 80 here" in text(), text()[:400])
 send(b"\x1b[1~", 0.3)                      # Home
-check("Home goes to the top", top() == "# Scrolly", top())
-send("j", 0.1); send("j", 0.1)
+check("Home goes to the top", top().startswith("zstate"), top())
+
+send("#", 0.3)                              # line numbers
+check("# shows line numbers, the file's", row(1)[37:].split()[:2] == ["2", "zstate"] and row(3)[37:].split()[:3] == ["4", "#", "Scrolly"],
+      "\n".join(row(y)[37:60] for y in range(1, 5)))
+check("and says Vim follows", "line numbers on (here and in Vim)" in status(), status())
+send(":", 0.2); typ("6-8"); send(ENTER, 0.3)
+check(":6-8 selects those lines", "lines 6-8 selected" in status() and cursor_rows() == [5, 6, 7],
+      repr((status(), cursor_rows())))
+send("y", 0.4)
+check("y copies them from the file", open(clip).read() == "row 02 here\nrow 03 here\nrow 04 here\n"
+      and "copied lines 6-8" in status(), repr(open(clip).read() if os.path.exists(clip) else None))
+send(":", 0.2); typ("2"); send(ENTER, 0.3)
 send("v", 0.2)
-check("v starts a selection", "selecting lines" in status(), status())
-send("j", 0.1); send("j", 0.2)
-check("the selection is highlighted", cell(1, "row 02").reverse and cell(3, "row 04").reverse
-      and not cell(4, "row 05").reverse, text()[:500])
+check("v starts a selection at the cursor", "selecting lines" in status() and cursor_rows() == [1], status())
 send("y", 0.4)
-check("y copies the selected lines", open(clip).read() == "row 02 here\nrow 03 here\nrow 04 here\n",
-      repr(open(clip).read() if os.path.exists(clip) else None))
-check("and says so", "copied 3 lines" in status(), status())
+check("a property row copies as written", open(clip).read() == "zstate: live\n", repr(open(clip).read()))
+send(":", 0.2); typ("500"); send(ENTER, 0.3)
+check(":500 says how long the note is", "the note has 84 lines" in status(), status())
 send("y", 0.4)
-check("y with no selection copies the whole note", open(clip).read().startswith("# Scrolly\nrow 01")
-      and "copied 81 lines" in status(), status())
+check("y with no selection copies the whole note", open(clip).read().startswith("---\nzstate: live\n---\n# Scrolly")
+      and "copied the note (84 lines)" in status(), status())
+send("#", 0.3)
+check("# hides them again", top().startswith("zstate"), top())
 send("z", 0.4)
-check("z fills the window with the note", row(0).strip() == "Scrolly" and "Notes (" not in text()
-      and row(1).startswith("# Scrolly"), text()[:300])
+check("z fills the window with the note", row(0).strip() == "Scrolly" and "Notes (" not in text(), text()[:300])
 send(ESC, 1.2)
 check("Esc leaves full screen", "Notes (" in row(0), row(0))
 send(b"\x1b[D", 0.3)                       # the left arrow
-check("<- goes back to the list", "\u2190 back" not in status(), status())
-send("j", 0.2)
-check("and j moves in the list again", "Scrolly" not in row(0)[37:] or True)
+check("<- goes back to the list", "\u2190 back" not in status() and cursor_rows() == [], status())
 
 # resize to a tiny terminal and back
 scr.resize(10, 40)                                      # resize the model first

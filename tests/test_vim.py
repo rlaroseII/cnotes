@@ -37,6 +37,7 @@ def run_vim(path, keys_list, env_extra=None):
         env = dict(os.environ, TERM="linux", CNOTES_CONFIG="/dev/null",
                    PATH=os.path.abspath(".") + ":" + os.environ["PATH"])
         env.pop("CNOTES_VAULT", None)
+        env.pop("CNOTES_LINE_NUMBERS", None)
         env.update(env_extra or {})
         os.execvpe("vim", ["vim", "-Nu", vimrc, "-i", "NONE", path], env)
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLS, 0, 0))
@@ -174,6 +175,23 @@ beta = os.path.join(plain, "Beta.md")
 open(beta, "w").write("# Beta\n")
 shots = run_vim(beta, [("Go[[al", 1.0), ("\r", 0.5), (ESC + ":wq\r", 0.8)], {"CNOTES_VAULT": plain})
 check("vault from CNOTES_VAULT", "[[Alpha]]" in open(beta).read(), repr(open(beta).read()))
+
+# line numbers follow cnotes: CNOTES_LINE_NUMBERS when it opened the note,
+# else its line_numbers setting; :set number! still works
+def numbered(env_extra, keys=""):
+    target = os.path.join(plain, "Num.md")
+    open(target, "w").write("# Num\n")
+    run_vim(target, [(keys + ":call writefile([&l:number], '%s.out')\r" % target, 0.6), (":q!\r", 0.6)],
+            env_extra)
+    return open(target + ".out").read().strip()
+check("on when cnotes shows them", numbered({"CNOTES_VAULT": plain, "CNOTES_LINE_NUMBERS": "1"}) == "1")
+check("off when cnotes hides them", numbered({"CNOTES_VAULT": plain, "CNOTES_LINE_NUMBERS": "0"}) == "0")
+check(":set number! still toggles", numbered({"CNOTES_VAULT": plain, "CNOTES_LINE_NUMBERS": "1"},
+                                            ":set number!\r") == "0")
+conf = os.path.join(tmp, "numbers.conf")
+open(conf, "w").write("line_numbers = on\n")
+check("on from the setting when opened by Vim", numbered({"CNOTES_VAULT": plain, "CNOTES_CONFIG": conf}) == "1")
+check("left to the vimrc otherwise", numbered({"CNOTES_VAULT": plain}) == "0")
 
 print("vim: all tests passed" if not fails else "vim: %d test(s) failed" % fails)
 sys.exit(1 if fails else 0)
