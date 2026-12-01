@@ -4,6 +4,36 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Fixed
+- Renaming a note no longer writes over edits made to the notes that link to
+  it since cnotes read them (in Obsidian or an editor while the terminal UI
+  stayed open). It stops, changes nothing and asks you to reload.
+- Renaming a note in a deeply nested folder could cut the new name short
+  silently; it now says the path would be too long. The same goes for a new
+  note's name.
+- A note's title or text can no longer send escape sequences to your
+  terminal through `cnotes list`, `search`, `tasks` and the other commands:
+  control characters print as `?` on a terminal (pipes and `--json` are
+  unchanged).
+- Runbooks: the box before `!` sends commands now shows every command in
+  full, wrapping long ones, and refuses a command with a control character
+  in it, which could otherwise act unseen. A block too long for the window
+  asks you to select part of it.
+- Writing a note now flushes it to disk before it replaces the old one, and
+  never writes through a link left at the temporary file's name.
+- Reminders work when `~/.local` doesn't exist yet.
+
+### Added
+- `CNOTES_LOG=/path` writes a debugging log: the terminal and mouse cnotes
+  found, mouse reports, keys other than letters, and every program it ran
+  with how it ended.
+- `cnotes dump` also shows each property with its line and type, and links
+  to headings and blocks.
+- `make fuzz` runs random notes through every parser with sanitizers on;
+  `make coverage` shows which lines the tests run. CI runs the fuzzer.
+- docs/HACKING.md: how the code fits together, how to test and debug it,
+  and checklists for adding a setting, command or key.
+
 ## [0.9.0] - 2026-11-30
 
 Read, select and copy straight from the preview, with the keyboard or the

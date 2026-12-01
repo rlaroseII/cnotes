@@ -348,7 +348,15 @@ int hosts_run(char *const argv[], Buf *out)
         return -1;
     if (out && !out->s)
         buf_add(out, "", 0);
-    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+    int rc = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+    Buf cmd = {0};
+    for (int i = 0; argv[i]; i++) {
+        buf_adds(&cmd, i ? " " : "");
+        buf_adds(&cmd, argv[i]);
+    }
+    cn_log("ran: %s -> %d", cmd.s, rc);
+    buf_free(&cmd);
+    return rc;
 }
 
 void hosts_shell_quote(Buf *b, const char *s)

@@ -19,6 +19,8 @@ open(os.path.join(tmp, "home", ".ssh", "config"), "w").write("Host web01 db2\n  
 open(os.path.join(vault, "Restart nginx.md"), "w").write(
     "# Restart nginx\n\nFirst:\n\n```sh\n# restart it\n$ echo restarted > %s/ran.txt\n"
     "echo checked >> %s/ran.txt\n```\n\nThen look at the logs.\n" % (tmp, tmp))
+open(os.path.join(vault, "Long.md"), "w").write(
+    "# Long\n\n```sh\necho " + "x" * 150 + " THE-END\n```\n\n```sh\necho shown\rrm -rf hidden\n```\n")
 fake = os.path.join(tmp, "fakessh")            # prints a banner, then a shell
 # (Fedora's sh is bash, which says "exit" as it leaves; Ubuntu's dash doesn't)
 open(fake, "w").write('#!/bin/sh\n[ "$1" = nohost ] && { echo "ssh: connect to host nohost port 22: '
@@ -154,6 +156,21 @@ s = box(notes)
 check("v selects lines to run instead", s and "echo checked" not in s
       and "echo restarted" in s, s or screen(notes))
 keys(notes, "Escape", wait=0.5)
+
+# a long command wraps, whole; a control character is refused
+keys(notes, "o", wait=0.2)
+tm("send-keys", "-t", notes, "-l", "Long")
+time.sleep(0.2)
+keys(notes, "Enter", "Right")
+keys(notes, "j", "j", "j", wait=0.1)
+keys(notes, "!", wait=0.4)
+s = box(notes)
+check("a long command is shown whole, wrapped", "THE-END" in s and s.count("x" * 20) >= 2, s or screen(notes))
+keys(notes, "n", wait=0.3)
+keys(notes, "j", "j", "j", "j", wait=0.1)
+keys(notes, "!", wait=0.4)
+check("a control character in a command: not sent", "not sent: a command there has a control" in status(notes)
+      and not box(notes), status(notes))
 
 # the session ends: the recording is complete
 keys(ssh, "printf 'abc\\bd\\r\\n'", "Enter")

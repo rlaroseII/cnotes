@@ -437,6 +437,7 @@ static void edit_note(App *a, const Note *n)
     if (pid > 0) {
         int status;
         waitpid(pid, &status, 0);
+        cn_log("editor on %s -> %d", path, WIFEXITED(status) ? WEXITSTATUS(status) : -1);
     }
     reset_prog_mode();
     clearok(stdscr, TRUE);
@@ -464,7 +465,11 @@ static int open_or_create(App *a, const char *raw)
     char *name = xstrndup(raw, len);
     char rel[512], err[400] = "";
     const Note *cur = current(a);
-    ops_new_note_rel(a->set, cur ? cur->rel : NULL, name, rel, sizeof rel);
+    if (ops_new_note_rel(a->set, cur ? cur->rel : NULL, name, rel, sizeof rel) != 0) {
+        snprintf(a->msg, sizeof a->msg, "the note's name is too long");
+        free(name);
+        return 0;
+    }
 
     long idx = vault_find_rel(&a->vault, rel);
     if (idx < 0 && !strchr(name, '/'))
@@ -577,7 +582,8 @@ static void follow_link(App *a)
     const LinkRef *ref = &n->refs[a->lsel];
     char *anchor = ref->anchor ? xstrdup(ref->anchor) : NULL;
     if (ref->link == LINKREF_SELF) {
-        jump_to_anchor(a, anchor);
+        if (anchor)
+            jump_to_anchor(a, anchor);
         free(anchor);
         return;
     }
@@ -1673,26 +1679,62 @@ static void draw_delete(const App *a, int rows, int cols)
     attroff(A_DIM);
 }
 
-/* The commands ! is about to send, in the middle of the screen. */
+/* The run box's width and the number of rows its commands take, wrapped
+ * so every character of every command shows. */
+static int run_box_w(const App *a, int cols)
+{
+    const char *keys = "y  run them        any other key  cancel";
+    int w = ulen(keys) + 6, t = ulen(a->ssh_host) + 13;
+    if (t > w)
+        w = t;
+    for (size_t i = 0; i < a->run.len; i++)
+        if (ulen(a->run.items[i]) + 8 > w)
+            w = ulen(a->run.items[i]) + 8;
+    return w > cols - 2 ? cols - 2 : w;
+}
+
+/* The next piece of `s` that fits in `width` cells: its length in bytes. */
+static size_t fit_piece(const char *s, int width)
+{
+    int used = 0;
+    size_t n = 0;
+    while (s[n]) {
+        int c;
+        size_t k = char_cells(s + n, &c);
+        if (c < 0)
+            c = 1;
+        if (used + c > width && n)
+            break;
+        used += c;
+        n += k;
+    }
+    return n;
+}
+
+static int run_rows(const App *a, int width)
+{
+    int rows = 0;
+    for (size_t i = 0; i < a->run.len; i++)
+        for (const char *p = a->run.items[i]; ; ) {
+            size_t n = fit_piece(p, width);
+            rows++;
+            p += n;
+            if (!*p || !n)
+                break;
+        }
+    return rows;
+}
+
+/* The commands ! is about to send, in the middle of the screen, each in
+ * full: long ones wrap, so nothing that will run is out of sight. */
 static void draw_run(const App *a, int rows, int cols)
 {
     const char *keys = "y  run them        any other key  cancel";
     char title[300];
     snprintf(title, sizeof title, " Run on %s? ", a->ssh_host);
-    int w = ulen(keys) + 6;
-    if (ulen(title) + 4 > w)
-        w = ulen(title) + 4;
-    for (size_t i = 0; i < a->run.len; i++)
-        if (ulen(a->run.items[i]) + 8 > w)
-            w = ulen(a->run.items[i]) + 8;
-    if (w > cols - 2)
-        w = cols - 2;
-    int shown = (int)a->run.len, room = rows - 8;
-    if (room < 1)
-        room = 1;
-    if (shown > room)
-        shown = room - 1 > 0 ? room - 1 : 1;
-    int h = shown + (shown < (int)a->run.len) + 5;
+    int w = run_box_w(a, cols), tw = w - 8 > 1 ? w - 8 : 1;
+    int lines = run_rows(a, tw);
+    int h = lines + 5 < rows ? lines + 5 : rows;
     int y = (rows - h) / 2, x = (cols - w) / 2;
     if (y < 0)
         y = 0;
@@ -1701,19 +1743,20 @@ static void draw_run(const App *a, int rows, int cols)
     attroff(COLOR_PAIR(CP_HEAD));
     int r = y + 2;
     attron(A_BOLD);
-    for (int i = 0; i < shown; i++) {
-        Buf l = {0};
-        buf_adds(&l, "$ ");
-        buf_adds(&l, a->run.items[i]);
-        put(r++, x + 3, w - 6, l.s);
-        buf_free(&l);
+    for (size_t i = 0; i < a->run.len && r < y + h - 3; i++) {
+        int first = 1;
+        for (const char *p = a->run.items[i]; r < y + h - 3; first = 0) {
+            size_t n = fit_piece(p, tw);
+            char *piece = xstrndup(p, n);
+            put(r, x + 3, 2, first ? "$ " : "  ");
+            put(r++, x + 5, tw, piece);
+            free(piece);
+            p += n;
+            if (!*p || !n)
+                break;
+        }
     }
     attroff(A_BOLD);
-    if (shown < (int)a->run.len) {
-        char more[64];
-        snprintf(more, sizeof more, "... and %zu more", a->run.len - (size_t)shown);
-        put(r++, x + 3, w - 6, more);
-    }
     attron(A_DIM);
     put(y + h - 2, x + 3, w - 6, keys);
     attroff(A_DIM);
@@ -2468,7 +2511,9 @@ static int copy_text(const App *a, const char *s, const char **via)
         buf_free(&c);
         if (f) {
             fwrite(s, 1, strlen(s), f);
-            if (pclose(f) == 0)
+            int rc = pclose(f);
+            cn_log("copy %zu bytes with '%s' -> %d", strlen(s), cmd, rc);
+            if (rc == 0)
                 return 0;
         }
         if (a->set->clipboard[0])
@@ -2482,6 +2527,8 @@ static int copy_text(const App *a, const char *s, const char **via)
     fflush(stdout);
     buf_free(&e);
     *via = "the terminal (OSC 52)";
+    cn_log("copy %zu bytes with OSC 52 (WAYLAND_DISPLAY %s, DISPLAY %s)", strlen(s),
+           getenv("WAYLAND_DISPLAY") ? "set" : "unset", getenv("DISPLAY") ? "set" : "unset");
     return 1;
 }
 
@@ -2711,6 +2758,23 @@ static void ask_run(App *a)
     a->selecting = 0;
     if (!a->run.len) {
         snprintf(a->msg, sizeof a->msg, "no commands there");
+        return;
+    }
+    for (size_t i = 0; i < a->run.len; i++)  /* what the box shows is what runs */
+        for (const char *p = a->run.items[i]; *p; p++)
+            if (((unsigned char)*p < 0x20 && *p != '\t') || *p == 0x7f) {
+                snprintf(a->msg, sizeof a->msg, "not sent: a command there has a control "
+                         "character, which would act unseen in the session");
+                sv_free(&a->run);
+                return;
+            }
+    int rows, cols;
+    getmaxyx(stdscr, rows, cols);
+    int w = run_box_w(a, cols);
+    if (run_rows(a, w - 8 > 1 ? w - 8 : 1) + 5 > rows) {
+        snprintf(a->msg, sizeof a->msg, "too long to show in full here: select part of "
+                 "it with v, or make the window taller");
+        sv_free(&a->run);
         return;
     }
     a->mode = MODE_RUN;
@@ -3193,8 +3257,11 @@ static void pane_sel(const App *a, int pane, size_t *sel, size_t *count)
 static void mouse_event(App *a)
 {
     MEVENT ev;
-    if (getmouse(&ev) != OK)
+    if (getmouse(&ev) != OK) {
+        cn_log("mouse: unreadable report");
         return;
+    }
+    cn_log("mouse: x %d y %d buttons %#lx", ev.x, ev.y, (unsigned long)ev.bstate);
     int rows, cols;
     getmaxyx(stdscr, rows, cols);
     Layout L;
@@ -3584,8 +3651,13 @@ int tui_run(const char *root, const Settings *set)
     }
     keypad(stdscr, TRUE);
     set_escdelay(25);
+    cn_log("cnotes %s: TERM=%s, %d colours, %dx%d, vault %s (%zu notes), mouse %s",
+           "ui", getenv("TERM") ? getenv("TERM") : "(unset)", has_colors() ? COLORS : 0,
+           COLS, LINES, root, a.vault.count, set->mouse ? "on" : "off");
     if (set->mouse) {                       /* clicks, drags (Shift: the terminal's) */
-        mousemask(ALL_MOUSE_EVENTS | REPORT_MOUSE_POSITION, NULL);
+        mmask_t got = mousemask(ALL_MOUSE_EVENTS | REPORT_MOUSE_POSITION, NULL);
+        cn_log("mouse: the terminal reports %#lx%s", (unsigned long)got,
+               got ? "" : " (nothing: its terminfo has no mouse)");
         mouseinterval(0);
         g_mouse = 1;
         refresh();
@@ -3618,6 +3690,8 @@ int tui_run(const char *root, const Settings *set)
         int ch = getch();
         if (ch == KEY_RESIZE || ch == ERR)
             continue;
+        if (ch != KEY_MOUSE)                /* letters are not logged: they may be */
+            cn_log("key %s", ch >= 32 && ch < 127 ? "(a letter)" : keyname(ch));   /* a search */
         if (ch == 3 && a.mode != MODE_NORMAL)
             ch = 27;                        /* Ctrl-C in a box or prompt: Esc */
         switch (a.mode) {

@@ -210,7 +210,9 @@ runs a code block in it; see
 Shows the settings in effect.
 .TP
 .B dump
-Prints everything known about every note, for debugging.
+Prints everything known about every note, for debugging: its links and
+whether they lead anywhere, backlinks, tags, aliases, each property with its
+line and type, and links to headings and blocks.
 .PP
 A
 .I note
@@ -630,6 +632,20 @@ nor
 chose. The Vim plugin turns
 .B number
 on or off to match.
+.TP
+.B CNOTES_LOG
+A file to append a debugging log to: the terminal and mouse cnotes found,
+mouse reports, keys other than letters, and the programs it ran with how
+they ended. Unset: no log.
+.TP
+.B CNOTES_NOW
+A Unix time to use as the current time, for tests.
+.TP
+.B XDG_STATE_HOME
+Where reminder state is kept (default
+.IR ~/.local/state ),
+under
+.IR cnotes/ .
 .TP
 .B CNOTES_SSH_PANE\fR, \fPCNOTES_SSH_HOST\fR, \fPCNOTES_SSH_NOTE
 Set by

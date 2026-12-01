@@ -1,4 +1,4 @@
-#define _XOPEN_SOURCE 700         /* realpath() */
+#define _GNU_SOURCE               /* fopencookie(); realpath() */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -699,7 +699,10 @@ static int cmd_new(const Ctx *c, const Vault *v)
     if (need_args(c, 1, "new") != 0)
         return 2;
     char rel[512], err[400] = "";
-    ops_new_note_rel(c->set, NULL, c->argv[0], rel, sizeof rel);
+    if (ops_new_note_rel(c->set, NULL, c->argv[0], rel, sizeof rel) != 0) {
+        fprintf(stderr, "cnotes: the note's name is too long\n");
+        return 1;
+    }
     if (vault_find_rel(v, rel) >= 0) {
         long i = vault_find_rel(v, rel);
         print_path_result(c, v, v->notes[i].rel, 0);
@@ -1015,14 +1018,16 @@ static char *state_path(const char *root)
 static int write_state(const char *path, time_t now)
 {
     char *dir = xstrdup(path), *s = strrchr(dir, '/');
-    *s = '\0';
-    char *p = strrchr(dir, '/');             /* .../state, then .../state/cnotes */
-    if (p) {
-        *p = '\0';
+    if (s)
+        *s = '\0';
+    for (char *p = dir + 1; s && *p; p++)   /* each folder down to it, as mkdir -p */
+        if (*p == '/') {
+            *p = '\0';
+            mkdir(dir, 0700);
+            *p = '/';
+        }
+    if (s)
         mkdir(dir, 0700);
-        *p = '/';
-    }
-    mkdir(dir, 0700);
     free(dir);
     char text[32];
     int n = snprintf(text, sizeof text, "%lld\n", (long long)now);
@@ -1277,6 +1282,18 @@ static int cmd_dump(const Ctx *c, const Vault *v)
         printf("\n  aliases:");
         for (size_t k = 0; k < n->aliases.len; k++)
             printf(" %s", n->aliases.items[k]);
+        printf("\n  body starts at byte %zu", n->body_off);
+        for (size_t k = 0; k < n->props.len; k++) {     /* how each property was read */
+            const Property *p = &n->props.items[k];
+            printf("\n  property %s (line %zu, %s):", p->name, p->line, props_kind_name(p->kind));
+            for (size_t m = 0; m < p->values.len; m++)
+                printf(" [%s]", p->values.items[m]);
+        }
+        for (size_t k = 0; k < n->nrefs; k++)           /* links with #heading or ^block */
+            if (n->refs[k].anchor)
+                printf("\n  anchor link: %s#%s%s", n->refs[k].link == LINKREF_SELF ? "(this note)"
+                       : n->links.items[n->refs[k].link], n->refs[k].anchor,
+                       n->refs[k].embed ? " (embedded)" : "");
         printf("\n");
     }
     return 0;
@@ -1554,7 +1571,8 @@ static int cmd_ssh(const Ctx *c, const Vault *v)
     char *root = realpath(v->root, NULL);
     if (!root)
         root = xstrdup(v->root);
-    int inside = getenv("TMUX") && *getenv("TMUX");
+    const char *tmux_env = getenv("TMUX");
+    int inside = tmux_env && *tmux_env;
     StrVec a = {0};
     sv_push(&a, xstrdup("tmux"));
     if (inside) {
@@ -1685,6 +1703,51 @@ static long find_command(const char *name)
     return -1;
 }
 
+/* On a terminal, what commands print passes through cn_safe_text, so a
+ * note's title or text cannot drive the terminal with escape sequences
+ * (`ls` does the same with file names). Pipes and files get the bytes as
+ * they are, and --json escapes them itself. */
+static FILE *g_real_out;
+static int g_out_pending;
+
+static ssize_t safe_write(void *cookie, const char *buf, size_t n)
+{
+    (void)cookie;
+    char tmp[4097];
+    for (size_t done = 0; done < n; ) {
+        size_t k = n - done < 4096 ? n - done : 4096;
+        size_t o = cn_safe_text(buf + done, k, tmp, &g_out_pending);
+        if (fwrite(tmp, 1, o, g_real_out) != o)
+            return -1;
+        done += k;
+    }
+    return (ssize_t)n;
+}
+
+static int safe_close(void *cookie)
+{
+    (void)cookie;
+    if (g_out_pending)
+        fputc(0xC2, g_real_out);
+    return fflush(g_real_out);
+}
+
+static void safe_stdout(void)
+{
+    int fd = dup(1);
+    g_real_out = fd >= 0 ? fdopen(fd, "w") : NULL;
+    if (!g_real_out)
+        return;
+    cookie_io_functions_t io = { NULL, safe_write, NULL, safe_close };
+    FILE *f = fopencookie(NULL, "w", io);
+    if (!f) {
+        fclose(g_real_out);
+        return;
+    }
+    setvbuf(f, NULL, _IOLBF, 0);
+    stdout = f;
+}
+
 int main(int argc, char **argv)
 {
     const char *vault_opt = NULL, *tpl = NULL;
@@ -1812,12 +1875,16 @@ int main(int argc, char **argv)
     Ctx c = { root, &set, json, dry, all, scheduled, at, tpl, record, cmd >= 0 ? npos - 1 : 0,
               cmd >= 0 ? pos + 1 : pos };
     int rc;
+    cn_log("cnotes %s: %s, vault %s", VERSION, cmd < 0 ? "the terminal UI" : COMMANDS[cmd].name,
+           root ? root : "(none)");
     if (cmd < 0) {
         rc = tui_run(root, &set);
     } else if (!COMMANDS[cmd].fn) {
         rc = cmd_config(&c);
     } else {
         Vault v;
+        if (!json && isatty(1))
+            safe_stdout();
         if (open_vault(&v, root, &set) != 0) {
             rc = 1;
         } else {
@@ -1826,5 +1893,10 @@ int main(int argc, char **argv)
         }
     }
     free(pos);
+    fflush(stdout);
+    if (g_real_out) {
+        fclose(stdout);                     /* flushes through the filter */
+        fclose(g_real_out);
+    }
     return rc;
 }

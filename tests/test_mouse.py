@@ -31,6 +31,7 @@ os.chmod(editor, 0o755)
 env["EDITOR"] = editor
 env.pop("VISUAL", None)
 env.pop("CNOTES_EDITOR", None)
+env["CNOTES_LOG"] = os.path.join(tmp, "cnotes.log")
 env["ASAN_OPTIONS"] = "log_path=" + os.path.join(tmp, "asan")
 env.pop("TMUX", None)
 os.makedirs(env["TMUX_TMPDIR"])
@@ -247,6 +248,10 @@ flags = tm("display", "-p", "-t", "m", "#{mouse_any_flag} #{mouse_standard_flag}
 check("mouse = off leaves the mouse to the terminal", flags == ["0", "0"], flags)
 tm("kill-server")
 time.sleep(0.3)
+log = open(env["CNOTES_LOG"]).read() if os.path.exists(env["CNOTES_LOG"]) else ""
+check("CNOTES_LOG records the mouse, keys and programs run, not letters typed",
+      "mouse: the terminal reports" in log and "mouse: x " in log and "key ^[" in log
+      and "copy " in log and "editor on " in log and "key (a letter)" in log, log[-800:])
 reports = glob.glob(os.path.join(tmp, "asan*"))
 check("no sanitizer reports", not reports, [open(f).read()[:400] for f in reports])
 

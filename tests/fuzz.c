@@ -1,0 +1,318 @@
+/*
+ * A mutation fuzzer for the core (no ncurses): builds a small vault from
+ * random changes to real notes and runs every parser and query over it,
+ * under AddressSanitizer and UBSan, so any out-of-bounds read, leak or
+ * undefined behaviour stops the run with a report.
+ *
+ *     make fuzz                      # 20000 rounds, seed from the clock
+ *     ./fuzz ROUNDS SEED             # repeat a run exactly
+ *
+ * A crash prints the seed and round, and leaves the input that caused it in
+ * fuzz-crash.md, so it can be replayed: ./fuzz 1 SEED (with that round).
+ * Needs a writable /dev/shm or $TMPDIR.
+ */
+#include "config.h"
+#include "datefmt.h"
+#include "hosts.h"
+#include "json.h"
+#include "links.h"
+#include "meta.h"
+#include "ops.h"
+#include "props.h"
+#include "recur.h"
+#include "search.h"
+#include "tasks.h"
+#include "util.h"
+#include "vault.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+/* Seeds: the shapes of text cnotes cares about. */
+static const char *const SEEDS[] = {
+    "---\ntitle: A\ntags: [x, y/z]\naliases:\n  - Alpha\nstatus: active\ndue: 2026-12-01\n"
+    "done: true\ncount: 3\n---\n# A\n\nSee [[B]], [[B#Part]], [[B#^blk|alias]] and ![[B#Part]].\n"
+    "- [ ] task \xF0\x9F\x93\x85 2026-12-01 [remind:: 09:30] \xF0\x9F\x94\x81 every week\n"
+    "- [x] done \xE2\x9C\x85 2026-11-30\n#tag/nested text ^blk\n",
+    "# B\n\n## Part\nSome text ^blk\n\n```sh\n$ uptime\n# comment\n[[NotALink]]\n```\n"
+    "> quote [[A|the A]]\n1. **bold** *it* `code` ~~gone~~ ==mark==\n[x](A.md) ![[img.png]]\n",
+    "---\nbroken: [unclosed\n  - item\n...\nno end\n\t\r\n[[\n]]\n[[|]]\n[[#]]\n[[#^]]\n"
+    "![[]]\n#\n##\n- [\n- [ ]\n\xF0\x9F\x93\x85\n\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E [[\xE6\x97\xA5]]\n",
+    "~~~\nunclosed fence [[A]]\n````\n``` \n- [ ] \xF0\x9F\x94\x81 every 2 days when done\n"
+    "- [ ] [repeat:: every month on the 31st] [due:: 2026-01-31]\n",
+};
+#define NSEEDS (sizeof SEEDS / sizeof SEEDS[0])
+
+static const char *const QUERIES[] = {
+    "a", "\"quoted text\"", "-not", "#tag", "tag:x", "path:B", "file:A", "line:(task due)",
+    "section:Part", "task-todo:task", "[status:active]", "[due:<2027]", "OR", "a OR -b",
+    "/re.*x/", "(a b)", "[", "\"", "-", "#", "[count:>2]", "content:\"[[B\"",
+};
+#define NQ (sizeof QUERIES / sizeof QUERIES[0])
+
+static unsigned long long rng;
+static unsigned rnd(unsigned n)
+{
+    rng ^= rng << 13;
+    rng ^= rng >> 7;
+    rng ^= rng << 17;
+    return n ? (unsigned)(rng % n) : 0;
+}
+
+/* Interesting fragments to splice in. */
+static const char *const BITS[] = {
+    "[[", "]]", "#", "^", "|", "\n", "---\n", "```", "~~~", "- [ ] ", "- [x] ", "::", "[",
+    "]", "(", ")", "\xF0\x9F\x93\x85 ", "\xF0\x9F\x94\x81 ", "\xE2\x9C\x85", "\xEF\xB8\x8F",
+    "\xF0", "\xE2\x80", "\xC3", "\x01", "\x02", "\x03", "\r", "\t", "  - ", ": ", "\"", "'",
+    "2026-02-29", "9999-99-99", "every ", "when done", "*", "**", "`", "$ ", "@", "/",
+    "../", "%", "{{date}}", "\\", "\033[31m", "\xFF", "\xFE",
+};
+#define NBITS (sizeof BITS / sizeof BITS[0])
+
+static void mutate(Buf *b)
+{
+    int n = 1 + (int)rnd(12);
+    for (int k = 0; k < n; k++) {
+        size_t at = b->len ? rnd((unsigned)b->len + 1) : 0;
+        switch (rnd(5)) {
+        case 0:                                 /* splice a fragment */
+        case 1: {
+            const char *bit = BITS[rnd(NBITS)];
+            size_t bl = strlen(bit);
+            buf_add(b, bit, bl);                /* grow, then shift */
+            memmove(b->s + at + bl, b->s + at, b->len - bl - at);
+            memcpy(b->s + at, bit, bl);
+            break;
+        }
+        case 2:                                 /* delete a run */
+            if (b->len) {
+                size_t len = rnd(16) + 1;
+                if (at + len > b->len)
+                    len = b->len - at;
+                memmove(b->s + at, b->s + at + len, b->len - at - len);
+                b->len -= len;
+            }
+            break;
+        case 3:                                 /* flip a byte */
+            if (at < b->len && rnd(2))
+                b->s[at] = (char)(rnd(255) + 1);
+            break;
+        default:                                /* copy a run elsewhere */
+            if (b->len > 2) {
+                size_t from = rnd((unsigned)b->len), len = rnd(32) + 1;
+                if (from + len > b->len)
+                    len = b->len - from;
+                char *tmp = xstrndup(b->s + from, len);
+                size_t tl = strlen(tmp);
+                buf_add(b, tmp, tl);
+                memmove(b->s + at + tl, b->s + at, b->len - tl - at);
+                memcpy(b->s + at, tmp, tl);
+                free(tmp);
+            }
+        }
+        if (b->len > 1 << 14)                   /* keep them small and quick */
+            b->len = 1 << 14;
+        b->s[b->len] = '\0';
+    }
+    for (size_t i = 0; i < b->len; i++)        /* notes are C strings */
+        if (!b->s[i])
+            b->s[i] = ' ';
+}
+
+static void put(const char *dir, const char *name, const char *text)
+{
+    char path[1024];
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    FILE *f = fopen(path, "w");
+    if (!f) {
+        perror(path);
+        exit(2);
+    }
+    fputs(text, f);
+    fclose(f);
+}
+
+static void run_text(const char *t)
+{
+    size_t n = strlen(t);
+    JsonValue j;
+    if (json_parse(t, &j) == 0) {
+        json_object_get(&j, "a");
+        json_value_free(&j);
+    }
+    Rule r;
+    if (rule_parse(t, n < 80 ? n : 80, &r) == 0) {
+        rule_standalone(&r);
+        int d = 20260131;
+        for (int k = 0; k < 5 && d; k++)
+            d = rule_next(&r, d, 20260131);
+        rule_on(&r, 20260229);
+    }
+    struct tm tm = { .tm_year = 126, .tm_mon = 10, .tm_mday = 30, .tm_hour = 14 };
+    char fmt[64];
+    snprintf(fmt, sizeof fmt, "%.63s", t);
+    free(datefmt_str(fmt, &tm));
+    size_t len;
+    tasks_parse_time(t, &len);
+    StrVec parts = {0};
+    props_split(t, 1, &parts);
+    sv_free(&parts);
+    PropVec pv = {0};
+    props_parse(t, t + n, 1, &pv);
+    props_get(&pv, "tags");
+    props_free(&pv);
+    free(links_clean_target(t, n < 200 ? n : 200));
+    free(links_anchor(t, n < 200 ? n : 200));
+    links_is_attachment_name(fmt);
+    fuzzy_score(t, fmt);
+    char *lo = str_lower(t);
+    free(lo);
+    str_ifind(t, fmt, &len);
+
+    free(hosts_set_prop(t, "last_connected", "2026-11-30T14:05"));
+    free(hosts_add_visit(t, "2026-11-30 14:05", "Log: [[x]]"));
+    free(hosts_add_block(t, t));
+    for (size_t line = 1; line < 40; line += 3) {
+        size_t a, b;
+        if (hosts_code_block(t, line, &a, &b) == 0) {
+            StrVec c = {0};
+            hosts_commands(t, a, b, &c);
+            sv_free(&c);
+        }
+    }
+    LogClean lc = {0};
+    Buf out = {0};
+    for (size_t i = 0; i < n; i += 7)
+        logclean_feed(&lc, t + i, n - i < 7 ? n - i : 7, &out);
+    logclean_end(&lc, &out);
+    buf_free(&out);
+}
+
+static void run_vault(const char *dir, const char *q)
+{
+    Vault v;
+    if (vault_load(&v, dir) != 0)
+        return;
+    links_add_date_links(&v, "daily", "YYYY-MM-DD");
+    for (size_t i = 0; i < v.count; i++) {
+        Buf b = {0};
+        IdxVec map = {0};
+        links_expand(&v, i, &b, &map);
+        links_map_offset(&map, b.len / 2);
+        buf_free(&b);
+        iv_free(&map);
+        HeadingVec h = {0};
+        links_headings(v.notes[i].text, v.notes[i].body_off, &h);
+        for (size_t k = 0; k < h.len; k++) {
+            size_t at, lo, hi;
+            char anchor[300];
+            snprintf(anchor, sizeof anchor, "%s%s", h.items[k].level ? "" : "^", h.items[k].text);
+            links_find_anchor(v.notes[i].text, v.notes[i].body_off, anchor, &at, &lo, &hi);
+        }
+        headings_free(&h);
+        MentionVec m = {0};
+        links_mentions(&v, i, &m);
+        mentions_free(&m);
+        IdxVec bl = {0};
+        links_backlinks(&v, i, &bl);
+        iv_free(&bl);
+        note_has_tag(&v.notes[i], "x");
+        IdxVec hits = {0};
+        search_hits(v.notes[i].text, q, &hits);
+        iv_free(&hits);
+    }
+    IdxVec res = {0};
+    search_notes(&v, q, &res);
+    iv_free(&res);
+    search_fuzzy(&v, q, &res);
+    iv_free(&res);
+    StrVec c = {0};
+    size_t start;
+    search_complete(&v, q, SEARCH_COMPLETE_QUERY, &c, &start);
+    search_common_prefix(&c);
+    sv_free(&c);
+    search_complete(&v, q, SEARCH_COMPLETE_FOLDER, &c, &start);
+    sv_free(&c);
+    StrVec terms = {0};
+    search_text_terms(q, &terms);
+    sv_free(&terms);
+    TaskVec tv = {0};
+    tasks_collect(&v, "templates", 1, &tv);
+    tasks_free(&tv);
+    StrVec names = {0};
+    IdxVec counts = {0}, kinds = {0};
+    vault_props(&v, &names, &counts, &kinds);
+    sv_free(&names);
+    iv_free(&counts);
+    iv_free(&kinds);
+    vault_tags(&v, &names, &counts);
+    sv_free(&names);
+    iv_free(&counts);
+    vault_resolve(&v, q);
+    if (v.count) {                              /* the rewriting paths, without writing */
+        RenameReport rep;
+        char err[400];
+        ops_rename(&v, rnd((unsigned)v.count), "Renamed", 1, &rep, err, sizeof err);
+        size_t changed, skipped;
+        ops_rename_property(&v, "status", "state", 1, &changed, &skipped, err, sizeof err);
+    }
+    vault_free(&v);
+}
+
+int main(int argc, char **argv)
+{
+    long rounds = argc > 1 ? atol(argv[1]) : 20000;
+    unsigned long long seed = argc > 2 ? strtoull(argv[2], NULL, 10)
+                                       : (unsigned long long)time(NULL);
+    rng = seed ? seed : 1;
+    printf("fuzz: %ld rounds, seed %llu\n", rounds, seed);
+    fflush(stdout);
+    const char *base = access("/dev/shm", W_OK) == 0 ? "/dev/shm" : getenv("TMPDIR");
+    char dir[512], sub[600];
+    snprintf(dir, sizeof dir, "%s/cnotes-fuzz-%ld", base ? base : "/tmp", (long)getpid());
+    snprintf(sub, sizeof sub, "%s/daily", dir);
+    mkdir(dir, 0700);
+    mkdir(sub, 0700);
+    put(dir, "daily/2026-12-01.md", "# day\n- [ ] x\n");
+    for (long r = 0; r < rounds; r++) {
+        Buf a = {0}, b = {0};
+        buf_adds(&a, SEEDS[rnd(NSEEDS)]);
+        buf_adds(&b, SEEDS[rnd(NSEEDS)]);
+        mutate(&a);
+        if (rnd(2))
+            mutate(&b);
+        FILE *keep = fopen("fuzz-crash.md", "w");   /* overwritten unless it crashes */
+        if (keep) {
+            fprintf(keep, "round %ld seed %llu\n=== A.md\n%s\n=== B.md\n%s\n", r, seed, a.s, b.s);
+            fclose(keep);
+        }
+        run_text(a.s);
+        put(dir, "A.md", a.s);
+        put(dir, "B.md", b.s);
+        char q[64];
+        if (rnd(3)) {
+            snprintf(q, sizeof q, "%s", QUERIES[rnd(NQ)]);
+        } else {
+            size_t from = a.len ? rnd((unsigned)a.len) : 0;
+            snprintf(q, sizeof q, "%.20s", a.s + from);
+        }
+        run_vault(dir, q);
+        buf_free(&a);
+        buf_free(&b);
+        if ((r + 1) % 5000 == 0) {
+            printf("  %ld rounds\n", r + 1);
+            fflush(stdout);
+        }
+    }
+    remove("fuzz-crash.md");
+    char cmd[700];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+    if (system(cmd) != 0)
+        fprintf(stderr, "fuzz: could not remove %s\n", dir);
+    printf("fuzz: no problems found\n");
+    return 0;
+}

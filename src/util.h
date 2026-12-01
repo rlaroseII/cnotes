@@ -70,8 +70,25 @@ int sv_has_i(const StrVec *v, const char *s);    /* case-insensitive membership 
  * note. Keeps the original file's permissions. Returns 0 on success. */
 int write_file_atomic(const char *path, const char *data, size_t len);
 
+/* Text from notes made safe to print on a terminal: control characters
+ * (other than tab and newline), DEL and the C1 controls U+0080-U+009F
+ * become '?', so a note cannot send escape sequences to the terminal.
+ * Works on a stream in pieces: `pending` (start at 0) carries a lead byte
+ * cut off at the end of one piece. `out` needs room for n + 1 bytes;
+ * returns the bytes written. */
+size_t cn_safe_text(const char *in, size_t n, char *out, int *pending);
+
 /* The current time. CNOTES_NOW (seconds since 1970) overrides it, so tests
  * can pin the clock: every "today" in one run is then the same day. */
 time_t cn_now(void);
+
+/* Debug log: when CNOTES_LOG names a file, appends a timestamped line to it
+ * (what cnotes decided, programs it ran and how they ended, mouse reports,
+ * keys other than letters). Off, and free, when the variable is unset. */
+void cn_log(const char *fmt, ...)
+#if defined(__GNUC__)
+    __attribute__((format(printf, 1, 2)))
+#endif
+    ;
 
 #endif

@@ -1,12 +1,18 @@
+#define _XOPEN_SOURCE 700         /* realpath() */
 #include "util.h"
 
 #include "casefold.h"
 
 #include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
 
 void *xmalloc(size_t n)
 {
@@ -149,27 +155,105 @@ int sv_has_i(const StrVec *v, const char *s)
     return 0;
 }
 
-int write_file_atomic(const char *path, const char *data, size_t len)
+void cn_log(const char *fmt, ...)
 {
+    static FILE *f;
+    static int tried;
+    if (!tried) {
+        tried = 1;
+        const char *path = getenv("CNOTES_LOG");
+        if (path && *path)
+            f = fopen(path, "a");
+    }
+    if (!f)
+        return;
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    struct tm tm;
+    localtime_r(&ts.tv_sec, &tm);
+    fprintf(f, "%02d:%02d:%02d.%03ld [%ld] ", tm.tm_hour, tm.tm_min, tm.tm_sec,
+            ts.tv_nsec / 1000000, (long)getpid());
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(f, fmt, ap);
+    va_end(ap);
+    fputc('\n', f);
+    fflush(f);
+}
+
+size_t cn_safe_text(const char *in, size_t n, char *out, int *pending)
+{
+    size_t o = 0;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)in[i];
+        if (*pending) {                     /* after 0xC2: a C1 control? */
+            *pending = 0;
+            if (c >= 0x80 && c <= 0x9F) {
+                out[o++] = '?';
+                continue;
+            }
+            out[o++] = (char)0xC2;
+        }
+        if (c == 0xC2)
+            *pending = 1;
+        else if ((c < 0x20 && c != '\n' && c != '\t') || c == 0x7F)
+            out[o++] = '?';
+        else
+            out[o++] = (char)c;
+    }
+    return o;
+}
+
+int write_file_atomic(const char *path_in, const char *data, size_t len)
+{
+    /* A note that is a symbolic link is written where the link points, so
+     * the link survives (renaming over it would replace it with a copy). */
+    char *real = NULL;
+    const char *path = path_in;
+    struct stat st;
+    if (lstat(path_in, &st) == 0 && S_ISLNK(st.st_mode) && (real = realpath(path_in, NULL)))
+        path = real;
+
     size_t pl = strlen(path);
     char *tmp = xmalloc(pl + 16);
     snprintf(tmp, pl + 16, "%s.cnotes-tmp", path);
-
-    FILE *f = fopen(tmp, "wb");
-    if (!f) {
+    /* A new file of our own: never through a link someone left at that name.
+     * One left over from a crash is removed and made again. */
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0 && errno == EEXIST && unlink(tmp) == 0)
+        fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0) {
         free(tmp);
+        free(real);
         return -1;
     }
-    int ok = fwrite(data, 1, len, f) == len;
-    ok = (fclose(f) == 0) && ok;
-    struct stat st;
-    if (ok && stat(path, &st) == 0)
-        (void)chmod(tmp, st.st_mode & 07777);
+    int ok = 1;
+    for (size_t done = 0; ok && done < len; ) {
+        ssize_t w = write(fd, data + done, len - done);
+        if (w < 0 && errno == EINTR)
+            continue;
+        if (w <= 0)
+            ok = 0;
+        else
+            done += (size_t)w;
+    }
+    mode_t mode;                            /* the old file's permissions, or the */
+    if (stat(path, &st) == 0) {             /* usual ones for a new file */
+        mode = st.st_mode & 07777;
+    } else {
+        mode_t mask = umask(0);
+        umask(mask);
+        mode = 0666 & ~mask;
+    }
+    ok = ok && fchmod(fd, mode) == 0;
+    ok = ok && fsync(fd) == 0;              /* on disk before it replaces the old */
+    ok = (close(fd) == 0) && ok;
     if (ok && rename(tmp, path) != 0)
         ok = 0;
     if (!ok)
-        remove(tmp);
+        unlink(tmp);
     free(tmp);
+    free(real);
     return ok ? 0 : -1;
 }
 

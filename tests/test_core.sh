@@ -4,7 +4,8 @@
 # sample-vault. Your own config file is never read (CNOTES_CONFIG is set).
 set -u
 cd "$(dirname "$0")/.." || exit 1
-make debug >/dev/null 2>&1 || { echo "build failed"; exit 1; }
+# (CNOTES_NO_BUILD=1: test the cnotes already built, as make coverage does)
+[ -n "${CNOTES_NO_BUILD:-}" ] || make debug >/dev/null 2>&1 || { echo "build failed"; exit 1; }
 export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=1}"
 unset CNOTES_VAULT
 

@@ -3,5 +3,10 @@
 *.d
 /cnotes
 /tests/unit
+/tests/fuzz
+*.gcda
+*.gcno
+*.gcov
+fuzz-crash.md
 /stage/
 /.build-flags

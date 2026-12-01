@@ -211,7 +211,7 @@ static char *template_text(const Vault *v, const Settings *s, const char *name)
     return i >= 0 ? xstrdup(v->notes[i].text) : NULL;
 }
 
-void ops_new_note_rel(const Settings *s, const char *current_rel,
+int ops_new_note_rel(const Settings *s, const char *current_rel,
                       const char *name, char *out, size_t outlen)
 {
     while (*name == '/')
@@ -230,11 +230,13 @@ void ops_new_note_rel(const Settings *s, const char *current_rel,
             }
         }
     }
+    int n;
     if (dl)
-        snprintf(out, outlen, "%.*s/%s", (int)dl, dir, name);
+        n = snprintf(out, outlen, "%.*s/%s", (int)dl, dir, name);
     else
-        snprintf(out, outlen, "%s", name);
+        n = snprintf(out, outlen, "%s", name);
     strip_md(out);
+    return n < 0 || (size_t)n >= outlen ? -1 : 0;   /* -1: too long, cut short */
 }
 
 int ops_new_note(const Vault *v, const Settings *s, const char *rel,
@@ -400,6 +402,11 @@ int ops_rename(const Vault *v, size_t idx, const char *raw, int dry_run,
 
     const char *slash = strrchr(old->rel, '/');
     size_t dirlen = slash ? (size_t)(slash - old->rel) + 1 : 0;
+    if (dirlen + len >= sizeof rep->new_rel) {  /* would be cut short: refuse */
+        seterr(err, errlen, "the new name makes the path too long");
+        free(name);
+        return -1;
+    }
     snprintf(rep->new_rel, sizeof rep->new_rel, "%.*s%s", (int)dirlen, old->rel, name);
 
     for (size_t j = 0; j < v->count; j++)
@@ -426,7 +433,18 @@ int ops_rename(const Vault *v, size_t idx, const char *raw, int dry_run,
     }
 
     int rc = 0;
-    if (!dry_run) {
+    if (!dry_run) {                         /* nothing written over edits made since */
+        for (size_t i = 0; i < v->count && rc == 0; i++) {
+            if (!fresh[i])
+                continue;
+            char *disk = read_file(v->notes[i].path);
+            if (!disk || strcmp(disk, v->notes[i].text) != 0) {
+                seterr(err, errlen, "%s changed on disk since it was read; reload "
+                       "(r) and rename again (nothing was changed)", v->notes[i].rel);
+                rc = -1;
+            }
+            free(disk);
+        }
         for (size_t i = 0; i < v->count && rc == 0; i++)
             if (fresh[i] && write_file_atomic(v->notes[i].path, fresh[i],
                                               strlen(fresh[i])) != 0) {

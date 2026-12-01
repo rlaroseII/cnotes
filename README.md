@@ -53,7 +53,11 @@ it. `man cnotes` has the full reference.
     python3 tests/test_completion.py  # presses Tab in real bash and zsh
     python3 tests/test_ssh.py         # cnotes ssh in a private tmux, with a stand-in ssh
     python3 tests/test_mouse.py       # clicks, drags and the wheel, as tmux reports them
-CI runs all eight on Ubuntu and Fedora for every push.
+    make fuzz                         # random notes through every parser, sanitizers on
+    make coverage                     # which lines the tests run (needs gcov)
+CI runs all of them on Ubuntu and Fedora for every push. How the code fits
+together, how to debug it (`CNOTES_LOG=/tmp/cnotes.log` logs what cnotes
+does) and checklists for adding things: [docs/HACKING.md](docs/HACKING.md).
 `python3 docs/make_screenshots.py` regenerates the screenshots from the real
 program (needs pyte and Pillow).
 

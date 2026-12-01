@@ -35,7 +35,7 @@ void ops_template_names(const Vault *v, const Settings *s, StrVec *out);
  * taken as a path from the vault root; otherwise the new-note location
  * setting decides (root, a fixed folder, or the folder of `current_rel`).
  */
-void ops_new_note_rel(const Settings *s, const char *current_rel,
+int ops_new_note_rel(const Settings *s, const char *current_rel,
                       const char *name, char *out, size_t outlen);
 
 /* Creates `rel` from template `tpl_name` (NULL: the new_note_template

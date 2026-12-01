@@ -790,6 +790,13 @@ Never keep passwords in notes: use SSH keys (`ssh-keygen`, then
 
 ## Troubleshooting
 
+**Something behaves strangely and you want to report it**
+Run cnotes with a log: `CNOTES_LOG=/tmp/cnotes.log cnotes`, do what goes
+wrong, quit, and attach `/tmp/cnotes.log` to the report. It lists the keys
+you pressed (letters are left out), mouse clicks, and the programs cnotes
+ran, such as the clipboard tool, and how they ended. It doesn't contain your
+notes.
+
 **`ncurses.h: No such file or directory` when running `make`**
 Install the ncurses development package: see [step 1](#1-install).
 

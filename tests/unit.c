@@ -851,6 +851,75 @@ static void test_hosts(void)
     buf_free(&o);
 }
 
+static void test_audit_fixes(void)
+{
+    /* text printed on a terminal: no control characters get through */
+    const char *raw = "a\033]0;x\a\tb\n\x7f\xC2\x9B" "c\xC2\xA0\xC2";
+    char out[64];
+    int pending = 0;
+    size_t n = cn_safe_text(raw, strlen(raw), out, &pending);
+    n += cn_safe_text("\x85" "d", 2, out + n, &pending);   /* a C1 split across pieces */
+    out[n] = '\0';
+    CHECK(!strcmp(out, "a?]0;x?\tb\n??c\xC2\xA0?d"), "safe text: [%s]", out);
+
+    /* rename: not over edits made after the vault was read, not cut short */
+    char dir[] = "/tmp/cnotes-unit-XXXXXX";
+    if (!mkdtemp(dir)) {
+        CHECK(0, "mkdtemp");
+        return;
+    }
+    write_note(dir, "Target", "# Target\n");
+    write_note(dir, "Linker", "see [[Target]]\n");
+    Vault v;
+    CHECK(vault_load(&v, dir) == 0, "load");
+    write_note(dir, "Linker", "see [[Target]]\nand a line added elsewhere\n");
+    RenameReport rep;
+    char err[400] = "";
+    long t = vault_find_rel(&v, "Target");
+    int rc = ops_rename(&v, (size_t)t, "Goal", 0, &rep, err, sizeof err);
+    char path[1000];
+    snprintf(path, sizeof path, "%s/Linker.md", dir);
+    char *now = read_file(path);
+    CHECK(rc == -1 && strstr(err, "changed on disk") && now && strstr(now, "a line added"),
+          "rename keeps edits made since the vault was read: %d %s", rc, err);
+    free(now);
+    snprintf(path, sizeof path, "%s/Target.md", dir);
+    CHECK(access(path, F_OK) == 0, "and renames nothing");
+    vault_free(&v);
+
+    char deep[700];                         /* a folder path near the limit */
+    snprintf(deep, sizeof deep, "%s/%0400d", dir, 0);
+    for (char *q = deep + strlen(dir) + 1; *q; q++)
+        if ((q - deep) % 100 == 0)
+            *q = '/';
+    char mk[800];
+    snprintf(mk, sizeof mk, "mkdir -p '%s'", deep);
+    CHECK(system(mk) == 0, "mkdir deep");
+    snprintf(path, sizeof path, "%s/A.md", deep);
+    FILE *f = fopen(path, "w");
+    fputs("# A\n", f);
+    fclose(f);
+    CHECK(vault_load(&v, dir) == 0, "load deep");
+    long a = -1;
+    for (size_t i = 0; i < v.count; i++)
+        if (!strcmp(v.notes[i].title, "A"))
+            a = (long)i;
+    char name[160];
+    memset(name, 'k', 150);
+    name[150] = '\0';
+    rc = ops_rename(&v, (size_t)a, name, 0, &rep, err, sizeof err);
+    CHECK(rc == -1 && strstr(err, "too long"), "a rename that would cut the name short is refused: %s",
+          err);
+    vault_free(&v);
+    Settings set;
+    settings_defaults(&set);
+    char rel[64];
+    CHECK(ops_new_note_rel(&set, NULL, "a name far longer than the sixty-four bytes of room that this buffer has for it",
+                           rel, sizeof rel) == -1, "a new note's name that does not fit is reported");
+    snprintf(mk, sizeof mk, "rm -rf '%s'", dir);
+    CHECK(system(mk) == 0, "cleanup");
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -866,6 +935,7 @@ int main(void)
     test_queries();
     test_props();
     test_hosts();
+    test_audit_fixes();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

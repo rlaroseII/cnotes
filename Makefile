@@ -100,11 +100,34 @@ install-vim:
 uninstall-vim:
 	rm -rf "$(VIMDIR)/pack/cnotes"
 
+# Random notes through every parser, with sanitizers: make fuzz [ROUNDS=n SEED=n]
+# A problem stops it with a report; fuzz-crash.md has the notes that caused it.
+ROUNDS ?= 20000
+fuzz:
+	$(CC) -std=c11 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+	    -fno-omit-frame-pointer -D_POSIX_C_SOURCE=200809L -Isrc \
+	    -o tests/fuzz tests/fuzz.c $(CORE)
+	./tests/fuzz $(ROUNDS) $(SEED)
+
+# Which lines the command-line, UI, ssh and mouse tests run: make coverage
+# (needs gcov; pyte and tmux for the UI parts, which are skipped without them).
+coverage:
+	$(MAKE) clean
+	$(MAKE) CFLAGS="-std=c11 -O0 -g --coverage" LDFLAGS="--coverage" cnotes
+	CNOTES_NO_BUILD=1 sh tests/test_core.sh
+	-python3 tests/drive_tui.py
+	-python3 tests/test_ssh.py
+	-python3 tests/test_mouse.py
+	@gcov -n -o src $(SRC) 2>/dev/null | awk '/^File/{f=$$2; next} /^Lines/ && f {print f, $$2, $$3, $$4; f=""}' | \
+	    tr -d "'" | sed 's/executed://' | sort -k2 -n
+	@echo "per line: gcov -o src src/FILE.c, then read FILE.c.gcov (##### = never run)"
+
 clean:
-	rm -f $(OBJ) $(OBJ:.o=.d) cnotes tests/unit .build-flags
+	rm -f $(OBJ) $(OBJ:.o=.d) cnotes tests/unit tests/fuzz .build-flags \
+	    src/*.gcda src/*.gcno *.gcov fuzz-crash.md
 
 -include $(OBJ:.o=.d)
 
 .PHONY: check-deps debug test install uninstall install-reminder uninstall-reminder \
-        install-vim uninstall-vim clean FORCE
+        install-vim uninstall-vim clean fuzz coverage FORCE
 FORCE:
