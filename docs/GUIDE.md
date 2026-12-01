@@ -615,8 +615,10 @@ clears it) and press `Enter`, or `Esc` to cancel. cnotes renames the file **and
 updates every link to it** in every note, then tells you how many links it
 changed.
 
-Renaming changes many files at once. If your notes matter to you, keep them in
-git so any change can be undone:
+Renaming changes many files at once, all together or not at all: if any of
+them can't be written, or one was changed elsewhere since cnotes read it,
+nothing changes and cnotes says why. Keeping your notes in git is still a good
+idea, so any change can be undone:
 
 ```sh
 cd ~/notes && git init && git add -A && git commit -m "notes"
@@ -629,7 +631,9 @@ cancels.
 Deleting doesn't destroy the note: it moves it into a hidden `.trash` folder
 inside your vault, the same place Obsidian uses, and you can get it back:
 
-- **Changed your mind straight away?** Press `u` to undo the delete.
+- **Changed your mind straight away?** Press `u` to undo the delete. Press it
+  again to bring back the one before, and so on, for everything you deleted
+  since starting cnotes.
 - **Later:** press `T` to see the trash, newest first, with each note's text
   in the preview. Select one and press `Enter`: a box shows where it will go
   back to (the folder it came from); press `Enter` again, or change the name
@@ -676,6 +680,8 @@ ssh_folder        = hosts            # cnotes ssh: a note per host in ~/notes/ho
 ssh_record        = on               # record every cnotes ssh session (default: off)
 mouse             = on               # select and copy with the mouse (off: the terminal's)
 link_style        = wiki             # how L writes a link: wiki, [[Note]]; markdown, [Note](Note.md)
+auto_reload       = on               # reload when files change on disk
+exclude           = Archive/         # excluded files: search skips them (one per line)
 ssh_side          = right            # where cnotes ssh puts the session (or left)
 ```
 
@@ -735,6 +741,18 @@ Most of what you write means the same in both: links to notes, headings and
 blocks, embeds, tags, aliases, properties, tasks with `📅` dates and `🔁`
 repeats (the Tasks plugin's format), and searches, including `path:`,
 `task-todo:` and `[property:value]`.
+
+**Excluded files** (Obsidian's Settings → Files and links → Excluded files)
+apply in cnotes too: those notes stay in the list and their links work, but
+search leaves them out, the quick switcher lists them last, and they don't
+count as unlinked mentions, as in Obsidian. Without Obsidian, set them with
+`exclude = Archive/` (one line per pattern; `/.../` for a regular
+expression).
+
+**Changes made elsewhere show up by themselves.** When Obsidian, your phone's
+sync or another program changes the notes, cnotes reloads within a couple of
+seconds and stays on the note and place you were reading
+(`auto_reload = off` turns this off; `r` still reloads by hand).
 
 One thing Obsidian does that cnotes doesn't: showing images. Image links such as
 `![[photo.png]]` are recognised and listed, just not displayed. Embeds of notes
@@ -916,7 +934,7 @@ what you expected, and what happened.
 | `Esc` | clear the search, close the tag list |
 | `R` | rename, updating every link |
 | `D` | delete (moves the note to the trash) |
-| `u` | undo the last delete |
+| `u` | undo a delete; again for the one before |
 | `T` | the trash: `Enter` puts a note back, `D` deletes it for good |
 | `PgUp` `PgDn` | scroll the note text |
 | `r` | reload from disk |

@@ -111,6 +111,8 @@ static int open_vault(Vault *v, const char *root, const Settings *s)
         return -1;
     }
     links_add_date_links(v, s->daily_folder, s->daily_format);
+    if (vault_exclude(v, s->exclude) > 0)
+        fprintf(stderr, "cnotes: an excluded-files pattern is not a valid regular expression\n");
     return 0;
 }
 
@@ -1327,6 +1329,7 @@ static int cmd_config(const Ctx *c)
         { "remind_at", remind_at },
         { "line_numbers", s->line_numbers == 1 ? "on" : "off" },
         { "mouse", s->mouse ? "on" : "off" },
+        { "auto_reload", s->auto_reload ? "on" : "off" },
         { "link_style", s->markdown_links ? "markdown" : "wiki" },
         { "ssh_folder", s->ssh_folder },
         { "ssh_command", s->ssh_command },
@@ -1346,6 +1349,21 @@ static int cmd_config(const Ctx *c)
             printf("%-18s %s\n", rows[i].k, rows[i].v);
         }
     }
+    StrVec ex = {0};                        /* excluded files: one per line */
+    for (const char *p = s->exclude; *p; ) {
+        const char *e = strchr(p, '\n');
+        size_t len = e ? (size_t)(e - p) : strlen(p);
+        sv_push(&ex, xstrndup(p, len));
+        p += len + (e != NULL);
+    }
+    if (c->json) {
+        jkey("exclude", 0);
+        jstrv(&ex);
+    } else {
+        for (size_t i = 0; i < ex.len; i++)
+            printf("%-18s %s\n", "exclude", ex.items[i]);
+    }
+    sv_free(&ex);
     if (c->json)
         puts("}");
     return 0;

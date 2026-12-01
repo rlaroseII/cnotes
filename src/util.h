@@ -70,6 +70,15 @@ int sv_has_i(const StrVec *v, const char *s);    /* case-insensitive membership 
  * note. Keeps the original file's permissions. Returns 0 on success. */
 int write_file_atomic(const char *path, const char *data, size_t len);
 
+/* write_file_atomic in two steps, so several files can change together:
+ * write_file_stage writes the new text beside `path` (flushed to disk) and
+ * returns that temporary file's name, or NULL; write_file_commit puts it in
+ * place of `path` (0, or -1) and write_file_discard throws it away. Both
+ * free the name. */
+char *write_file_stage(const char *path, const char *data, size_t len);
+int write_file_commit(char *tmp);
+void write_file_discard(char *tmp);
+
 /* Text from notes made safe to print on a terminal: control characters
  * (other than tab and newline), DEL and the C1 controls U+0080-U+009F
  * become '?', so a note cannot send escape sequences to the terminal.

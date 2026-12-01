@@ -441,6 +441,39 @@ send(ENTER, 0.3)
 check("Enter lists the notes with it", "[zsort]" in status() and "Notes (2)" in row(0), status())
 send(ESC, 0.3)
 
+# u undoes deletes one after another, newest first
+for name in ("Undoa", "Undob"):
+    open(os.path.join(vault, "qx", name + ".md"), "w").write("# %s\n" % name)
+send("r", 0.4)
+for name in ("Undoa", "Undob"):
+    send("o"); typ(name); send(ENTER, 0.3); send("D", 0.3); send("y", 0.4)
+send("u", 0.4)
+check("u brings back the latest delete", os.path.exists(os.path.join(vault, "qx", "Undob.md"))
+      and not os.path.exists(os.path.join(vault, "qx", "Undoa.md")) and "u again" in status(), status())
+send("u", 0.4)
+check("u again, the one before", os.path.exists(os.path.join(vault, "qx", "Undoa.md")), status())
+
+# the files change on disk: cnotes notices and reloads, keeping its place
+open(os.path.join(vault, "qx", "Live.md"), "w").write("# Live\n" + "".join("line %02d\n" % i for i in range(40)))
+send("r", 0.4)
+send("o"); typ("qx/Live"); send(ENTER, 0.3)
+send(b"\x1b[C", 0.3)
+for _ in range(30):
+    send("j", 0.02)
+drain(0.3)
+was_top = row(1)[37:].strip()
+open(os.path.join(vault, "qx", "Live.md"), "a").write("an edit from outside\n")
+open(os.path.join(vault, "qx", "Newcomer.md"), "w").write("# Newcomer\n")
+drain(3.5)
+check("after a reload the view stays where it was", row(1)[37:].strip() == was_top
+      and "\u2191\u2193 move" in status(), (was_top, row(1), status()))
+send(b"\x1b[4~", 0.3)                     # End
+check("and the edit made elsewhere is there", "an edit from outside" in text(), text()[-600:])
+send(ESC, 0.2)
+send("o"); typ("Newcomer")
+check("a new note is in the switcher", "Newcomer" in text(), text()[:300])
+send(ESC, 0.2)
+
 # delete, u undoes it; T shows the trash, Enter puts a note back, D deletes it for good
 open(os.path.join(vault, "qx", "Binme.md"), "w").write("# Binme\nbin text\n")
 open(os.path.join(vault, "qx", "Binme2.md"), "w").write("# Binme2\nsecond\n")

@@ -1,6 +1,7 @@
 #include "vault.h"
 
 #include <dirent.h>
+#include <regex.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -261,6 +262,48 @@ long vault_resolve_link(const Vault *v, const char *from_rel, const char *target
     return vault_resolve_attachment(v, target) >= 0 ? LINK_ATTACHMENT : LINK_MISSING;
 }
 
+int vault_exclude(Vault *v, const char *patterns)
+{
+    int bad = 0;
+    for (size_t i = 0; i < v->count; i++)
+        v->notes[i].excluded = 0;
+    for (const char *p = patterns ? patterns : ""; *p; ) {
+        const char *e = strchr(p, '\n');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        char *pat = xstrndup(p, n);
+        p += n + (e != NULL);
+        size_t pl = strlen(pat);
+        if (!pl) {
+            free(pat);
+            continue;
+        }
+        regex_t re;
+        int is_re = pl > 2 && pat[0] == '/' && pat[pl - 1] == '/';
+        if (is_re) {
+            pat[pl - 1] = '\0';
+            if (regcomp(&re, pat + 1, REG_EXTENDED | REG_NOSUB) != 0) {
+                bad++;
+                free(pat);
+                continue;
+            }
+        }
+        Buf path = {0};
+        for (size_t i = 0; i < v->count; i++) {
+            Note *nt = &v->notes[i];
+            path.len = 0;
+            buf_adds(&path, nt->rel);
+            buf_adds(&path, ".md");
+            if (is_re ? regexec(&re, path.s, 0, NULL, 0) == 0 : strncmp(path.s, pat, pl) == 0)
+                nt->excluded = 1;
+        }
+        buf_free(&path);
+        if (is_re)
+            regfree(&re);
+        free(pat);
+    }
+    return bad;
+}
+
 long vault_find_rel(const Vault *v, const char *rel)
 {
     char *k = norm_key(rel, 1);
@@ -457,6 +500,54 @@ int vault_prop_type(const Vault *v, const char *name)
     return -1;
 }
 
+static unsigned long long fp_entry(const char *path, const struct stat *st)
+{
+    unsigned long long h = 1469598103934665603ULL;   /* FNV-1a */
+    for (const char *p = path; *p; p++)
+        h = (h ^ (unsigned char)*p) * 1099511628211ULL;
+    unsigned long long parts[3] = { (unsigned long long)st->st_size,
+                                    (unsigned long long)st->st_mtim.tv_sec,
+                                    (unsigned long long)st->st_mtim.tv_nsec };
+    for (int k = 0; k < 3; k++)
+        h = (h ^ parts[k]) * 1099511628211ULL;
+    return h;
+}
+
+/* Sums the entries (in any order: readdir's order may change) under dir. */
+static unsigned long long fp_dir(const char *dir, int depth)
+{
+    unsigned long long sum = 0;
+    DIR *d = depth < 64 ? opendir(dir) : NULL;
+    if (!d)
+        return 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (e->d_name[0] == '.')
+            continue;
+        char *path = join_path(dir, e->d_name);
+        struct stat st;
+        if (lstat(path, &st) == 0 && (S_ISDIR(st.st_mode) || S_ISREG(st.st_mode))) {
+            sum += fp_entry(path, &st);
+            if (S_ISDIR(st.st_mode))
+                sum += fp_dir(path, depth + 1);
+        }
+        free(path);
+    }
+    closedir(d);
+    return sum;
+}
+
+unsigned long long vault_fingerprint(const char *root)
+{
+    unsigned long long sum = fp_dir(root, 0);
+    char *types = join_path(root, ".obsidian/types.json");
+    struct stat st;
+    if (stat(types, &st) == 0)
+        sum += fp_entry(types, &st);
+    free(types);
+    return sum;
+}
+
 int vault_load(Vault *v, const char *root)
 {
     memset(v, 0, sizeof *v);
@@ -464,7 +555,8 @@ int vault_load(Vault *v, const char *root)
     if (stat(root, &st) != 0 || !S_ISDIR(st.st_mode))
         return -1;
     v->root = xstrdup(root);
-    scan_dir(v, root);
+    v->stamp = vault_fingerprint(root);     /* before reading: a change made */
+    scan_dir(v, root);                      /* meanwhile shows up next time */
     if (v->count > 1)
         qsort(v->notes, v->count, sizeof *v->notes, cmp_note);
 

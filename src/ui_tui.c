@@ -30,6 +30,8 @@ enum { STYLE_PLAIN, STYLE_MISSING, STYLE_ATTACH, STYLE_MENTION };
 
 #define CTRL(c) ((c) & 0x1f)
 
+#define UNDO_MAX 50             /* deletes u can undo, newest first */
+
 typedef struct {
     char *root;             /* vault directory */
     const Settings *set;
@@ -68,8 +70,8 @@ typedef struct {
     IdxVec lnum;            /* each preview line's line in the file, 0 if none */
     int numbers;            /* # : line numbers shown */
     int numbers_chosen;     /* set or toggled: Vim is told to follow */
-    char undo_rel[608];     /* u: the last note deleted, in .trash (no .md) */
-    char undo_as[608];      /*    and where it was */
+    StrVec undo_rel;        /* u: notes deleted this session (UNDO_MAX), in .trash, */
+    StrVec undo_as;         /*    newest last, and where each was */
     StrVec picks;           /* template names in the picker */
     size_t psel;
     char tpl[256];          /* template chosen for the note being created */
@@ -80,6 +82,8 @@ typedef struct {
     char ssh_note[600];     /*   and the host's note */
     StrVec run;             /* !: commands waiting for a yes */
     int help_top, help_next;  /* ?: first line shown, and of the next page (0: none) */
+    long long disk_checked;   /* auto_reload: when the files were last looked at, */
+    unsigned long long disk_seen; /* and what vault_fingerprint said then */
     int msel, mdrag;        /* the mouse: text selected in the preview, and dragging */
     size_t manchor, mlo, mhi; /*   where the drag began; the selection, both ends in */
     long long mlast_ms;     /*   the last click, for double-clicks */
@@ -362,6 +366,7 @@ static void reload(App *a, const char *keep)
     if (vault_load(&a->vault, a->root) != 0)
         snprintf(a->msg, sizeof a->msg, "cannot reopen vault '%s'", a->root);
     links_add_date_links(&a->vault, a->set->daily_folder, a->set->daily_format);
+    vault_exclude(&a->vault, a->set->exclude);
     if (a->trashview)
         trash_refresh(a);
 
@@ -709,11 +714,17 @@ static void do_delete(App *a)
                  rep.backlinks, rep.backlinks == 1 ? "" : "s");
     if (rep.permanent) {
         snprintf(a->msg, sizeof a->msg, "deleted %s%s", name, broken);
-        a->undo_rel[0] = '\0';
     } else {
-        snprintf(a->undo_rel, sizeof a->undo_rel, "%s", rep.moved_to + 7);   /* less .trash/ */
-        a->undo_rel[strlen(a->undo_rel) - 3] = '\0';                         /* and .md */
-        snprintf(a->undo_as, sizeof a->undo_as, "%s", rel_was);
+        char *t = xstrdup(rep.moved_to + 7);                /* less .trash/ */
+        t[strlen(t) - 3] = '\0';                            /* and .md */
+        if (a->undo_rel.len == UNDO_MAX) {                  /* the oldest goes */
+            free(a->undo_rel.items[0]);
+            free(a->undo_as.items[0]);
+            memmove(a->undo_rel.items, a->undo_rel.items + 1, --a->undo_rel.len * sizeof(char *));
+            memmove(a->undo_as.items, a->undo_as.items + 1, --a->undo_as.len * sizeof(char *));
+        }
+        sv_push(&a->undo_rel, t);
+        sv_push(&a->undo_as, xstrdup(rel_was));
         snprintf(a->msg, sizeof a->msg, "moved %s to the trash%s; u: undo, T: trash",
                  name, broken);
     }
@@ -726,6 +737,21 @@ static void n_strip_md(char *s)
     size_t n = strlen(s);
     if (n > 3 && strcmp(s + n - 3, ".md") == 0)
         s[n - 3] = '\0';
+}
+
+/* A note that left the trash (restored, or deleted for good) can't be undone. */
+static void forget_undo(App *a, const char *rel)
+{
+    for (size_t i = a->undo_rel.len; i-- > 0; )
+        if (!strcmp(a->undo_rel.items[i], rel)) {
+            free(a->undo_rel.items[i]);
+            free(a->undo_as.items[i]);
+            size_t rest = a->undo_rel.len - i - 1;
+            memmove(a->undo_rel.items + i, a->undo_rel.items + i + 1, rest * sizeof(char *));
+            memmove(a->undo_as.items + i, a->undo_as.items + i + 1, rest * sizeof(char *));
+            a->undo_rel.len--;
+            a->undo_as.len--;
+        }
 }
 
 /* Puts .trash/<rel> back at <as>, then shows it. */
@@ -746,25 +772,30 @@ static void restore_note(App *a, const char *rel, const char *as)
         a->query[0] = '\0';
         reload(a, keep.s);
         buf_free(&keep);
-        snprintf(a->msg, sizeof a->msg, "restored %s", dest);
-        if (strcmp(r, a->undo_rel) == 0)
-            a->undo_rel[0] = '\0';
+        forget_undo(a, r);
+        if (a->undo_rel.len)
+            snprintf(a->msg, sizeof a->msg, "restored %s (u again: %zu more)", dest,
+                     a->undo_rel.len);
+        else
+            snprintf(a->msg, sizeof a->msg, "restored %s", dest);
     }
     free(r);
     free(dest);
 }
 
+/* u: puts back the notes deleted this session, the latest first. */
 static void undo_delete(App *a)
 {
-    if (!a->undo_rel[0]) {
+    if (!a->undo_rel.len) {
         snprintf(a->msg, sizeof a->msg, "nothing to undo (T shows the trash)");
         return;
     }
-    char rel[608], as[608];
-    snprintf(rel, sizeof rel, "%s", a->undo_rel);
-    snprintf(as, sizeof as, "%s", a->undo_as);
+    char *rel = xstrdup(a->undo_rel.items[a->undo_rel.len - 1]);
+    char *as = xstrdup(a->undo_as.items[a->undo_as.len - 1]);
     n_strip_md(as);
     restore_note(a, rel, as);
+    free(rel);
+    free(as);
 }
 
 static void purge_note(App *a)
@@ -777,8 +808,7 @@ static void purge_note(App *a)
         snprintf(a->msg, sizeof a->msg, "%s", err);
     else
         snprintf(a->msg, sizeof a->msg, "deleted %s for good", name);
-    if (strcmp(t->rel, a->undo_rel) == 0)
-        a->undo_rel[0] = '\0';
+    forget_undo(a, t->rel);
     free(name);
     trash_refresh(a);
 }
@@ -1451,7 +1481,7 @@ static const char *const HELP[] = {
     "  # :              line numbers on/off; :20 goes to line 20, :5-15 selects,",
     "                   :5-15 20-25 40 keeps those chunks for y",
     "  T                the trash: Enter puts a note back, D deletes it for good",
-    "  u                undo the last delete",
+    "  u                undo a delete; again for the one before (this session)",
     "  p                all properties, with counts and types (Enter: notes with it,",
     "                   R: rename it in every note)",
     "  PgUp, PgDn       scroll the preview",
@@ -3406,6 +3436,39 @@ static void mouse_event(App *a)
         key_normal(a, '\n');                /* a double-click opens it */
 }
 
+/* Every second or so while no key is pressed: if the vault's files changed
+ * (in Obsidian, an editor, a sync), and have stopped changing for a check
+ * (a file being written, such as an SSH recording, waits), reloads, keeping
+ * the note, the pane and the place in it. */
+static void check_disk(App *a)
+{
+    long long t = now_ms();
+    if (t - a->disk_checked < 1000)
+        return;
+    a->disk_checked = t;
+    unsigned long long s = vault_fingerprint(a->root);
+    if (s == a->vault.stamp || s != a->disk_seen) {
+        a->disk_seen = s;                   /* as loaded, or still changing */
+        return;
+    }
+    const Note *n = current(a);
+    char *keep = n ? xstrdup(n->rel) : NULL;
+    size_t ps = a->pscroll, cur = a->cur;
+    int focus = a->focus, zoom = a->zoom;
+    reload(a, keep);
+    const Note *m = current(a);
+    if (keep && m && !strcmp(m->rel, keep)) {   /* the same note: the same place */
+        a->focus = focus;
+        a->zoom = zoom;
+        size_t lines = line_count(preview_text(a));
+        a->cur = cur < lines ? cur : (lines ? lines - 1 : 0);
+        a->pscroll = ps;
+        scroll_rows(a, 0);
+    }
+    cn_log("files changed on disk: reloaded (%zu notes)", a->vault.count);
+    free(keep);                             /* quietly, as Obsidian does */
+}
+
 /* Handles a key in normal mode. Returns 0 to quit. */
 static int key_normal(App *a, int ch)
 {
@@ -3632,6 +3695,7 @@ int tui_run(const char *root, const Settings *set)
         return 1;
     }
     links_add_date_links(&a.vault, set->daily_folder, set->daily_format);
+    vault_exclude(&a.vault, set->exclude);
     vault_tags(&a.vault, &a.tagnames, &a.tagcounts);
     vault_props(&a.vault, &a.propnames, &a.propcounts, &a.propkinds);
     a.numbers = set->line_numbers == 1;
@@ -3665,6 +3729,8 @@ int tui_run(const char *root, const Settings *set)
     }
     keypad(stdscr, TRUE);
     set_escdelay(25);
+    if (set->auto_reload)
+        timeout(1000);                      /* getch wakes up to look at the files */
     cn_log("cnotes %s: TERM=%s, %d colours, %dx%d, vault %s (%zu notes), mouse %s",
            "ui", getenv("TERM") ? getenv("TERM") : "(unset)", has_colors() ? COLORS : 0,
            COLS, LINES, root, a.vault.count, set->mouse ? "on" : "off");
@@ -3702,6 +3768,8 @@ int tui_run(const char *root, const Settings *set)
         refresh();
 
         int ch = getch();
+        if (ch == ERR && set->auto_reload && a.mode == MODE_NORMAL && !a.mdrag)
+            check_disk(&a);
         if (ch == KEY_RESIZE || ch == ERR)
             continue;
         if (ch != KEY_MOUSE)                /* letters are not logged: they may be */
@@ -3755,6 +3823,8 @@ int tui_run(const char *root, const Settings *set)
     sv_free(&a.tabc);
     iv_free(&a.lnum);
     iv_free(&a.kept);
+    sv_free(&a.undo_rel);
+    sv_free(&a.undo_as);
     sv_free(&a.run);
     trash_free(&a.trash);
     buf_free(&a.trashtext);

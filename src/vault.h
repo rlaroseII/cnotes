@@ -32,6 +32,7 @@ typedef struct {
     StrVec links;    /* distinct link targets as written (folder kept); a Markdown
                       * link found relative to the note's folder: its full path */
     IdxVec link_md;  /* parallel to links: 1 if written as a Markdown link */
+    int excluded;    /* matches an excluded-files pattern (vault_exclude) */
     long *link_idx;  /* parallel to links: note index or LINK_* */
     LinkRef *refs;   /* each distinct target + anchor, in order of appearance */
     size_t nrefs;
@@ -50,6 +51,7 @@ typedef struct {
     struct NameIndex *att_index; /* file names, path suffixes -> attachment */
     StrVec ptype_names;          /* property types set in Obsidian (types.json) */
     IdxVec ptype_kinds;          /* PROP_* for each */
+    unsigned long long stamp;    /* vault_fingerprint when loaded */
 } Vault;
 
 /* Recursively loads every .md file under `root`, skipping hidden entries
@@ -77,6 +79,26 @@ void vault_props(const Vault *v, StrVec *names, IdxVec *counts, IdxVec *kinds);
 
 /* The type of property `name` as vault_props() reports it. */
 int vault_prop_kind(const Vault *v, const char *name);
+
+/*
+ * Marks the notes that Obsidian's "Excluded files" (the `exclude` setting)
+ * cover: `patterns` holds one per line, either the start of a path
+ * ("Archive/", "Old notes") or a regular expression between slashes
+ * ("/\\.draft\\.md$/"), matched against the path with ".md". Excluded notes
+ * stay in the vault and their links work, but search, the quick switcher
+ * and unlinked mentions leave them out or put them last, as in Obsidian.
+ * Returns how many patterns were bad regular expressions (and skipped).
+ */
+int vault_exclude(Vault *v, const char *patterns);
+
+/*
+ * A number that changes when any file or folder in the vault (as
+ * vault_load sees it, plus .obsidian/types.json) is added, removed,
+ * renamed or modified: it adds up each one's path, size and modification
+ * time, so it costs a stat per file and reads nothing. The terminal UI
+ * compares it with Vault.stamp to notice edits made elsewhere.
+ */
+unsigned long long vault_fingerprint(const char *root);
 
 /* Resolves "image.png" or "assets/image.png" to an attachment index, or -1. */
 long vault_resolve_attachment(const Vault *v, const char *target);

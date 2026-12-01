@@ -484,17 +484,59 @@ int ops_rename(const Vault *v, size_t idx, const char *raw, int dry_run,
             }
             free(disk);
         }
+        /* All or nothing: every changed note is written beside itself first;
+         * only when all of those worked do they replace the notes, and if the
+         * rename itself then fails, the notes get their old text back. */
+        char **staged = xmalloc((v->count + 1) * sizeof *staged);
+        char *committed = xmalloc(v->count + 1);
+        memset(staged, 0, (v->count + 1) * sizeof *staged);
+        memset(committed, 0, v->count + 1);
         for (size_t i = 0; i < v->count && rc == 0; i++)
-            if (fresh[i] && write_file_atomic(v->notes[i].path, fresh[i],
-                                              strlen(fresh[i])) != 0) {
-                seterr(err, errlen, "could not write %s (rename stopped)",
-                       v->notes[i].path);
+            if (fresh[i] && !(staged[i] = write_file_stage(v->notes[i].path, fresh[i],
+                                                             strlen(fresh[i])))) {
+                seterr(err, errlen, "could not write %s: %s (nothing was changed)",
+                       v->notes[i].path, strerror(errno));
                 rc = -1;
             }
+        size_t done = 0;
+        for (size_t i = 0; i < v->count && rc == 0; i++) {
+            if (!staged[i])
+                continue;
+            char *t = staged[i];
+            staged[i] = NULL;
+            if (write_file_commit(t) != 0) {
+                seterr(err, errlen, "could not replace %s: %s", v->notes[i].path,
+                       strerror(errno));
+                rc = -1;
+            } else {
+                committed[i] = 1;           /* to undo, if what follows fails */
+                done++;
+            }
+        }
         if (rc == 0 && rename(old->path, newpath) != 0) {
             seterr(err, errlen, "could not rename file: %s", strerror(errno));
             rc = -1;
         }
+        if (rc != 0) {                      /* put back what was already changed */
+            size_t restored = 0;
+            for (size_t i = 0; i < v->count; i++) {
+                write_file_discard(staged[i]);
+                if (committed[i] &&
+                    write_file_atomic(v->notes[i].path, v->notes[i].text,
+                                      strlen(v->notes[i].text)) == 0)
+                    restored++;
+            }
+            if (restored < done) {
+                size_t el = strlen(err);
+                snprintf(err + el, errlen - el, " (%zu note%s could not be put back)",
+                         done - restored, done - restored == 1 ? "" : "s");
+            } else {
+                size_t el = strlen(err);
+                snprintf(err + el, errlen - el, " (nothing was changed)");
+            }
+        }
+        free(staged);
+        free(committed);
     }
     for (size_t i = 0; i < v->count; i++)
         free(fresh[i]);

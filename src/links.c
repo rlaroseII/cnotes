@@ -791,8 +791,8 @@ void links_mentions(const Vault *v, size_t target, MentionVec *out)
     }
 
     for (size_t i = 0; i < v->count; i++) {
-        if (i == target)
-            continue;
+        if (i == target || v->notes[i].excluded)   /* as Obsidian: not in */
+            continue;                               /* excluded files */
         const Note *n = &v->notes[i];
         const char *body = n->text + n->body_off;
         if (!may_mention(body, strlen(body), &names, nn))

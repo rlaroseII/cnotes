@@ -1028,6 +1028,87 @@ static void test_markdown_links(void)
     CHECK(system(path) == 0, "cleanup");
 }
 
+static void test_rename_all_or_nothing(void)
+{
+    char dir[] = "/tmp/cnotes-unit-XXXXXX";
+    if (!mkdtemp(dir)) {
+        CHECK(0, "mkdtemp");
+        return;
+    }
+    char path[600];
+    snprintf(path, sizeof path, "mkdir -p '%s/sub/B.md.cnotes-tmp'", dir);  /* B can't be */
+    CHECK(system(path) == 0, "mkdir");                                       /* written */
+    write_note(dir, "Target", "# Target\n");
+    write_note(dir, "A", "see [[Target]]\n");
+    write_note(dir, "sub/B", "and [[Target]]\n");
+    Vault v;
+    CHECK(vault_load(&v, dir) == 0, "load");
+    RenameReport rep;
+    char err[400] = "";
+    int rc = ops_rename(&v, (size_t)vault_find_rel(&v, "Target"), "Goal", 0, &rep, err, sizeof err);
+    snprintf(path, sizeof path, "%s/A.md", dir);
+    char *a = read_file(path);
+    snprintf(path, sizeof path, "%s/Target.md", dir);
+    CHECK(rc == -1 && strstr(err, "nothing was changed") && a && !strcmp(a, "see [[Target]]\n") &&
+          access(path, F_OK) == 0, "a rename that can't write every note changes none: %s", err);
+    free(a);
+    snprintf(path, sizeof path, "%s/A.md.cnotes-tmp", dir);
+    CHECK(access(path, F_OK) != 0, "and leaves no temporary files");
+    vault_free(&v);
+    snprintf(path, sizeof path, "rm -rf '%s'", dir);
+    CHECK(system(path) == 0, "cleanup");
+}
+
+static void test_excluded(void)
+{
+    char dir[] = "/tmp/cnotes-unit-XXXXXX";
+    if (!mkdtemp(dir)) {
+        CHECK(0, "mkdtemp");
+        return;
+    }
+    char path[600];
+    snprintf(path, sizeof path, "mkdir -p '%s/Archive'", dir);
+    CHECK(system(path) == 0, "mkdir");
+    write_note(dir, "Plan", "# Plan\nnginx config\n");
+    write_note(dir, "Archive/Old", "nginx config, see Plan\n");
+    write_note(dir, "Idea.draft", "nginx draft, Plan again\n");
+    write_note(dir, "Planner", "plain\n");
+    Vault v;
+    CHECK(vault_load(&v, dir) == 0, "load");
+    CHECK(vault_exclude(&v, "Archive/\n/\\.draft\\.md$/\n/[unclosed/") == 1,
+          "a bad regular expression is counted and skipped");
+    CHECK(v.notes[vault_find_rel(&v, "Archive/Old")].excluded &&
+          v.notes[vault_find_rel(&v, "Idea.draft")].excluded &&
+          !v.notes[vault_find_rel(&v, "Plan")].excluded, "path starts and regexes match");
+    IdxVec r = {0};
+    search_notes(&v, "nginx", &r);
+    CHECK(r.len == 1 && r.items[0] == (size_t)vault_find_rel(&v, "Plan"),
+          "search leaves excluded notes out: %zu", r.len);
+    iv_free(&r);
+    search_notes(&v, "", &r);
+    CHECK(r.len == v.count, "an empty search still lists them all");
+    iv_free(&r);
+    search_fuzzy(&v, "a", &r);
+    CHECK(r.len >= 2 && !v.notes[r.items[0]].excluded && v.notes[r.items[r.len - 1]].excluded,
+          "the switcher puts them last");
+    iv_free(&r);
+    MentionVec mv = {0};
+    links_mentions(&v, (size_t)vault_find_rel(&v, "Plan"), &mv);
+    CHECK(mv.len == 0, "their mentions are not unlinked mentions: %zu", mv.len);
+    mentions_free(&mv);
+    vault_exclude(&v, "");
+    links_mentions(&v, (size_t)vault_find_rel(&v, "Plan"), &mv);
+    CHECK(mv.len == 2, "without the patterns, they are: %zu", mv.len);
+    mentions_free(&mv);
+    unsigned long long before = vault_fingerprint(dir);
+    CHECK(before == v.stamp, "the fingerprint matches the vault as loaded");
+    write_note(dir, "Planner", "plain, edited\n");
+    CHECK(vault_fingerprint(dir) != before, "an edit changes the fingerprint");
+    vault_free(&v);
+    snprintf(path, sizeof path, "rm -rf '%s'", dir);
+    CHECK(system(path) == 0, "cleanup");
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -1045,6 +1126,8 @@ int main(void)
     test_hosts();
     test_audit_fixes();
     test_markdown_links();
+    test_rename_all_or_nothing();
+    test_excluded();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

@@ -5,6 +5,10 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 ## [Unreleased]
 
 ### Fixed
+- Renaming is all or nothing: every note that links to the renamed one is
+  written beside itself first, and only when all of them worked do they
+  replace the old ones; if anything fails, including the rename itself,
+  nothing is left changed.
 - Renaming a note no longer writes over edits made to the notes that link to
   it since cnotes read them (in Obsidian or an editor while the terminal UI
   stayed open). It stops, changes nothing and asks you to reload.
@@ -24,6 +28,18 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - Reminders work when `~/.local` doesn't exist yet.
 
 ### Added
+- **Changes made elsewhere show up by themselves.** When the notes change on
+  disk (Obsidian, a sync, another program), the terminal UI quietly reloads within
+  about two seconds, once the files have stopped changing, and keeps the
+  note, pane and place you were reading. It costs a `stat` per file a
+  second and reads nothing; `auto_reload = off` turns it off.
+- **Excluded files.** Obsidian's "Excluded files" (`userIgnoreFilters`), or
+  `exclude = Archive/` lines (`/.../` for a regular expression): search
+  leaves those notes out, the quick switcher lists them last and they are
+  not unlinked mentions, as in Obsidian. They stay in the list and their
+  links work.
+- **`u` undoes more than one delete:** each press brings back the one
+  before, for everything deleted this session (up to 50).
 - **Markdown links.** `[text](Note.md)`, `[text](../folder/My%20Note.md#Heading)`
   and `[text](<My Note.md>)` are links like `[[wikilinks]]`: in the Links and
   Backlinks panes, followed with Enter, coloured in the preview, embedded

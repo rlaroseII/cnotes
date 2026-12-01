@@ -71,7 +71,11 @@ re-encoded with `md_encode`.
 
 All writes go through `write_file_atomic` (util.c). It writes a temporary
 file, flushes it to disk, then renames it over the note, keeping the
-note's permissions. A note is never half-written.
+note's permissions. A note is never half-written. When several notes must
+change together (`ops_rename`), use its two halves: `write_file_stage`
+every file first, then `write_file_commit` them, and on any failure
+`write_file_discard` the rest and write the old text back to those already
+committed.
 
 **Before rewriting a note, read it from disk again and compare it with the
 text that was loaded.** The terminal UI can stay open for hours while
@@ -79,6 +83,14 @@ Obsidian or Vim edit the same files. Writing back stale text would silently
 undo those edits. `ops_rename`, `ops_link_mention`, `ops_rename_property`
 and the task functions all check; new code that rewrites notes must do the
 same.
+
+### Noticing changes
+
+With `auto_reload` on, `getch` times out every second. When it does,
+`check_disk` compares `vault_fingerprint` (a sum over every file's path,
+size and modification time; no file is read) with `Vault.stamp`, taken at
+load. It reloads only once two checks agree, so a file still being
+written, such as an SSH recording, doesn't cause a reload every second.
 
 ### Running other programs
 

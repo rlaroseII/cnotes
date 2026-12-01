@@ -37,6 +37,9 @@ typedef struct {
     int  ssh_left;               /* the session left of the notes (else right) */
     int  mouse;                  /* the UI takes the mouse (Shift+drag: the terminal's) */
     int  markdown_links;         /* new links as [text](Note.md), not [[Note]] */
+    int  auto_reload;            /* the UI reloads when files change on disk */
+    char exclude[2048];          /* excluded files: patterns, one per line
+                                  * ("Archive/" a path start, "/regex/") */
     char config_path[1024];      /* config file that was read, "" if none */
     int  obsidian;               /* the vault has a .obsidian folder */
 } Settings;

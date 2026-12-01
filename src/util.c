@@ -204,7 +204,7 @@ size_t cn_safe_text(const char *in, size_t n, char *out, int *pending)
     return o;
 }
 
-int write_file_atomic(const char *path_in, const char *data, size_t len)
+char *write_file_stage(const char *path_in, const char *data, size_t len)
 {
     /* A note that is a symbolic link is written where the link points, so
      * the link survives (renaming over it would replace it with a copy). */
@@ -225,7 +225,7 @@ int write_file_atomic(const char *path_in, const char *data, size_t len)
     if (fd < 0) {
         free(tmp);
         free(real);
-        return -1;
+        return NULL;
     }
     int ok = 1;
     for (size_t done = 0; ok && done < len; ) {
@@ -248,13 +248,38 @@ int write_file_atomic(const char *path_in, const char *data, size_t len)
     ok = ok && fchmod(fd, mode) == 0;
     ok = ok && fsync(fd) == 0;              /* on disk before it replaces the old */
     ok = (close(fd) == 0) && ok;
-    if (ok && rename(tmp, path) != 0)
-        ok = 0;
-    if (!ok)
+    free(real);
+    if (!ok) {
+        unlink(tmp);
+        free(tmp);
+        return NULL;
+    }
+    return tmp;
+}
+
+int write_file_commit(char *tmp)
+{
+    size_t n = strlen(tmp);                 /* "<path>.cnotes-tmp" -> "<path>" */
+    char *path = xstrndup(tmp, n - strlen(".cnotes-tmp"));
+    int rc = rename(tmp, path) == 0 ? 0 : -1;
+    if (rc != 0)
+        unlink(tmp);
+    free(path);
+    free(tmp);
+    return rc;
+}
+
+void write_file_discard(char *tmp)
+{
+    if (tmp)
         unlink(tmp);
     free(tmp);
-    free(real);
-    return ok ? 0 : -1;
+}
+
+int write_file_atomic(const char *path, const char *data, size_t len)
+{
+    char *tmp = write_file_stage(path, data, len);
+    return tmp ? write_file_commit(tmp) : -1;
 }
 
 size_t utf8_decode(const char *s, unsigned *cp)

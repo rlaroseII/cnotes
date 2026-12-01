@@ -349,7 +349,8 @@ Turns line numbers on or off in the preview, and in the editor cnotes starts
 .BR CNOTES_LINE_NUMBERS ).
 .TP
 .B u
-Undoes the last delete: the note goes back where it was.
+Undoes the last delete: the note goes back where it was. Pressed again, it
+undoes the one before, back to the start of the session (up to 50).
 .TP
 .B T
 The trash: deleted notes, newest first, with the selected one in the preview.
@@ -598,6 +599,8 @@ ssh_record        = off           # record cnotes ssh sessions
 ssh_side          = right         # the session right of cnotes, or left
 mouse             = on            # off: the terminal keeps the mouse
 link_style        = wiki          # how L links: wiki or markdown
+auto_reload       = on            # reload when files change on disk
+exclude           = Archive/      # excluded files; may repeat
 .fi
 .RE
 .PP

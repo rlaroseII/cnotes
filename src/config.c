@@ -28,6 +28,7 @@ void settings_defaults(Settings *s)
     memset(s, 0, sizeof *s);
     s->line_numbers = -1;               /* not chosen: Vim keeps its own */
     s->mouse = 1;
+    s->auto_reload = 1;
     COPY(s->ssh_folder, "hosts");
     COPY(s->ssh_command, "ssh");
     COPY(s->daily_format, "YYYY-MM-DD");
@@ -138,6 +139,12 @@ static int set_key(Settings *s, const char *k, const char *v)
         s->remind_at = t;
         return 0;
     }
+    if (!strcmp(k, "exclude")) {            /* may be given more than once */
+        size_t have = strlen(s->exclude);
+        if (*v && have + strlen(v) + 2 < sizeof s->exclude)
+            snprintf(s->exclude + have, sizeof s->exclude - have, "%s%s", have ? "\n" : "", v);
+        return 0;
+    }
     if (!strcmp(k, "link_style")) {
         if (!strcmp(v, "markdown"))
             s->markdown_links = 1;
@@ -145,6 +152,15 @@ static int set_key(Settings *s, const char *k, const char *v)
             s->markdown_links = 0;
         else
             return -9;
+        return 0;
+    }
+    if (!strcmp(k, "auto_reload")) {
+        if (!strcmp(v, "on") || !strcmp(v, "true") || !strcmp(v, "yes"))
+            s->auto_reload = 1;
+        else if (!strcmp(v, "off") || !strcmp(v, "false") || !strcmp(v, "no"))
+            s->auto_reload = 0;
+        else
+            return -7;
         return 0;
     }
     if (!strcmp(k, "mouse")) {
@@ -386,6 +402,10 @@ void settings_read_obsidian(Settings *s, const char *root)
             const JsonValue *ln = json_object_get(&doc, "showLineNumber");
             if (ln && ln->type == JSON_BOOL)
                 s->line_numbers = ln->boolean;
+            const JsonValue *ig = json_object_get(&doc, "userIgnoreFilters");
+            for (size_t k = 0; ig && ig->type == JSON_ARRAY && k < ig->len; k++)
+                if (ig->items[k].type == JSON_STRING)   /* "Excluded files" */
+                    set_key(s, "exclude", ig->items[k].str);
             const JsonValue *ml = json_object_get(&doc, "useMarkdownLinks");
             if (ml && ml->type == JSON_BOOL)   /* "Use [[Wikilinks]]" turned off */
                 s->markdown_links = ml->boolean;

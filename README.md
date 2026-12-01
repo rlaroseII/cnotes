@@ -71,7 +71,7 @@ program (needs pyte and Pillow).
     e             edit                         n / N            new note / from template
     d             today's daily note           R                rename + update links
     D             delete (to .trash; asks)     a                tasks; x ticks one off
-    u             undo the last delete         T                trash: Enter put back, D for good
+    u             undo deletes, newest first   T                trash: Enter put back, D for good
     L             backlinks pane: link the selected unlinked mention
     c / !         beside cnotes ssh: capture the session's screen / run the code block
     mouse         drag in the text copies exactly that; double-click: a word or open
@@ -225,6 +225,8 @@ named by `$CNOTES_CONFIG`). `key = value`, `#` comments:
     ssh_side          = right           # the session right of the notes, or left
     mouse             = on              # off: the terminal keeps the mouse
     link_style        = wiki            # L writes [[Note]]; markdown: [Note](Note.md)
+    auto_reload       = on              # reload when files change on disk
+    exclude           = Archive/        # excluded files (Obsidian's too); one per line
     remind_at         = 08:00           # morning task summary
 
 Order: built-in defaults, then this file, then the vault's `.obsidian`
@@ -251,8 +253,6 @@ keys are an error, so typos are caught.
     tests/         unit.c, test_core.sh (CLI), drive_tui.py (TUI via a pty)
 
 ## Known limits
-- `.obsidian/app.json` "Excluded files" are not honoured yet.
-- Rename writes files one at a time; commit the vault to git first.
 - Obsidian's "Move to system trash" is treated as the vault's `.trash` folder.
 
 ## License

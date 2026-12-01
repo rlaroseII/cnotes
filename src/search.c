@@ -421,8 +421,8 @@ void search_notes(const Vault *v, const char *query, IdxVec *out)
     Buf tmp = {0};
     for (size_t i = 0; i < v->count; i++) {
         Scope sc = { &v->notes[i], NULL, NULL, &tmp, NULL };
-        if (!q || qmatch(q, &sc))
-            iv_push(out, i);
+        if (!q || (!v->notes[i].excluded && qmatch(q, &sc)))  /* search skips */
+            iv_push(out, i);                                   /* excluded files */
     }
     buf_free(&tmp);
     qfree(q);
@@ -583,13 +583,15 @@ int fuzzy_score(const char *cand, const char *query)
 
 typedef struct {
     size_t idx;
-    int score;
+    int score, excluded;
     const Note *n;
 } Ranked;
 
 static int cmp_ranked(const void *a, const void *b)
 {
     const Ranked *x = a, *y = b;
+    if (x->excluded != y->excluded)
+        return x->excluded - y->excluded;
     if (x->score != y->score)
         return x->score > y->score ? -1 : 1;
     int c = str_icmp(x->n->title, y->n->title);
@@ -615,6 +617,7 @@ void search_fuzzy(const Vault *v, const char *query, IdxVec *out)
         }
         if (s != FUZZY_NONE) {
             r[n].idx = i;
+            r[n].excluded = note->excluded; /* excluded files: last, as in Obsidian */
             r[n].score = s;
             r[n].n = note;
             n++;
