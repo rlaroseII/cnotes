@@ -1,10 +1,14 @@
 CC       ?= gcc
-CPPFLAGS += -D_POSIX_C_SOURCE=200809L -MMD -MP
-CFLAGS   ?= -std=c11 -Wall -Wextra -Wpedantic -O2 -g
-# A function used without its declaration is always an error: the compiler
-# would guess its return type, which silently breaks pointers.
-CFLAGS   += -Werror=implicit-function-declaration
+CFLAGS   ?= -Wall -Wextra -Wpedantic -O2 -g
+# These stay even when a packager passes its own CPPFLAGS or CFLAGS
+# (make CFLAGS="$RPM_OPT_FLAGS"). A function used without its declaration
+# is always an error: the compiler would guess its return type, which
+# silently breaks pointers.
+override CPPFLAGS += -D_POSIX_C_SOURCE=200809L -MMD -MP
+override CFLAGS   += -std=c11 -Werror=implicit-function-declaration
 LDLIBS   += -lncursesw
+
+VERSION := $(shell sed -n 's/^\#define VERSION "\(.*\)"/\1/p' src/main.c)
 
 PREFIX   ?= /usr/local
 BINDIR   ?= $(PREFIX)/bin
@@ -59,6 +63,20 @@ test:
 	    -D_POSIX_C_SOURCE=200809L -Isrc -o tests/unit tests/unit.c $(CORE)
 	./tests/unit
 	sh tests/test_core.sh
+
+# Release files from the committed tree (see docs/HACKING.md, Releasing):
+# the source tarball, its SBOM (SPDX), and SHA256SUMS. make dist checks
+# that every place naming the version agrees first.
+DIST = cnotes-$(VERSION)
+dist: check-version
+	git archive --format=tar.gz --prefix=$(DIST)/ -o $(DIST).tar.gz HEAD
+	python3 tools/sbom.py $(VERSION) $(DIST).tar.gz > $(DIST).spdx.json
+	sha256sum $(DIST).tar.gz $(DIST).spdx.json > SHA256SUMS
+	@echo; cat SHA256SUMS
+	@echo "(the tarball's sha256 goes in packaging/arch/PKGBUILD and packaging/homebrew/cnotes.rb)"
+
+check-version:
+	@sh tools/check_version.sh
 
 # make install [PREFIX=/usr/local] [DESTDIR=staging-dir]
 install: cnotes
@@ -126,10 +144,10 @@ coverage:
 
 clean:
 	rm -f $(OBJ) $(OBJ:.o=.d) cnotes tests/unit tests/fuzz .build-flags \
-	    src/*.gcda src/*.gcno *.gcov fuzz-crash.md
+	    src/*.gcda src/*.gcno *.gcov fuzz-crash.md cnotes-*.tar.gz cnotes-*.spdx.json SHA256SUMS
 
 -include $(OBJ:.o=.d)
 
-.PHONY: check-deps debug test install uninstall install-reminder uninstall-reminder \
+.PHONY: check-deps check-version dist debug test install uninstall install-reminder uninstall-reminder \
         install-vim uninstall-vim clean fuzz coverage FORCE
 FORCE:

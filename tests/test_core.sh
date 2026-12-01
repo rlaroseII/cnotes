@@ -606,5 +606,17 @@ has "ssh settings shown" "$($DV config)" "ssh_folder         hosts"
 printf 'ssh_record = sometimes\n' > "$T/badssh.conf"
 has "bad ssh_record reported" "$(CNOTES_CONFIG="$T/badssh.conf" $DV list 2>&1)" "ssh_record must be on or off"
 
+# the --json output keeps the shape docs/STABILITY.md promises
+R=$(python3 tools/json_shape.py ./cnotes --check 2>&1) && ok "${R#json: }" || bad "$R"
+
+# restore and done --json
+J=$($DV new "Json restore" >/dev/null; $DV delete "Json restore" >/dev/null; $DV restore "Json restore" --json)
+has "restore --json" "$J" 'Json restore.md","note":"'
+has "restore --json: where it went" "$J" 'Json restore","dry_run":false}'
+printf -- '- [ ] Pay rent [due:: 2026-12-01] [repeat:: every month on the 1st]\n' > "$T/d/Rent.md"
+J=$($DV done Rent 1 --json)
+has "done --json, with the next date" "$J" '"note":"Rent","line":1,"text":"Pay rent"'
+has "done --json next" "$J" '"next":"2027-01-01"'
+
 echo; [ $fail -eq 0 ] && echo "cli: all tests passed" || echo "cli: $fail test(s) failed"
 exit $fail

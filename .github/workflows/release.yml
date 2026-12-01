@@ -1,0 +1,112 @@
+name: Release
+
+# Push a signed tag (git tag -s v1.0.0) and this builds and publishes the
+# release: source tarball, SBOM, RPM, .deb, SHA256SUMS, and a signed build
+# attestation for each file. docs/HACKING.md, "Releasing", has the steps.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  LANG: C.UTF-8
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag and every file agree on the version
+        id: v
+        run: |
+          sh tools/check_version.sh "$GITHUB_REF_NAME"
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - name: Source tarball and SBOM
+        run: make dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source
+          path: |
+            cnotes-*.tar.gz
+            cnotes-*.spdx.json
+
+  rpm:
+    needs: source
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - run: dnf install -y rpm-build rpmdevtools gcc make ncurses-devel python3 diffutils findutils
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: source
+      - name: Build (its %check runs the command-line tests)
+        run: |
+          rpmdev-setuptree
+          cp cnotes-*.tar.gz ~/rpmbuild/SOURCES/
+          rpmbuild -bb packaging/rpm/cnotes.spec
+          cp ~/rpmbuild/RPMS/*/cnotes-*.rpm .
+      - name: Install it and run it
+        run: |
+          dnf install -y ./cnotes-*.rpm
+          cnotes --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm
+          path: cnotes-*.rpm
+
+  deb:
+    needs: source
+    runs-on: ubuntu-latest
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y debhelper libncurses-dev python3
+      - uses: actions/download-artifact@v4
+        with:
+          name: source
+      - name: Build (its tests run the command-line tests)
+        run: |
+          tar xzf cnotes-*.tar.gz
+          cd cnotes-${{ needs.source.outputs.version }}
+          cp -r packaging/debian debian
+          dpkg-buildpackage -us -uc -b
+      - name: Install it and run it
+        run: |
+          sudo apt-get install -y ./cnotes_*.deb
+          cnotes --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: cnotes_*.deb
+
+  publish:
+    needs: [source, rpm, deb]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write       # create the release
+      id-token: write       # sign the attestations (Sigstore)
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Build attestations (gh attestation verify FILE --repo ${{ github.repository }})
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
+      - name: The changelog section is the release notes
+        run: |
+          v=${{ needs.source.outputs.version }}
+          awk -v h="## [$v]" 'index($0, h) == 1 {f = 1; next} /^## \[/ {f = 0} f' CHANGELOG.md > notes.md
+          test -s notes.md
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "cnotes ${{ needs.source.outputs.version }}" --notes-file notes.md --verify-tag

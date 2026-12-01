@@ -1,0 +1,23 @@
+Source: cnotes
+Section: utils
+Priority: optional
+Maintainer: Richard Joseph Larose Jr. <rlaroseII@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), libncurses-dev, python3
+Standards-Version: 4.6.2
+Homepage: https://github.com/rlaroseII/cnotes
+Vcs-Browser: https://github.com/rlaroseII/cnotes
+Vcs-Git: https://github.com/rlaroseII/cnotes.git
+Rules-Requires-Root: no
+
+Package: cnotes
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: tmux
+Suggests: xclip | wl-clipboard, libnotify-bin
+Description: terminal notes for Markdown and Obsidian vaults
+ cnotes is a terminal (ncurses) note-taking app for folders of Markdown
+ files, compatible with Obsidian vaults: wiki and Markdown links,
+ backlinks, tags, properties, search, daily notes, templates, tasks with
+ due dates and reminders, and a trash.
+ .
+ cnotes ssh opens an SSH session in tmux with that host's note beside it.

@@ -30,6 +30,22 @@ See [the guide](docs/GUIDE.md#15-notes-while-you-ssh).
 set of linked notes in about fifteen minutes.
 
 ## Install
+
+**From a package.** Each [release](https://github.com/rlaroseII/cnotes/releases)
+has an RPM (Fedora, RHEL and similar) and a .deb (Debian, Ubuntu), with
+`SHA256SUMS`, an SBOM (`.spdx.json`) and a signed build attestation:
+
+    sudo dnf install ./cnotes-1.0.0-1.*.rpm        # Fedora / RHEL
+    sudo apt install ./cnotes_1.0.0_amd64.deb      # Debian / Ubuntu
+    sha256sum -c SHA256SUMS --ignore-missing       # it is what was published
+    gh attestation verify cnotes_1.0.0_amd64.deb --repo rlaroseII/cnotes
+                                                   # and GitHub built it from the tag
+
+Recipes for Arch (`packaging/arch/PKGBUILD`) and Homebrew
+(`packaging/homebrew/cnotes.rb`) are in the source.
+
+**From source:**
+
     # dependencies
     sudo dnf install gcc make ncurses-devel        # Fedora / RHEL
     sudo apt install gcc make libncurses-dev       # Debian / Ubuntu
@@ -44,6 +60,10 @@ set of linked notes in about fifteen minutes.
 
 `make install PREFIX=~/.local` installs without root; `make uninstall` removes
 it. `man cnotes` has the full reference.
+
+**What you can rely on:** commands, options, exit codes, settings and the
+`--json` output stay compatible within a major version;
+[docs/STABILITY.md](docs/STABILITY.md) lists exactly what is promised.
 
 ## Develop
     make debug                   # AddressSanitizer + UBSan build
@@ -249,7 +269,8 @@ keys are an error, so typos are caught.
     src/ui_*       ncurses interface (the only files that know about ncurses)
     src/main.c     command line
     cnotes.1       man page
-    tools/         gen_casefold.py (regenerates src/casefold.h)
+    packaging/     RPM spec, Debian, Arch and Homebrew recipes
+    tools/         gen_casefold.py (regenerates src/casefold.h), release helpers
     tests/         unit.c, test_core.sh (CLI), drive_tui.py (TUI via a pty)
 
 ## Known limits

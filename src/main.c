@@ -628,13 +628,21 @@ static int cmd_restore(const Ctx *c, const Vault *v)
         const TrashItem *t = &tv.items[k];
         const char *as = c->argc == 2 ? c->argv[1] : t->restore_as;
         char err[400] = "";
-        if (c->dry) {
-            printf("would restore .trash/%s.md -> %s.md\n", t->rel, as);
-        } else if (ops_restore(v->root, t->rel, as, err, sizeof err) != 0) {
+        if (!c->dry && ops_restore(v->root, t->rel, as, err, sizeof err) != 0) {
             fprintf(stderr, "cnotes: %s\n", err);
             rc = 1;
+        } else if (c->json) {
+            Buf from = {0};
+            buf_adds(&from, ".trash/");
+            buf_adds(&from, t->rel);
+            buf_adds(&from, ".md");
+            putchar('{');
+            jkey("from", 1); jstr(from.s);
+            jkey("note", 0); jstr(as);
+            printf(",\"dry_run\":%s}\n", c->dry ? "true" : "false");
+            buf_free(&from);
         } else {
-            printf("restored .trash/%s.md -> %s.md\n", t->rel, as);
+            printf("%s .trash/%s.md -> %s.md\n", c->dry ? "would restore" : "restored", t->rel, as);
         }
     }
     trash_free(&tv);
@@ -890,12 +898,26 @@ static int cmd_done(const Ctx *c, const Vault *v)
         if (tasks_complete(v, t, today, &next, err, sizeof err) != 0) {
             fprintf(stderr, "cnotes: %s\n", err);
             rc = 1;
-        } else if (next) {
-            char date[16];
-            tasks_fmt_date(next, date);
-            printf("done: %s (next: %s)\n", t->text, date);
         } else {
-            printf("done: %s\n", t->text);
+            char date[16] = "";
+            if (next)
+                tasks_fmt_date(next, date);
+            if (c->json) {
+                putchar('{');
+                jkey("note", 1); jstr(v->notes[i].rel);
+                printf(",\"line\":%ld", line);
+                jkey("text", 0); jstr(t->text);
+                jkey("next", 0);
+                if (next)
+                    jstr(date);
+                else
+                    fputs("null", stdout);
+                puts("}");
+            } else if (next) {
+                printf("done: %s (next: %s)\n", t->text, date);
+            } else {
+                printf("done: %s\n", t->text);
+            }
         }
     }
     tasks_free(&tv);

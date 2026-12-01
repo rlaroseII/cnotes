@@ -242,14 +242,43 @@ disk again, compare it with the loaded text, and write with
 
 ## Releasing
 
-1. Move CHANGELOG.md's "Unreleased" notes into a new version section and
-   group them by theme.
-2. Set the version in `src/main.c` (`VERSION`) and on cnotes.1's `.TH` line,
-   with the date.
+Versions follow docs/STABILITY.md: a patch release (1.0.x) only fixes, a
+minor one (1.x.0) adds, and only a major one removes or changes what is
+promised there. `make test` fails if a promised `--json` field changes;
+when you add fields on purpose, record them with
+`python3 tools/json_shape.py ./cnotes > tests/stable/json-shape.txt`.
+
+1. Move CHANGELOG.md's "Unreleased" notes into a `## [X.Y.Z] - date`
+   section, grouped by theme.
+2. Set the version everywhere it is named (`make check-version` lists any
+   that disagree): `VERSION` in `src/main.c`, cnotes.1's `.TH` line (with
+   the date), `packaging/rpm/cnotes.spec` (`Version`, and a `%changelog`
+   entry), `packaging/debian/changelog` (a new entry on top),
+   `packaging/arch/PKGBUILD` (`pkgver`) and `packaging/homebrew/cnotes.rb`
+   (the `url`).
 3. `python3 docs/make_screenshots.py` if the screen changed (needs pyte and
    Pillow).
-4. Run every suite, push, wait for CI, then tag: `git tag -a vX.Y.Z` and
-   `gh release create` with that version's changelog section.
+4. Push and wait for CI: besides the tests it builds, installs and runs the
+   RPM and the .deb.
+5. Tag with your signing key and push the tag:
+   `git tag -s vX.Y.Z -m "cnotes X.Y.Z" && git push origin vX.Y.Z`.
+   (Once: `git config --global user.signingkey KEYID`, and add the public
+   key to GitHub so the tag shows as Verified.) The Release workflow then
+   checks the versions, builds the source tarball, SBOM, RPM and .deb,
+   signs a build attestation for each, writes `SHA256SUMS`, and publishes
+   the release with that version's changelog section as its notes.
+6. After it is published: put the tarball's sha256 (in the release's
+   `SHA256SUMS`) into the PKGBUILD and the Homebrew formula, and push those
+   to the AUR and the tap if you keep them. `make dist` locally gives the
+   same tarball, byte for byte.
+
+**Fedora COPR** (a dnf repository, so `dnf upgrade` brings new versions),
+set up once at copr.fedorainfracloud.org: new project `cnotes`, chroots
+for the Fedora and EPEL releases you want, then a package built from
+"SCM": clone URL `https://github.com/rlaroseII/cnotes`, spec file
+`packaging/rpm/cnotes.spec` (its Source0 is the tag's GitHub archive), with
+the GitHub webhook COPR offers so each tag builds. Users then run `sudo dnf copr enable rlaroseII/cnotes` and
+`sudo dnf install cnotes`.
 
 ## Performance
 

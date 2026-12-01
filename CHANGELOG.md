@@ -4,6 +4,25 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added
+- Packages: an RPM spec, Debian packaging, an Arch PKGBUILD and a Homebrew
+  formula (`packaging/`). Tagged releases are built by a workflow that
+  publishes the source tarball, an SPDX SBOM, the RPM and the .deb,
+  `SHA256SUMS`, and a signed build attestation for each file
+  (`gh attestation verify`). CI builds, installs and runs both packages on
+  every push. `make dist` makes the same tarball locally, byte for byte.
+- docs/STABILITY.md: what stays compatible within a major version
+  (commands, options, exit codes, settings, `--json` fields, what is
+  written into notes). `make test` checks the `--json` output keeps its
+  promised shape.
+- `cnotes restore` and `cnotes done` take `--json`, like the other
+  commands.
+
+### Changed
+- Building with your own `CFLAGS` or `CPPFLAGS` (as packagers do) keeps
+  the flags cnotes needs (`-std=c11`, `-D_POSIX_C_SOURCE`, the
+  implicit-declaration error) instead of silently dropping them.
+
 ### Changed
 - For contributors: the terminal UI, one 3,900-line file, is now eight
   files by job (`ui_tui.c`, `ui_state.c`, `ui_draw.c`, `ui_preview.c`,
