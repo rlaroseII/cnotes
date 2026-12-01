@@ -243,6 +243,10 @@ named by `$CNOTES_CONFIG`). `key = value`, `#` comments:
     ssh_command       = ssh             # what cnotes ssh runs
     ssh_record        = off             # record sessions (or --record each time)
     ssh_side          = right           # the session right of the notes, or left
+    ssh_runbooks      = on              # off: ! never sends a note's commands
+    ssh_capture       = on              # off: c never saves the screen
+    ssh_redact_builtin = on             # hide passwords, keys, tokens in what is saved
+    ssh_redact        = (id=)[0-9]+     # more to hide (may repeat)
     mouse             = on              # off: the terminal keeps the mouse
     link_style        = wiki            # L writes [[Note]]; markdown: [Note](Note.md)
     auto_reload       = on              # reload when files change on disk
@@ -272,6 +276,12 @@ keys are an error, so typos are caught.
     packaging/     RPM spec, Debian, Arch and Homebrew recipes
     tools/         gen_casefold.py (regenerates src/casefold.h), release helpers
     tests/         unit.c, test_core.sh (CLI), drive_tui.py (TUI via a pty)
+
+## For organisations
+`/etc/cnotes/config` sets defaults for everyone on a machine;
+`/etc/cnotes/policy` fixes settings no user or vault can change (for
+example `ssh_runbooks = off`). [SECURITY.md](SECURITY.md) has the details,
+what cnotes protects against, and how to report a vulnerability.
 
 ## Known limits
 - Obsidian's "Move to system trash" is treated as the vault's `.trash` folder.

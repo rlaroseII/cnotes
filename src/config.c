@@ -12,6 +12,10 @@
 
 #define COPY(dst, src) snprintf((dst), sizeof(dst), "%s", (src))
 
+#ifndef CNOTES_SYSCONFDIR                   /* make sets it from SYSCONFDIR */
+#define CNOTES_SYSCONFDIR "/etc"
+#endif
+
 /* Copies src only if it fits whole: a cut-off folder name would be worse
  * than ignoring the value. Returns 0 on success. */
 static int fit(char *dst, size_t cap, const char *src)
@@ -37,6 +41,9 @@ void settings_defaults(Settings *s)
     COPY(s->time_format, "HH:mm");
     s->new_location = NEW_ROOT;
     s->remind_at = 8 * 60;
+    s->ssh_runbooks = 1;
+    s->ssh_capture = 1;
+    s->ssh_redact_builtin = 1;
 }
 
 void settings_norm_folder(char *f)
@@ -112,6 +119,37 @@ typedef struct {
     int folder;
 } Key;
 
+/* on/off (also true/false, yes/no) into *out; -7 if neither. */
+static int set_bool(int *out, const char *v)
+{
+    if (!strcmp(v, "on") || !strcmp(v, "true") || !strcmp(v, "yes"))
+        *out = 1;
+    else if (!strcmp(v, "off") || !strcmp(v, "false") || !strcmp(v, "no"))
+        *out = 0;
+    else
+        return -7;
+    return 0;
+}
+
+/* Adds a line to a key that may be given more than once. */
+static int add_line(char *dst, size_t cap, const char *v)
+{
+    size_t have = strlen(dst), vl = strlen(v);
+    if (!*v)
+        return 0;
+    for (const char *l = dst; *l; ) {       /* already there (a policy read twice) */
+        const char *e = strchr(l, '\n');
+        size_t n = e ? (size_t)(e - l) : strlen(l);
+        if (n == vl && !memcmp(l, v, n))
+            return 0;
+        l = e ? e + 1 : l + n;
+    }
+    if (have + strlen(v) + 2 >= cap)
+        return -3;
+    snprintf(dst + have, cap - have, "%s%s", have ? "\n" : "", v);
+    return 0;
+}
+
 static int set_key(Settings *s, const char *k, const char *v)
 {
     Key keys[] = {
@@ -140,11 +178,17 @@ static int set_key(Settings *s, const char *k, const char *v)
         return 0;
     }
     if (!strcmp(k, "exclude")) {            /* may be given more than once */
-        size_t have = strlen(s->exclude);
-        if (*v && have + strlen(v) + 2 < sizeof s->exclude)
-            snprintf(s->exclude + have, sizeof s->exclude - have, "%s%s", have ? "\n" : "", v);
+        add_line(s->exclude, sizeof s->exclude, v);
         return 0;
     }
+    if (!strcmp(k, "ssh_redact"))           /* may be given more than once */
+        return add_line(s->ssh_redact, sizeof s->ssh_redact, v);
+    if (!strcmp(k, "ssh_runbooks"))
+        return set_bool(&s->ssh_runbooks, v);
+    if (!strcmp(k, "ssh_capture"))
+        return set_bool(&s->ssh_capture, v);
+    if (!strcmp(k, "ssh_redact_builtin"))
+        return set_bool(&s->ssh_redact_builtin, v);
     if (!strcmp(k, "link_style")) {
         if (!strcmp(v, "markdown"))
             s->markdown_links = 1;
@@ -243,21 +287,19 @@ static int set_key(Settings *s, const char *k, const char *v)
     return -1;
 }
 
-int settings_read_config(Settings *s, char *err, size_t errlen)
+/* Reads one settings file into s. Missing: 1 (an error only if `must`).
+ * With `keys`, the names it set are added there (" a b "). */
+static int read_settings_file(Settings *s, const char *path, int must, char *keys,
+                              size_t keycap, char *err, size_t errlen)
 {
-    char path[1024];
-    int named;
-    if (!config_path(path, sizeof path, &named))
-        return 0;
     char *text = read_file(path);
     if (!text) {
-        if (named) {
+        if (must) {
             snprintf(err, errlen, "cannot read config file %s", path);
             return -1;
         }
-        return 0;
+        return 1;
     }
-    COPY(s->config_path, path);
 
     int line = 0, rc = 0;
     for (char *p = text; *p && rc == 0; ) {
@@ -300,6 +342,13 @@ int settings_read_config(Settings *s, char *err, size_t errlen)
                 }
         }
         int r = set_key(s, k, v);
+        if (r == 0 && keys) {
+            char want[80];
+            snprintf(want, sizeof want, " %s ", k);
+            size_t kl = strlen(keys);
+            if (!strstr(keys, want) && kl + strlen(want) < keycap)
+                snprintf(keys + kl, keycap - kl, "%s", kl ? want + 1 : want);
+        }
         if (r == -1) {
             snprintf(err, errlen, "%s:%d: unknown key '%s'", path, line, k);
             rc = -1;
@@ -332,6 +381,75 @@ int settings_read_config(Settings *s, char *err, size_t errlen)
     }
     free(text);
     return rc;
+}
+
+int settings_read_config(Settings *s, char *err, size_t errlen)
+{
+    char path[1024];
+    int named;
+    if (!config_path(path, sizeof path, &named))
+        return 0;
+    int r = read_settings_file(s, path, named, NULL, 0, err, errlen);
+    if (r == 0)
+        COPY(s->config_path, path);
+    return r < 0 ? -1 : 0;
+}
+
+const char *settings_sysdir(void)
+{
+#ifdef CNOTES_TEST_HOOKS                    /* test builds only: never a way */
+    const char *e = getenv("CNOTES_SYSCONFDIR");   /* around a real policy */
+    if (e && *e)
+        return e;
+#endif
+    return CNOTES_SYSCONFDIR "/cnotes";
+}
+
+int settings_read_system(Settings *s, char *err, size_t errlen)
+{
+    char path[1024];
+    snprintf(path, sizeof path, "%s/config", settings_sysdir());
+    int r = read_settings_file(s, path, 0, NULL, 0, err, errlen);
+    if (r == 0)
+        COPY(s->system_path, path);
+    return r < 0 ? -1 : 0;
+}
+
+int settings_apply_policy(Settings *s, char *err, size_t errlen)
+{
+    char path[1024];
+    snprintf(path, sizeof path, "%s/policy", settings_sysdir());
+    s->locked[0] = '\0';
+    int r = read_settings_file(s, path, 0, s->locked, sizeof s->locked, err, errlen);
+    if (r == 0)
+        COPY(s->policy_path, path);
+    if (r < 0) {                            /* say whose file it is */
+        size_t el = strlen(err);
+        snprintf(err + el, errlen - el, " (the policy: ask whoever looks after this system)");
+    }
+    return r < 0 ? -1 : 0;
+}
+
+int settings_locked(const Settings *s, const char *key)
+{
+    char want[80];
+    snprintf(want, sizeof want, " %s ", key);
+    return strstr(s->locked, want) != NULL;
+}
+
+int settings_load(Settings *s, char *err, size_t errlen)
+{
+    settings_defaults(s);
+    if (settings_read_system(s, err, errlen) != 0)
+        return -1;
+    return settings_read_config(s, err, errlen);
+}
+
+int settings_finish(Settings *s, const char *root, char *err, size_t errlen)
+{
+    if (root)
+        settings_read_obsidian(s, root);
+    return settings_apply_policy(s, err, errlen);
 }
 
 /* ------------------------------------------------------------- .obsidian */

@@ -1,6 +1,8 @@
 #ifndef HOSTS_H
 #define HOSTS_H
 
+#include <regex.h>
+
 #include "util.h"
 #include "vault.h"
 
@@ -64,5 +66,27 @@ int hosts_run(char *const argv[], Buf *out);
 
 /* Quotes `s` for sh: 'it'\''s'. */
 void hosts_shell_quote(Buf *b, const char *s);
+
+/* Hiding secrets in what cnotes ssh keeps (recordings, c): passwords and
+ * tokens after "password:" and the like, private key blocks, AWS access
+ * keys, bearer tokens, GitHub tokens, JWTs, credentials in URLs (the
+ * defaults), and the user's own patterns (POSIX extended regular
+ * expressions, one per line). What a pattern matches becomes [redacted];
+ * text matched by its first group in parentheses is kept before that, and
+ * by its second group after it, so "(password: )[^ ]+" keeps the label. */
+typedef struct {
+    regex_t *re;
+    size_t n;
+    int in_key;             /* inside a private key block */
+    int keys;               /* the defaults: key blocks too */
+} Redactor;
+
+/* Returns 0, or -1 with a message naming the pattern that is not valid (or
+ * uses a back-reference like \1, which can take exponential time). */
+int redactor_init(Redactor *r, int defaults, const char *patterns, char *err, size_t errlen);
+/* Hides secrets in `text` (whole lines; the last may lack its newline);
+ * returns a new string. Remembers an open key block for the next call. */
+char *redact(Redactor *r, const char *text, size_t len, size_t *out_len);
+void redactor_free(Redactor *r);
 
 #endif

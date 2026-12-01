@@ -37,6 +37,25 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - Temporary files left by a write that never finished (`*.md.cnotes-tmp`)
   are removed when the vault is opened, once they are an hour old.
 
+### Security
+- SECURITY.md: how to report a vulnerability privately, response times,
+  supported versions, and what cnotes does and does not protect against.
+- CodeQL scans the code on every push and weekly.
+- cnotes ssh hides secrets before saving a recording or a `c` capture:
+  values after `password:`, `token=` and similar labels, private key
+  blocks, AWS access keys, bearer, GitHub, GitLab and Slack tokens, JWTs,
+  and passwords in URLs become `[redacted]`. `ssh_redact` adds your own
+  patterns; `ssh_redact_builtin = off` keeps only yours. An invalid
+  pattern stops a recording before it starts rather than saving secrets.
+- `ssh_runbooks = off` turns `!` off; `ssh_capture = off` turns `c` off.
+- For administrators: `/etc/cnotes/config` sets defaults for everyone;
+  `/etc/cnotes/policy` fixes settings that neither a user's config, a
+  vault's `.obsidian` files nor a command-line option can change
+  (`cnotes config` marks them). A policy that cannot be read stops cnotes
+  instead of being skipped. The test switches (`CNOTES_TEST_CRASH`, and
+  `CNOTES_SYSCONFDIR` to read these files from elsewhere) exist only in
+  test builds, so they are no way around a policy.
+
 ### Changed
 - Building with your own `CFLAGS` or `CPPFLAGS` (as packagers do) keeps
   the flags cnotes needs (`-std=c11`, `-D_POSIX_C_SOURCE`, the

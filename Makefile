@@ -4,13 +4,15 @@ CFLAGS   ?= -Wall -Wextra -Wpedantic -O2 -g
 # (make CFLAGS="$RPM_OPT_FLAGS"). A function used without its declaration
 # is always an error: the compiler would guess its return type, which
 # silently breaks pointers.
-override CPPFLAGS += -D_POSIX_C_SOURCE=200809L -MMD -MP
+override CPPFLAGS += -D_POSIX_C_SOURCE=200809L -MMD -MP -DCNOTES_SYSCONFDIR='"$(SYSCONFDIR)"'
 override CFLAGS   += -std=c11 -Werror=implicit-function-declaration
 LDLIBS   += -lncursesw
 
 VERSION := $(shell sed -n 's/^\#define VERSION "\(.*\)"/\1/p' src/main.c)
 
 PREFIX   ?= /usr/local
+# where the system's settings are: SYSCONFDIR/cnotes/config and .../policy
+SYSCONFDIR ?= /etc
 BINDIR   ?= $(PREFIX)/bin
 MANDIR   ?= $(PREFIX)/share/man/man1
 ICONDIR  ?= $(PREFIX)/share/icons/hicolor/scalable/apps
@@ -51,12 +53,14 @@ check-deps:
 	  exit 1; }
 
 # Debug build with sanitizers: make debug
+# Test builds also have the test hooks (CNOTES_TEST_CRASH, CNOTES_SYSCONFDIR),
+# which a normal build leaves out.
 debug: CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -O0 -g -fsanitize=address,undefined \
-               -Werror=implicit-function-declaration
+               -Werror=implicit-function-declaration -DCNOTES_TEST_HOOKS
 debug: LDFLAGS += -fsanitize=address,undefined
 debug: clean cnotes
 
-# Unit tests (core only, sanitizers on), CLI tests and crash safety: make test
+# Unit tests (core only, sanitizers on), CLI tests, crash safety, policy: make test
 test:
 	$(CC) -std=c11 -Wall -Wextra -Wpedantic -O0 -g -fsanitize=address,undefined \
 	    -Werror=implicit-function-declaration \
@@ -64,6 +68,7 @@ test:
 	./tests/unit
 	sh tests/test_core.sh
 	CNOTES_NO_BUILD=1 sh tests/test_crash.sh
+	CNOTES_NO_BUILD=1 sh tests/test_policy.sh
 
 # Release files from the committed tree (see docs/HACKING.md, Releasing):
 # the source tarball, its SBOM (SPDX), and SHA256SUMS. make dist checks
@@ -134,8 +139,9 @@ fuzz:
 # (needs gcov; pyte and tmux for the UI parts, which are skipped without them).
 coverage:
 	$(MAKE) clean
-	$(MAKE) CFLAGS="-std=c11 -O0 -g --coverage" LDFLAGS="--coverage" cnotes
+	$(MAKE) CFLAGS="-std=c11 -O0 -g --coverage -DCNOTES_TEST_HOOKS" LDFLAGS="--coverage" cnotes
 	CNOTES_NO_BUILD=1 sh tests/test_core.sh
+	CNOTES_NO_BUILD=1 sh tests/test_crash.sh
 	-python3 tests/drive_tui.py
 	-python3 tests/test_ssh.py
 	-python3 tests/test_mouse.py

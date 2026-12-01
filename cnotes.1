@@ -257,6 +257,36 @@ record this session, or don't, whatever
 .B ssh_record
 says.
 .TP
+.B ssh_redact_builtin\fR, \fPssh_redact
+What cnotes ssh keeps (recordings and
+.BR c )
+has secrets hidden first: the value after
+.BR password: ,
+.BR token= ,
+.B api_key=
+and similar labels, private key blocks, AWS access keys, bearer, GitHub,
+GitLab and Slack tokens, JWTs, and the password in
+.BR user:password@host .
+Each
+.B ssh_redact
+line adds a POSIX extended regular expression; what it matches becomes
+.BR [redacted] ,
+except a first group in parentheses, kept before it, and a second group
+after the first, kept after it. Back-references are refused.
+.B ssh_redact_builtin = off
+leaves only your own patterns.
+If a pattern is not valid, cnotes ssh does not record, and
+.B c
+does not capture.
+.TP
+.B ssh_runbooks\fR, \fPssh_capture
+.B off
+turns
+.B !
+or
+.B c
+off.
+.TP
 .BI \-\-template " name"
 With
 .BR new :
@@ -604,6 +634,10 @@ ssh_folder        = hosts         # cnotes ssh: a note per host
 ssh_command       = ssh           # what cnotes ssh runs
 ssh_record        = off           # record cnotes ssh sessions
 ssh_side          = right         # the session right of cnotes, or left
+ssh_runbooks      = on            # off: ! never sends a note's commands
+ssh_capture       = on            # off: c never saves the screen
+ssh_redact_builtin = on           # hide passwords, keys, tokens when saving
+ssh_redact        = (id=)[0-9]+   # more to hide; may repeat
 mouse             = on            # off: the terminal keeps the mouse
 link_style        = wiki          # how L links: wiki or markdown
 auto_reload       = on            # reload when files change on disk
@@ -677,6 +711,24 @@ setting). With none of them set,
 is used if installed, else
 .BR vi .
 .SH FILES
+.TP
+.I /etc/cnotes/config
+Settings for everyone on the machine, in the config file's format,
+read before each user's own config file, which can change them.
+.TP
+.I /etc/cnotes/policy
+Settings an administrator fixes for everyone: read last, after the user's
+config file and the vault's
+.I .obsidian
+files, so neither can change them
+.RB ( "cnotes config"
+marks them "set by the policy").
+Settings that may repeat
+.RB ( exclude ,
+.BR ssh_redact )
+add to the user's.
+A policy that cannot be read stops cnotes with exit status 2.
+See SECURITY.md.
 .TP
 .I VAULT/.cnotes\-journal\-*
 While a rename changes several notes, the steps still to do.

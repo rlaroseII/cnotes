@@ -102,15 +102,35 @@ int no_session(App *a, const char *what)
     return 1;
 }
 
+/* A feature turned off by a setting: says so (and whose setting) and
+ * returns 1. */
+static int turned_off(App *a, int on, const char *key, const char *what)
+{
+    if (on)
+        return 0;
+    snprintf(a->msg, sizeof a->msg, "%s is turned off (%s = off%s)", what, key,
+             settings_locked(a->set, key) ? ", this system's policy" : "");
+    return 1;
+}
+
 /* c: the session's screen, added to the host's note as a code block. */
 void capture_screen(App *a)
 {
-    if (no_session(a, "c"))
+    if (turned_off(a, a->set->ssh_capture, "ssh_capture", "c (capturing the screen)") ||
+        no_session(a, "c"))
         return;
+    Redactor rd;                            /* secrets never reach the note */
+    char rerr[400];
+    if (redactor_init(&rd, a->set->ssh_redact_builtin, a->set->ssh_redact, rerr,
+                      sizeof rerr) != 0) {
+        snprintf(a->msg, sizeof a->msg, "not captured: %s", rerr);
+        return;
+    }
     char *argv[] = { "tmux", "capture-pane", "-p", "-J", "-t", a->ssh_pane, NULL };
     Buf out = {0};
     if (hosts_run(argv, &out) != 0) {
         buf_free(&out);
+        redactor_free(&rd);
         snprintf(a->msg, sizeof a->msg, "the SSH session to %s has ended", a->ssh_host);
         return;
     }
@@ -137,6 +157,14 @@ void capture_screen(App *a)
     for (size_t i = 0; i < clean.len; i++)
         lines += clean.s[i] == '\n';
     buf_free(&out);
+    if (clean.len) {
+        size_t n;
+        char *safe = redact(&rd, clean.s, clean.len, &n);
+        buf_free(&clean);
+        buf_add(&clean, safe, n);
+        free(safe);
+    }
+    redactor_free(&rd);
     if (!clean.len) {
         buf_free(&clean);
         snprintf(a->msg, sizeof a->msg, "nothing on the SSH screen yet");
@@ -171,7 +199,8 @@ void capture_screen(App *a)
  * box; y sends them to the session. */
 void ask_run(App *a)
 {
-    if (no_session(a, "!"))
+    if (turned_off(a, a->set->ssh_runbooks, "ssh_runbooks", "! (running a note's commands)") ||
+        no_session(a, "!"))
         return;
     const Note *n = current(a);
     if (!n || a->trashview)

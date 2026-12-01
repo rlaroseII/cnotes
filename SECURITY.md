@@ -1,0 +1,92 @@
+# Security
+
+## Reporting a vulnerability
+
+Please report it privately, not in a public issue:
+**[Report a vulnerability](https://github.com/rlaroseII/cnotes/security/advisories/new)**
+(GitHub's private reporting, on the Security tab).
+
+Say what you found, how to reproduce it (a small vault or config that
+shows it is ideal), and what an attacker could do with it.
+
+What happens next:
+
+| When | What |
+|---|---|
+| within 7 days | you get an answer saying whether it is accepted as a vulnerability |
+| within 30 days (severe ones sooner) | a fixed release, or a plan with a date if it needs longer |
+| at the release | a GitHub security advisory (and a CVE where it warrants one), crediting you unless you prefer not |
+
+Please give us until the fix is released, or 90 days, whichever is first,
+before telling others.
+
+## Supported versions
+
+| Version | Security fixes |
+|---|---|
+| the latest minor release (1.x) | yes |
+| the one before it | for 6 months after the latest came out |
+| older | no: please upgrade |
+
+Before 1.0, only the latest release is supported.
+
+## What cnotes protects against
+
+cnotes treats **a vault as untrusted**: you may open notes someone else
+wrote (a shared folder, a cloned repository). Reading a vault, browsing it,
+searching it and opening notes must never:
+
+- run a command (a vault's `.obsidian` files cannot set the editor, the
+  clipboard command, `ssh_command`, or anything else that runs);
+- write outside the vault (paths in notes, templates, daily-note settings
+  and journals are kept inside it);
+- send escape sequences to your terminal (control characters from notes
+  are shown as `?`, on screen and in command output);
+- take unbounded time or memory (bounded nesting, file sizes, and regular
+  expressions without back-references).
+
+**Runbooks** (`!` beside `cnotes ssh`) send a note's commands to a session
+only after showing every command in full and asking; a command with a
+control character in it is refused. An administrator can turn `!` off
+(`ssh_runbooks = off` in the policy below).
+
+**Recordings and captures** (`cnotes ssh --record`, `c`) hide passwords,
+private keys, access keys and tokens before saving (see `ssh_redact` in
+`man cnotes`). This is a safety net, not a guarantee: a secret in a shape
+no pattern knows is saved as it was shown.
+
+**Trusted:** your own config file, the system's files in `/etc/cnotes`,
+and the programs they name (your editor, `ssh_command`, the clipboard
+command), which run as you.
+
+**Out of scope:** someone who can already write your config file or run
+programs as you; the security of the SSH servers you connect to; Obsidian
+plugins; secrets you choose to write in your notes (cnotes does not
+encrypt the vault: use full-disk encryption).
+
+## For administrators
+
+`/etc/cnotes/policy` fixes settings for everyone on a machine: the same
+format as the config file, read last, so neither a user's config nor a
+vault's `.obsidian` folder can change what it sets (`cnotes config` marks
+them "set by the policy"). Lists such as `exclude` and `ssh_redact` add up,
+so a policy can add patterns that no one can remove. A policy that cannot
+be parsed stops cnotes rather than being skipped. For example:
+
+    # /etc/cnotes/policy
+    ssh_runbooks = off          # no sending commands from notes
+    ssh_record = off            # sessions are never recorded
+    ssh_redact_builtin = on     # hide secrets in captures
+    ssh_redact = (ticket-)[0-9]+
+
+`/etc/cnotes/config` holds defaults for everyone that each user can still
+change. Packages built with another `SYSCONFDIR` use that instead of `/etc`.
+
+## How it is checked
+
+Every push runs the unit, command-line, terminal UI, crash-safety and
+policy tests with AddressSanitizer and UndefinedBehaviorSanitizer, a fuzz
+run of every parser, and CodeQL. Each release has a written audit (static
+analysis, sanitizers, valgrind, a long fuzz run, a security review) and
+ships with `SHA256SUMS`, an SBOM, and signed build attestations
+(`gh attestation verify FILE --repo rlaroseII/cnotes`).

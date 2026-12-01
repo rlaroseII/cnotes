@@ -849,6 +849,57 @@ static void test_hosts(void)
           "only the first connecting line is dropped: [%s]", out.s ? out.s : "");
     buf_free(&out);
 
+    /* redaction: secrets hidden, the rest kept */
+    Redactor rd;
+    char rerr[200];
+    CHECK(redactor_init(&rd, 1, "internal-[0-9]+\n(id=)[a-z]+", rerr, sizeof rerr) == 0,
+          "redactor: defaults and user patterns compile (%s)", rerr);
+    const char *secrets =
+        "mysql -u root --password=Hunter2! db\n"
+        "export API_KEY=abc123def\n"
+        "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789AB\n"
+        "aws AKIAIOSFODNN7EXAMPLE ok\n"
+        "curl -H 'Authorization: Bearer eyJhbGciOiJI.eyJzdWIiOiIx.SflKxwRJSMeKKF2QT4fw'\n"
+        "git clone https://ann:s3cret@example.com/repo.git\n"
+        "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n"
+        "-----END OPENSSH PRIVATE KEY-----\n"
+        "host internal-42 id=xyz uptime 3 days\n"
+        "the word password alone, and token count 3\n";
+    size_t rl;
+    char *red = redact(&rd, secrets, strlen(secrets), &rl);
+    CHECK(!strstr(red, "Hunter2") && strstr(red, "--password=[redacted] db\n"),
+          "redact: a password keeps its label: %s", red);
+    CHECK(!strstr(red, "abc123def") && strstr(red, "export API_KEY=[redacted]\n"), "redact: API_KEY");
+    CHECK(!strstr(red, "ghp_abc") && !strstr(red, "AKIAIOSFODNN7EXAMPLE") && strstr(red, "aws [redacted] ok"),
+          "redact: GitHub and AWS keys");
+    CHECK(!strstr(red, "SflKxw") && strstr(red, "Authorization: Bearer [redacted]"),
+          "redact: bearer token: %s", red);
+    CHECK(!strstr(red, "s3cret") && strstr(red, "https://ann:[redacted]@example.com/repo.git"),
+          "redact: a URL's password, user and host kept: %s", red);
+    CHECK(!strstr(red, "b3BlbnNz") && strstr(red, "[redacted]\n[redacted]\n[redacted]\n"),
+          "redact: a private key block, every line");
+    CHECK(strstr(red, "host [redacted] id=[redacted] uptime 3 days\n") != NULL,
+          "redact: the user's patterns, with a kept group: %s", red);
+    CHECK(strstr(red, "the word password alone, and token count 3\n") != NULL,
+          "redact: words without a value are left alone");
+    CHECK(rl == strlen(red), "redact: length");
+    free(red);
+    red = redact(&rd, "-----BEGIN RSA PRIVATE KEY-----\nMIIE", 37, &rl);
+    free(red);
+    red = redact(&rd, "pa\n-----END RSA PRIVATE KEY-----\nafter\n", 39, &rl);
+    CHECK(!strcmp(red, "[redacted]\n[redacted]\nafter\n"), "redact: a key block across calls: %s", red);
+    free(red);
+    redactor_free(&rd);
+    CHECK(redactor_init(&rd, 0, "(a)\\1", rerr, sizeof rerr) == -1 && strstr(rerr, "back-references"),
+          "redactor: back-references refused");
+    CHECK(redactor_init(&rd, 0, "([", rerr, sizeof rerr) == -1 && strstr(rerr, "not a valid pattern"),
+          "redactor: a bad pattern is named");
+    CHECK(redactor_init(&rd, 0, "", rerr, sizeof rerr) == 0, "redactor: none at all");
+    red = redact(&rd, "password=x\n", 11, &rl);
+    CHECK(!strcmp(red, "password=x\n"), "redact: defaults off: nothing hidden");
+    free(red);
+    redactor_free(&rd);
+
     Buf q = {0};
     hosts_shell_quote(&q, "it's");
     CHECK(!strcmp(q.s, "'it'\\''s'"), "shell quoting");

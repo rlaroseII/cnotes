@@ -143,6 +143,14 @@ check("c captures the screen into the note", "```\nWelcome to web01\nweb01$ echo
 check("and says so", "captured 4 lines from web01 into hosts/web01" in status(notes), status(notes))
 check("the preview shows it", "hello from web01" in screen(notes), screen(notes))
 
+# secrets on the screen are hidden in what is kept
+keys(ssh, "clear", "Enter", wait=0.4)
+keys(ssh, "echo password=hunter2 key AKIAIOSFODNN7EXAMPLE", "Enter")
+keys(notes, "c", wait=0.6)
+text = note()
+check("c hides secrets", "hunter2" not in text and "AKIAIOSFODNN7" not in text
+      and "password=[redacted] key [redacted]" in text, text)
+
 # a runbook: ! on a command block asks, then y sends it
 keys(notes, "o", wait=0.2)
 tm("send-keys", "-t", notes, "-l", "Restart nginx")
@@ -196,6 +204,8 @@ check("the recording has the whole session, as plain text",
                      "Welcome to web01\nweb01$ echo hello from web01\n") and "\nabd\nweb01$ exit\n" in log
       and log.endswith("\n~~~~~\n")
       and "\x1b" not in log, log)
+check("the recording hides secrets", "hunter2" not in log and "AKIAIOSFODNN7" not in log
+      and "password=[redacted] key [redacted]" in log, log)
 check("after logout the window says closed", window_panes("web01 (closed)") != [],
       tm("list-windows", "-a", "-F", "#{window_name}"))
 keys(notes, "c", wait=0.5)
@@ -233,6 +243,19 @@ tm("new-session", "-d", "-x", "120", "-y", "30", "-s", "solo", cnotes, "--vault"
 time.sleep(1)
 keys("solo", "c", wait=0.4)
 check("c without a session says how to start one", "cnotes ssh HOST" in status("solo"), status("solo"))
+tm("kill-server")
+time.sleep(0.3)
+off = os.path.join(tmp, "off.conf")
+open(off, "w").write("ssh_runbooks = off\nssh_capture = off\n")
+tm("new-session", "-d", "-x", "120", "-y", "30", "-s", "solo", "env", "CNOTES_CONFIG=" + off,
+   cnotes, "--vault", vault)
+time.sleep(1)
+keys("solo", "!", wait=0.4)
+check("ssh_runbooks = off: ! says so", "! (running a note's commands) is turned off (ssh_runbooks = off)"
+      in status("solo"), status("solo"))
+keys("solo", "c", wait=0.4)
+check("ssh_capture = off: c says so", "is turned off (ssh_capture = off)" in status("solo"),
+      status("solo"))
 tm("kill-server")
 time.sleep(0.5)
 reports = glob.glob(os.path.join(tmp, "asan*")) + glob.glob(os.path.join(tmp, "ubsan*"))

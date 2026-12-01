@@ -40,6 +40,9 @@ lines with `[due:: ]` and `[repeat:: ]`, host notes and their dated visits,
 **Environment variables.** `CNOTES_VAULT`, `CNOTES_CONFIG`,
 `CNOTES_EDITOR`, `CNOTES_LOG` keep their meaning.
 
+**System files.** `/etc/cnotes/config` and `/etc/cnotes/policy` (under
+`SYSCONFDIR`) keep their place, format and order (see the man page).
+
 **The Vim plugin's commands and mappings**, as `:help cnotes` lists them.
 
 ## Not stable
@@ -52,7 +55,8 @@ These can change in any release, so don't parse them:
 - `cnotes dump`, the log file's lines (`CNOTES_LOG`), error message wording;
 - anything starting with `_` (such as `cnotes _ssh-log`), and the
   `CNOTES_SSH_*` variables cnotes ssh sets for itself;
-- test-only variables (`CNOTES_NOW`, `CNOTES_NO_BUILD`, `CNOTES_TEST_CRASH`);
+- test-only variables (`CNOTES_NOW`, `CNOTES_NO_BUILD`, and in test builds
+  `CNOTES_TEST_CRASH`, `CNOTES_SYSCONFDIR`);
 - the journal files (`.cnotes-journal-*`) and temp files (`*.cnotes-tmp`)
   cnotes keeps in the vault while it changes notes.
 

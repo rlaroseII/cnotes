@@ -285,6 +285,7 @@ int fsync_dir(const char *path)
 
 void cn_crash_point(void)
 {
+#ifdef CNOTES_TEST_HOOKS                    /* test builds (make debug) only */
     static long left = -2;
     if (left == -2) {
         const char *e = getenv("CNOTES_TEST_CRASH");
@@ -292,6 +293,7 @@ void cn_crash_point(void)
     }
     if (left > 0 && --left == 0)
         _exit(99);
+#endif
 }
 
 int write_file_commit(char *tmp)

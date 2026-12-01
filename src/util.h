@@ -111,9 +111,10 @@ void journal_end(Journal *j);                            /* removes it; frees j 
  * that took (0: there were none). */
 size_t journal_recover(const char *root);
 
-/* Tests only: with CNOTES_TEST_CRASH=N, the Nth crash point exits at once
- * (status 99), as a crash would, so tests can stop cnotes between any two
- * steps of a change. Without it, nothing happens. */
+/* Tests only: in a test build (make debug defines CNOTES_TEST_HOOKS), with
+ * CNOTES_TEST_CRASH=N the Nth crash point exits at once (status 99), as a
+ * crash would, so tests can stop cnotes between any two steps of a change.
+ * In a normal build, nothing happens. */
 void cn_crash_point(void);
 
 /* Text from notes made safe to print on a terminal: control characters

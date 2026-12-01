@@ -683,6 +683,7 @@ link_style        = wiki             # how L writes a link: wiki, [[Note]]; mark
 auto_reload       = on               # reload when files change on disk
 exclude           = Archive/         # excluded files: search skips them (one per line)
 ssh_side          = right            # where cnotes ssh puts the session (or left)
+ssh_redact        = (ticket-)[0-9]+  # also hide these in recordings and captures
 ```
 
 Then check what cnotes understood:
@@ -824,9 +825,13 @@ put those in a block of their own.
 session shows, as plain text, in a note under `hosts/logs`, linked from that
 visit's heading; `ssh_record = on` in the settings records every session
 (`--no-record` skips one). Search finds text in recordings like in any note.
-Be careful: anything the server prints, such as a configuration file with a
-password in it, ends up in your notes. Passwords you type are not recorded,
-because the server doesn't show them.
+Passwords you type are not recorded, because the server doesn't show them.
+What the server prints is, so before saving, cnotes hides what looks like a
+secret: the value after `password:`, `token=` and the like, private keys,
+access keys and tokens become `[redacted]`, in recordings and in `c`
+captures alike. Add your own patterns with `ssh_redact` (see
+`man cnotes`). This catches the usual shapes, not every secret, so still
+look before you share a recording.
 
 Never keep passwords in notes: use SSH keys (`ssh-keygen`, then
 `ssh-copy-id web01`) and `ssh-agent` instead.

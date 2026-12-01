@@ -1361,8 +1361,13 @@ static int cmd_config(const Ctx *c)
         { "ssh_command", s->ssh_command },
         { "ssh_record", s->ssh_record ? "on" : "off" },
         { "ssh_side", s->ssh_left ? "left" : "right" },
+        { "ssh_runbooks", s->ssh_runbooks ? "on" : "off" },
+        { "ssh_capture", s->ssh_capture ? "on" : "off" },
+        { "ssh_redact_builtin", s->ssh_redact_builtin ? "on" : "off" },
         { "properties", s->props_mode == PROPS_HIDDEN ? "hidden"
                         : s->props_mode == PROPS_SOURCE ? "source" : "visible" },
+        { "system_config", s->system_path[0] ? s->system_path : "(none)" },
+        { "policy", s->policy_path[0] ? s->policy_path : "(none)" },
     };
     size_t n = sizeof rows / sizeof rows[0];
     if (c->json)
@@ -1372,26 +1377,43 @@ static int cmd_config(const Ctx *c)
             jkey(rows[i].k, i == 0);
             jstr(rows[i].v);
         } else {
-            printf("%-18s %s\n", rows[i].k, rows[i].v);
+            printf("%-18s %s%s\n", rows[i].k, rows[i].v,
+                   settings_locked(s, rows[i].k) ? "   (set by the policy)" : "");
         }
     }
-    StrVec ex = {0};                        /* excluded files: one per line */
-    for (const char *p = s->exclude; *p; ) {
-        const char *e = strchr(p, '\n');
-        size_t len = e ? (size_t)(e - p) : strlen(p);
-        sv_push(&ex, xstrndup(p, len));
-        p += len + (e != NULL);
+    static const char *const multi[] = { "exclude", "ssh_redact" };
+    for (size_t m = 0; m < 2; m++) {        /* one per line */
+        StrVec ex = {0};
+        for (const char *p = m ? s->ssh_redact : s->exclude; *p; ) {
+            const char *e = strchr(p, '\n');
+            size_t len = e ? (size_t)(e - p) : strlen(p);
+            sv_push(&ex, xstrndup(p, len));
+            p += len + (e != NULL);
+        }
+        if (c->json) {
+            jkey(multi[m], 0);
+            jstrv(&ex);
+        } else {
+            for (size_t i = 0; i < ex.len; i++)
+                printf("%-18s %s\n", multi[m], ex.items[i]);
+        }
+        sv_free(&ex);
     }
-    if (c->json) {
-        jkey("exclude", 0);
-        jstrv(&ex);
-    } else {
-        for (size_t i = 0; i < ex.len; i++)
-            printf("%-18s %s\n", "exclude", ex.items[i]);
-    }
-    sv_free(&ex);
-    if (c->json)
+    if (c->json) {                          /* what the policy fixes */
+        StrVec lk = {0};
+        for (const char *p = s->locked; *p; ) {
+            while (*p == ' ')
+                p++;
+            size_t len = strcspn(p, " ");
+            if (len)
+                sv_push(&lk, xstrndup(p, len));
+            p += len;
+        }
+        jkey("locked", 0);
+        jstrv(&lk);
+        sv_free(&lk);
         puts("}");
+    }
     return 0;
 }
 
@@ -1472,6 +1494,20 @@ static int ssh_log(const char *file)
     FILE *f = fopen(file, "a");
     if (!f)
         return 1;
+    Settings set;                           /* for ssh_redact */
+    char err[400] = "";
+    Redactor rd;
+    int ok = settings_load(&set, err, sizeof err) == 0 &&
+             settings_apply_policy(&set, err, sizeof err) == 0 &&
+             redactor_init(&rd, set.ssh_redact_builtin, set.ssh_redact, err, sizeof err) == 0;
+    if (!ok) {                              /* never kept without its secrets hidden */
+        fprintf(f, "[not recorded: %s]\n~~~~~\n", err);
+        fclose(f);
+        char tmp[4096];
+        while (read(0, tmp, sizeof tmp) > 0)
+            ;                               /* (tmux waits for us to read) */
+        return 1;
+    }
     LogClean lc = {0};
     Buf out = {0};
     char tmp[4096];
@@ -1479,16 +1515,24 @@ static int ssh_log(const char *file)
     while ((r = read(0, tmp, sizeof tmp)) > 0) {
         logclean_feed(&lc, tmp, (size_t)r, &out);
         if (out.len) {
-            fwrite(out.s, 1, out.len, f);
+            size_t n;
+            char *safe = redact(&rd, out.s, out.len, &n);
+            fwrite(safe, 1, n, f);
             fflush(f);
+            free(safe);
             out.len = 0;
         }
     }
     logclean_end(&lc, &out);
-    if (out.len)
-        fwrite(out.s, 1, out.len, f);
+    if (out.len) {
+        size_t n;
+        char *safe = redact(&rd, out.s, out.len, &n);
+        fwrite(safe, 1, n, f);
+        free(safe);
+    }
     fputs("~~~~~\n", f);
     buf_free(&out);
+    redactor_free(&rd);
     return fclose(f) ? 1 : 0;
 }
 
@@ -1790,7 +1834,21 @@ static int cmd_ssh(const Ctx *c, const Vault *v)
         return 1;
     }
     join_rel(w.rel, sizeof w.rel, s->ssh_folder, w.name);
+    if (c->record >= 0 && c->record != s->ssh_record && settings_locked(s, "ssh_record")) {
+        fprintf(stderr, "cnotes: recording is %s by this system's policy (ssh_record in %s)\n",
+                s->ssh_record ? "required" : "turned off", s->policy_path);
+        return 2;
+    }
     w.record = c->record >= 0 ? c->record : s->ssh_record;
+    if (w.record) {                         /* a bad pattern: stop before, not after */
+        Redactor rd;
+        char err[400];
+        if (redactor_init(&rd, s->ssh_redact_builtin, s->ssh_redact, err, sizeof err) != 0) {
+            fprintf(stderr, "cnotes: %s\n", err);
+            return 2;
+        }
+        redactor_free(&rd);
+    }
 
     time_t now = cn_now();
     struct tm tm;
@@ -2040,8 +2098,10 @@ int main(int argc, char **argv)
 
     Settings set;
     char err[600] = "";
-    settings_defaults(&set);
-    if (settings_read_config(&set, err, sizeof err) != 0) {
+    /* system defaults, the user's file, the policy (it may name the vault);
+     * then the vault's .obsidian files, and the policy again over them */
+    if (settings_load(&set, err, sizeof err) != 0 ||
+        settings_apply_policy(&set, err, sizeof err) != 0) {
         fprintf(stderr, "cnotes: %s\n", err);
         free(pos);
         return 2;
@@ -2050,7 +2110,11 @@ int main(int argc, char **argv)
         root = getenv("CNOTES_VAULT");
     if (!root || !*root)
         root = set.vault[0] ? set.vault : ".";
-    settings_read_obsidian(&set, root);
+    if (settings_finish(&set, root, err, sizeof err) != 0) {
+        fprintf(stderr, "cnotes: %s\n", err);
+        free(pos);
+        return 2;
+    }
 
     struct stat vst;
     if (cmd < 0 || COMMANDS[cmd].fn) {      /* `config` works without a vault */

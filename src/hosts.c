@@ -382,3 +382,130 @@ void hosts_shell_quote(Buf *b, const char *s)
             buf_add(b, s, 1);
     buf_adds(b, "'");
 }
+
+/* --------------------------------------------------------------- redact */
+
+static const struct {
+    const char *re;
+    int icase;
+} REDACT_DEFAULTS[] = {
+    /* a label, then : or =, then the value (to the end of the word) */
+    { "((pass(word|wd|phrase)?|pwd|secret|token|api[_-]?key|access[_-]?key|"
+      "private[_-]?key|client[_-]?secret|auth)[\"']?[[:space:]]*[:=][[:space:]]*[\"']?)"
+      "[^[:space:]\"',;]+", 1 },
+    { "(authorization:[[:space:]]*(bearer|basic|token)[[:space:]]+)[^[:space:]]+", 1 },
+    { "A[KS]IA[0-9A-Z]{16}", 0 },                            /* AWS access key ids */
+    { "gh[pousr]_[A-Za-z0-9]{36,}", 0 },                    /* GitHub tokens */
+    { "glpat-[A-Za-z0-9_-]{20,}", 0 },                      /* GitLab tokens */
+    { "xox[abpr]-[A-Za-z0-9-]{10,}", 0 },                   /* Slack tokens */
+    { "eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}", 0 },  /* JWTs */
+    { "([a-z][a-z0-9+.-]*://[^/:@[:space:]]+:)[^/@[:space:]]+(@)", 1 },   /* user:pw@ */
+};
+
+int redactor_init(Redactor *r, int defaults, const char *patterns, char *err, size_t errlen)
+{
+    memset(r, 0, sizeof *r);
+    r->keys = defaults;
+    size_t nd = defaults ? sizeof REDACT_DEFAULTS / sizeof REDACT_DEFAULTS[0] : 0, nu = 0;
+    for (const char *p = patterns; p && *p; p++)
+        nu += *p == '\n';
+    r->re = xmalloc((nd + nu + 2) * sizeof *r->re);
+    for (size_t i = 0; i < nd; i++) {
+        if (regcomp(&r->re[r->n], REDACT_DEFAULTS[i].re,
+                    REG_EXTENDED | (REDACT_DEFAULTS[i].icase ? REG_ICASE : 0)) != 0) {
+            snprintf(err, errlen, "a built-in ssh_redact pattern did not compile");
+            redactor_free(r);
+            return -1;
+        }
+        r->n++;
+    }
+    for (const char *p = patterns; p && *p; ) {
+        const char *e = strchr(p, '\n');
+        size_t len = e ? (size_t)(e - p) : strlen(p);
+        char *pat = xstrndup(p, len);
+        int backref = 0;
+        for (size_t k = 0; k + 1 < len; k++)
+            if (pat[k] == '\\' && isdigit((unsigned char)pat[k + 1]))
+                backref = 1;
+        if (len && (backref || regcomp(&r->re[r->n], pat, REG_EXTENDED) != 0)) {
+            snprintf(err, errlen, "ssh_redact: '%s' is not a valid pattern%s", pat,
+                     backref ? " (back-references like \\1 are not allowed)" : "");
+            free(pat);
+            redactor_free(r);
+            return -1;
+        }
+        if (len)
+            r->n++;
+        free(pat);
+        p = e ? e + 1 : p + len;
+    }
+    return 0;
+}
+
+void redactor_free(Redactor *r)
+{
+    for (size_t i = 0; i < r->n; i++)
+        regfree(&r->re[i]);
+    free(r->re);
+    memset(r, 0, sizeof *r);
+}
+
+/* One line (no newline) into out, with secrets hidden. */
+static void redact_line(Redactor *r, const char *s, size_t n, Buf *out)
+{
+    char *line = xstrndup(s, n);            /* regexec needs it to end */
+    if (r->keys && strstr(line, "-----BEGIN ") && strstr(line, "PRIVATE KEY-----"))
+        r->in_key = 1;
+    if (r->in_key) {
+        buf_adds(out, "[redacted]");
+        if (strstr(line, "-----END ") && strstr(line, "PRIVATE KEY-----"))
+            r->in_key = 0;
+        free(line);
+        return;
+    }
+    for (size_t i = 0; i < r->n; i++) {     /* each pattern over the line so far */
+        Buf b = {0};
+        const char *p = line;
+        regmatch_t m[3];
+        int flags = 0;
+        while (*p && regexec(&r->re[i], p, 3, m, flags) == 0) {
+            if (m[0].rm_eo == m[0].rm_so) { /* matched nothing: step on */
+                buf_add(&b, p, 1);
+                p++;
+                flags = REG_NOTBOL;
+                continue;
+            }
+            buf_add(&b, p, (size_t)m[0].rm_so);
+            if (m[1].rm_so >= 0)
+                buf_add(&b, p + m[1].rm_so, (size_t)(m[1].rm_eo - m[1].rm_so));
+            buf_adds(&b, "[redacted]");
+            if (r->re[i].re_nsub >= 2 && m[2].rm_so >= 0 &&
+                m[2].rm_so >= (m[1].rm_so >= 0 ? m[1].rm_eo : m[0].rm_so))
+                buf_add(&b, p + m[2].rm_so, (size_t)(m[2].rm_eo - m[2].rm_so));
+            p += m[0].rm_eo;
+            flags = REG_NOTBOL;
+        }
+        buf_adds(&b, p);
+        free(line);
+        line = b.s ? buf_take(&b) : xstrdup("");
+    }
+    buf_adds(out, line);
+    free(line);
+}
+
+char *redact(Redactor *r, const char *text, size_t len, size_t *out_len)
+{
+    Buf out = {0};
+    const char *p = text, *end = text + len;
+    while (p < end) {
+        const char *e = memchr(p, '\n', (size_t)(end - p));
+        size_t n = e ? (size_t)(e - p) : (size_t)(end - p);
+        redact_line(r, p, n, &out);
+        if (e)
+            buf_adds(&out, "\n");
+        p += n + (e != NULL);
+    }
+    if (out_len)
+        *out_len = out.len;
+    return out.s ? buf_take(&out) : xstrdup("");
+}

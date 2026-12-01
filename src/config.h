@@ -6,12 +6,18 @@
 enum { NEW_ROOT, NEW_FOLDER, NEW_CURRENT };
 
 /*
- * Settings, built in three layers (later layers win, key by key):
+ * Settings, built in layers (later layers win, key by key):
  *   1. defaults (Obsidian's own defaults)
- *   2. the config file: $CNOTES_CONFIG, else $XDG_CONFIG_HOME/cnotes/config,
- *      else ~/.config/cnotes/config
- *   3. the vault's .obsidian/daily-notes.json, templates.json and app.json,
+ *   2. the system's config file, /etc/cnotes/config: an organisation's
+ *      defaults, which each user can change
+ *   3. the user's config file: $CNOTES_CONFIG, else
+ *      $XDG_CONFIG_HOME/cnotes/config, else ~/.config/cnotes/config
+ *   4. the vault's .obsidian/daily-notes.json, templates.json and app.json,
  *      for the keys those files actually contain
+ *   5. the system's policy, /etc/cnotes/policy: settings an administrator
+ *      fixes; nothing before can change them (Settings.locked lists them)
+ * Keys that may be given more than once (exclude, ssh_redact) add up across
+ * the layers, so a policy can add patterns but nobody can remove one.
  * Folders are stored without leading or trailing '/'; "" is the vault root.
  */
 typedef struct {
@@ -40,7 +46,14 @@ typedef struct {
     int  auto_reload;            /* the UI reloads when files change on disk */
     char exclude[2048];          /* excluded files: patterns, one per line
                                   * ("Archive/" a path start, "/regex/") */
+    int  ssh_runbooks;           /* ! sends a note's commands to the session */
+    int  ssh_capture;            /* c copies the session's screen into the note */
+    int  ssh_redact_builtin;    /* hide passwords, keys, tokens in recordings, c */
+    char ssh_redact[2048];       /* more patterns to hide, one per line */
     char config_path[1024];      /* config file that was read, "" if none */
+    char system_path[1024];      /* the system config file that was read, or "" */
+    char policy_path[1024];      /* the policy file that was read, or "" */
+    char locked[1024];           /* keys the policy sets: " key key ... " */
     int  obsidian;               /* the vault has a .obsidian folder */
 } Settings;
 
@@ -54,8 +67,29 @@ void settings_defaults(Settings *s);
  * $CNOTES_CONFIG. Returns -1 with a message on a bad line. */
 int settings_read_config(Settings *s, char *err, size_t errlen);
 
+/* Reads /etc/cnotes/config (the system's defaults; missing is fine).
+ * Returns -1 with a message on a bad line. */
+int settings_read_system(Settings *s, char *err, size_t errlen);
+
 /* Applies <root>/.obsidian settings. Never fails; bad JSON is ignored. */
 void settings_read_obsidian(Settings *s, const char *root);
+
+/* Applies /etc/cnotes/policy last, and records its keys in s->locked.
+ * Missing is fine; a bad line is an error (-1 with a message), since a
+ * policy that cannot be read must not be quietly skipped. */
+int settings_apply_policy(Settings *s, char *err, size_t errlen);
+
+/* Did the policy set this key? */
+int settings_locked(const Settings *s, const char *key);
+
+/* Where the system's files are: /etc/cnotes (SYSCONFDIR/cnotes). */
+const char *settings_sysdir(void);
+
+/* The usual three: system, user, and (after the vault is known) .obsidian
+ * then the policy. settings_load does all but .obsidian and the policy;
+ * settings_finish does those two. */
+int settings_load(Settings *s, char *err, size_t errlen);
+int settings_finish(Settings *s, const char *root, char *err, size_t errlen);
 
 /* Strips "./", leading and trailing '/' in place. */
 void settings_norm_folder(char *f);
