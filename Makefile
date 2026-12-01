@@ -17,7 +17,9 @@ REMIND_AT ?=
 CORE = src/util.c src/vault.c src/links.c src/search.c src/meta.c src/ops.c \
        src/json.c src/datefmt.c src/config.c src/tasks.c src/recur.c src/props.c \
        src/hosts.c
-SRC  = src/main.c $(CORE) src/ui_tui.c
+UI   = src/ui_tui.c src/ui_state.c src/ui_draw.c src/ui_preview.c src/ui_keys.c \
+       src/ui_mouse.c src/ui_notes.c src/ui_ssh.c
+SRC  = src/main.c $(CORE) $(UI)
 OBJ  = $(SRC:.c=.o)
 
 cnotes: $(OBJ)
@@ -32,7 +34,7 @@ $(OBJ): .build-flags
 
 # The UI needs the ncurses headers; say how to get them instead of failing
 # with a bare "ncurses.h: No such file or directory".
-src/ui_tui.o: | check-deps
+$(UI:.c=.o): | check-deps
 
 check-deps:
 	@printf '#include <ncurses.h>\nint main(void){return 0;}\n' | \

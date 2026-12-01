@@ -1,0 +1,233 @@
+#ifndef UI_APP_H
+#define UI_APP_H
+
+/*
+ * What the terminal UI's files share: its state (App), the screen layout,
+ * and the functions one file calls in another. Only the ui_*.c files use
+ * ncurses; everything they need from the notes comes from the core headers.
+ *
+ *   ui_tui.c      setup and the main loop
+ *   ui_state.c    what is listed, selected and previewed; reloading
+ *   ui_draw.c     everything drawn
+ *   ui_preview.c  reading and copying in the preview
+ *   ui_keys.c     prompts, pickers and normal-mode keys
+ *   ui_mouse.c    the mouse
+ *   ui_notes.c    actions on notes, the trash, tasks, the clipboard
+ *   ui_ssh.c      beside a cnotes ssh session
+ */
+#include <ncurses.h>
+#include <stddef.h>
+#include <wchar.h>
+
+#include "config.h"
+#include "links.h"
+#include "ops.h"
+#include "tasks.h"
+#include "util.h"
+#include "vault.h"
+
+enum { FOCUS_LIST, FOCUS_PREVIEW, FOCUS_BACK, FOCUS_LINKS, FOCUS_COUNT };
+enum { MODE_NORMAL, MODE_SEARCH, MODE_NEW, MODE_RENAME, MODE_PICK, MODE_SWITCH,
+       MODE_HELP, MODE_DELETE, MODE_AGENDA, MODE_GOTO, MODE_RUN };
+enum { CP_LINK = 1, CP_MISSING, CP_HEAD, CP_CODE, CP_LIST, CP_HIT, CP_KEPT };
+enum { STYLE_PLAIN, STYLE_MISSING, STYLE_ATTACH, STYLE_MENTION };
+
+#undef CTRL                     /* some ncurses headers have their own */
+#define CTRL(c) ((c) & 0x1f)
+
+#define UNDO_MAX 50             /* deletes u can undo, newest first */
+
+typedef struct {
+    char *root;             /* vault directory */
+    const Settings *set;
+    Vault vault;
+    IdxVec view;            /* vault indices currently shown in the list */
+    IdxVec viewhits;        /* text query: match count per row of `view` */
+    size_t sel;             /* selected row in `view` */
+    IdxVec back;            /* notes linking to the current note */
+    MentionVec ment;        /* unlinked mentions of it, listed after `back` */
+    size_t bsel, lsel;      /* selection in backlinks / links panes */
+    size_t pscroll;         /* preview scroll, in wrapped rows */
+    Buf disp;               /* the note as the preview shows it: embeds filled in */
+    IdxVec dmap;            /* note offset -> disp offset (links_expand) */
+    IdxVec hits;            /* text query: (start, end) offset pairs in disp */
+    int scroll_to_hit;      /* scroll the preview to the first hit when drawn */
+    StrVec tagnames;        /* tag pane contents */
+    IdxVec tagcounts;
+    size_t tsel;
+    int tagview;            /* left pane shows tags instead of notes */
+    StrVec propnames;       /* the All properties pane: names, counts, types */
+    IdxVec propcounts, propkinds;
+    size_t prsel;
+    int propview;           /* left pane shows properties */
+    int renaming_prop;      /* the rename box renames the selected property */
+    TrashVec trash;         /* the trash pane: deleted notes, newest first */
+    size_t trsel;
+    int trashview;          /* left pane shows the trash */
+    Buf trashtext;          /* the selected deleted note, for the preview */
+    int restoring;          /* the rename box restores the selected deleted note */
+    int purging;            /* the delete box deletes it from the trash for good */
+    int zoom;               /* z: the note fills the window */
+    int selecting;          /* v: lines selected in the preview */
+    size_t sel_anchor;      /* where the selection started (a preview line) */
+    IdxVec kept;            /* +: chunks kept for y, as pairs of preview lines */
+    size_t cur;             /* the cursor line in the preview */
+    IdxVec lnum;            /* each preview line's line in the file, 0 if none */
+    int numbers;            /* # : line numbers shown */
+    int numbers_chosen;     /* set or toggled: Vim is told to follow */
+    StrVec undo_rel;        /* u: notes deleted this session (UNDO_MAX), in .trash, */
+    StrVec undo_as;         /*    newest last, and where each was */
+    StrVec picks;           /* template names in the picker */
+    size_t psel;
+    char tpl[256];          /* template chosen for the note being created */
+    IdxVec sw;              /* quick switcher results */
+    char delname[512];      /* note awaiting delete confirmation */
+    char ssh_pane[64];      /* cnotes ssh: the session's tmux pane, "" if none */
+    char ssh_host[256];     /*   its host */
+    char ssh_note[600];     /*   and the host's note */
+    StrVec run;             /* !: commands waiting for a yes */
+    int help_top, help_next;  /* ?: first line shown, and of the next page (0: none) */
+    int ment_due;             /* unlinked mentions not yet found for this note */
+    long long disk_checked;   /* auto_reload: when the files were last looked at, */
+    unsigned long long disk_seen; /* and what vault_fingerprint said then */
+    int msel, mdrag;        /* the mouse: text selected in the preview, and dragging */
+    size_t manchor, mlo, mhi; /*   where the drag began; the selection, both ends in */
+    long long mlast_ms;     /*   the last click, for double-clicks */
+    size_t mlast_off;
+    size_t delback;         /* how many notes link to it */
+    TaskVec agenda;         /* open tasks, while the task list is open */
+    size_t agsel;
+    size_t swsel;
+    int focus, mode;
+    char query[256];        /* active search filter */
+    char input[256];        /* text being typed in a prompt */
+    StrVec tabc;            /* Tab completion: the choices being cycled */
+    size_t tabi, tabpos;    /* which one is shown; where it goes in input */
+    int tabbing;            /* the last key was Tab and cycles on */
+    char tabhint[512];      /* the choices, shown under the text box */
+    char msg[1600];         /* one-shot status message */
+} App;
+
+typedef struct {
+    int lw;                 /* left pane width */
+    int rx, rw;             /* right side: x and width */
+    int bh;                 /* backlinks/links height */
+    int pv_h, pv_w;         /* preview text area */
+} Layout;
+
+#define PROP_ROW '\x02'      /* a property row in the preview; its name ends at: */
+#define PROP_NAME_END '\x03'
+
+extern int g_hit_attr;              /* ui_draw.c: how search matches are shown */
+extern int g_gutter;                /* ui_draw.c: line-number gutter, while drawing */
+extern const IdxVec *g_lnum;
+extern int g_mouse;                 /* ui_notes.c: the mouse is on */
+
+/*
+ * Length in bytes of the character at s, and in *cells the terminal columns
+ * it takes: 2 for wide characters (CJK, most emoji), 0 for combining marks,
+ * 1 otherwise. Tabs, control characters and invalid bytes are drawn as a
+ * single cell by show_char(), so they count as 1. Inline: every wrapping
+ * and drawing loop calls it once per character.
+ */
+static inline size_t char_cells(const char *s, int *cells)
+{
+    unsigned char b = (unsigned char)*s;
+    if (b && b < 0x80) {                    /* ASCII: one byte, one cell */
+        *cells = 1;
+        return 1;
+    }
+    unsigned cp;
+    size_t n = utf8_decode(s, &cp);
+    if (n == 0) {
+        *cells = 0;
+        return 0;
+    }
+    if (cp >= UTF8_INVALID || cp < 0xA0) {
+        *cells = 1;
+        return n;
+    }
+    int w = wcwidth((wchar_t)cp);
+    *cells = w < 0 ? 1 : w > 2 ? 2 : w;
+    return n;
+}
+
+/* ui_state.c */
+void layout(int rows, int cols, Layout *l);
+const Note *current(const App *a);
+void refilter(App *a);
+void recompute(App *a);
+void ensure_mentions(App *a);
+void select_note(App *a, size_t note_idx);
+const TrashItem *trash_cur(const App *a);
+void trash_load(App *a);
+void trash_refresh(App *a);
+void age_of(long long when, char *buf, size_t n);
+void reload(App *a, const char *keep);
+long long now_ms(void);
+int check_disk(App *a);
+
+/* ui_notes.c */
+void mouse_drags(int on);
+void edit_note(App *a, const Note *n);
+int open_or_create(App *a, const char *raw);
+void do_rename(App *a, const char *name);
+void rename_property(App *a, const char *old, const char *name);
+void ask_delete(App *a);
+void do_delete(App *a);
+void restore_note(App *a, const char *rel, const char *as);
+void undo_delete(App *a);
+void purge_note(App *a);
+void open_daily(App *a);
+void switch_refresh(App *a);
+void agenda_load(App *a);
+void due_summary(App *a, char *out, size_t n);
+void tick_task(App *a);
+int copy_text(const App *a, const char *s, const char **via);
+const char *clip_hint(void);
+void link_mention(App *a);
+void activate(App *a);
+
+/* ui_draw.c */
+void put(int y, int x, int w, const char *s);
+int ulen(const char *s);
+const char *note_label(const Note *n);
+void draw_box(int y, int x, int h, int w, const char *title);
+void draw(App *a, int *cy, int *cx);
+
+/* ui_preview.c */
+int gutter_width(const App *a);
+void preview_size(const App *a, int *w, int *h);
+size_t file_line(const App *a, size_t k);
+const char *preview_text(const App *a);
+size_t wrap_row(const char *s, int w, const char *stop);
+void wrap_pos(const char *s, int w, const char *stop, size_t *row_out, int *col_out);
+size_t text_at(const char *s, int w, size_t trow, int tcol);
+void scroll_rows(App *a, long lines);
+void scroll_preview(App *a, int dir);
+size_t line_count(const char *s);
+void line_rows(const App *a, size_t k, size_t *first, size_t *last);
+void cursor_to_top(App *a);
+void goto_lines(App *a, const char *spec);
+void copy_preview(App *a);
+int key_preview(App *a, int ch);
+
+/* ui_ssh.c */
+void draw_run(const App *a, int rows, int cols);
+int no_session(App *a, const char *what);
+void capture_screen(App *a);
+void ask_run(App *a);
+void run_commands(App *a);
+
+/* ui_mouse.c */
+void mouse_copy(App *a);
+void mouse_event(App *a);
+
+/* ui_keys.c */
+void key_agenda(App *a, int ch);
+void key_switch(App *a, int ch);
+void key_pick(App *a, int ch);
+void key_prompt(App *a, int ch);
+int key_normal(App *a, int ch);
+
+#endif

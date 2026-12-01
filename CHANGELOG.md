@@ -4,6 +4,16 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Changed
+- For contributors: the terminal UI, one 3,900-line file, is now eight
+  files by job (`ui_tui.c`, `ui_state.c`, `ui_draw.c`, `ui_preview.c`,
+  `ui_keys.c`, `ui_mouse.c`, `ui_notes.c`, `ui_ssh.c`) sharing `ui_app.h`,
+  and its longest functions (drawing the screen and the preview, normal-mode
+  keys, the mouse, the main loop, `cnotes ssh`) are split into small named
+  parts. Nothing changes on screen; docs/HACKING.md maps the files.
+- Drawing and wrapping the preview take about 18% fewer instructions
+  (plain ASCII text skips the Unicode width check).
+
 ### Fixed
 - Security: error messages, like normal output, print control characters
   from note names as `?` on a terminal; reminders pass `--` before the task

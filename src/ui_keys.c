@@ -1,0 +1,479 @@
+/*
+ * Keys: the prompts (search, new note, rename, :lines) with Tab completion,
+ * the quick switcher, the template picker, the task list, and normal mode.
+ */
+#define _XOPEN_SOURCE 700         /* POSIX and X/Open (wcwidth) */
+#include "ui_app.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "search.h"
+
+void key_agenda(App *a, int ch)
+{
+    switch (ch) {
+    case 'j': case KEY_DOWN:
+        if (a->agsel + 1 < a->agenda.len)
+            a->agsel++;
+        break;
+    case 'k': case KEY_UP:
+        if (a->agsel > 0)
+            a->agsel--;
+        break;
+    case 'x':
+        tick_task(a);
+        break;
+    case '\n': case KEY_ENTER:
+        if (a->agsel < a->agenda.len) {
+            size_t note = a->agenda.items[a->agsel].note;
+            a->tagview = 0;
+            a->query[0] = '\0';
+            refilter(a);
+            select_note(a, note);
+        }
+        /* fall through */
+    case 27: case 'q': case 'a':
+        a->mode = MODE_NORMAL;
+        tasks_free(&a->agenda);
+        break;
+    }
+}
+
+/* Edits `buf` with one key. Returns 1 on Enter, -1 on Esc, 0 otherwise. */
+static int prompt_key(char *buf, size_t cap, int ch)
+{
+    size_t len = strlen(buf);
+    if (ch == '\n' || ch == KEY_ENTER)
+        return 1;
+    if (ch == 27)
+        return -1;
+    if (ch == KEY_BACKSPACE || ch == 127 || ch == '\b') {
+        while (len > 0 && ((unsigned char)buf[len - 1] & 0xC0) == 0x80)
+            len--;                          /* drop UTF-8 continuation bytes */
+        if (len > 0)
+            len--;
+        buf[len] = '\0';
+    } else if (ch == CTRL('u')) {
+        buf[0] = '\0';
+    } else if (ch >= 32 && ch <= 255 && len + 1 < cap) {
+        buf[len] = (char)ch;
+        buf[len + 1] = '\0';
+    }
+    return 0;
+}
+
+static void move_selection(App *a, int delta)
+{
+    size_t *sel, count;
+    switch (a->focus) {
+    case FOCUS_PREVIEW: return;
+    case FOCUS_BACK:  sel = &a->bsel; count = a->back.len + a->ment.len; break;
+    case FOCUS_LINKS: sel = &a->lsel; count = current(a) ? current(a)->nrefs : 0; break;
+    default:
+        if (a->trashview) {
+            sel = &a->trsel;
+            count = a->trash.len;
+        } else if (a->propview) {
+            sel = &a->prsel;
+            count = a->propnames.len;
+        } else if (a->tagview) {
+            sel = &a->tsel;
+            count = a->tagnames.len;
+        } else {
+            sel = &a->sel;
+            count = a->view.len;
+        }
+        break;
+    }
+    if (count == 0)
+        return;
+    if (delta < 0)
+        *sel = *sel >= (size_t)-delta ? *sel - (size_t)-delta : 0;
+    else
+        *sel = *sel + (size_t)delta < count ? *sel + (size_t)delta : count - 1;
+    if (a->focus == FOCUS_LIST && a->trashview)
+        trash_load(a);
+    else if (a->focus == FOCUS_LIST && !a->tagview && !a->propview)
+        recompute(a);
+}
+
+void key_switch(App *a, int ch)
+{
+    if (ch == KEY_DOWN || ch == CTRL('n')) {
+        if (a->swsel + 1 < a->sw.len)
+            a->swsel++;
+        return;
+    }
+    if (ch == KEY_UP || ch == CTRL('p')) {
+        if (a->swsel > 0)
+            a->swsel--;
+        return;
+    }
+    char before[sizeof a->input];
+    memcpy(before, a->input, sizeof before);
+    int r = prompt_key(a->input, sizeof a->input, ch);
+    if (r == -1) {
+        a->mode = MODE_NORMAL;
+    } else if (r == 1) {
+        a->mode = MODE_NORMAL;
+        if (a->swsel < a->sw.len) {
+            size_t idx = a->sw.items[a->swsel];
+            a->tagview = 0;
+            a->query[0] = '\0';
+            refilter(a);
+            select_note(a, idx);
+        } else if (a->input[0]) {
+            a->tpl[0] = '\0';
+            if (open_or_create(a, a->input) && current(a))
+                edit_note(a, current(a));
+        }
+    } else if (strcmp(before, a->input) != 0) {
+        a->swsel = 0;
+        switch_refresh(a);
+    }
+}
+
+void key_pick(App *a, int ch)
+{
+    if ((ch == 'j' || ch == KEY_DOWN) && a->psel + 1 < a->picks.len) {
+        a->psel++;
+    } else if ((ch == 'k' || ch == KEY_UP) && a->psel > 0) {
+        a->psel--;
+    } else if (ch == '\n' || ch == KEY_ENTER) {
+        snprintf(a->tpl, sizeof a->tpl, "%s", a->picks.items[a->psel]);
+        a->mode = MODE_NEW;
+        a->tabbing = 0;
+        a->tabhint[0] = '\0';
+        a->input[0] = '\0';
+    } else if (ch == 27) {
+        a->mode = MODE_NORMAL;
+    }
+}
+
+static void tab_put(App *a, size_t pos, const char *s)
+{
+    snprintf(a->input + pos, sizeof a->input - pos, "%s", s);
+}
+
+/* Tab in the search, new note and rename boxes: completes the last word;
+ * with several choices, the part they share, then each in turn. */
+static void tab_complete(App *a)
+{
+    if (a->tabbing && a->tabc.len > 1) {
+        a->tabi = (a->tabi + 1) % a->tabc.len;
+        tab_put(a, a->tabpos, a->tabc.items[a->tabi]);
+        return;
+    }
+    sv_free(&a->tabc);
+    a->tabbing = 0;
+    a->tabhint[0] = '\0';
+    size_t start;
+    search_complete(&a->vault, a->input,
+                    a->mode == MODE_SEARCH ? SEARCH_COMPLETE_QUERY : SEARCH_COMPLETE_FOLDER,
+                    &a->tabc, &start);
+    if (a->tabc.len == 0) {
+        snprintf(a->tabhint, sizeof a->tabhint, "(nothing to complete)");
+        return;
+    }
+    if (a->tabc.len == 1) {
+        tab_put(a, start, a->tabc.items[0]);
+        return;
+    }
+    for (size_t k = 0; k < a->tabc.len; k++) {
+        size_t n = strlen(a->tabhint);
+        const char *it = a->tabc.items[k];
+        int il = (int)strlen(it);
+        if (il > 0 && it[il - 1] == ' ')
+            il--;                           /* the space that follows a value */
+        snprintf(a->tabhint + n, sizeof a->tabhint - n, "%s%.*s", k ? "  " : "", il, it);
+    }
+    size_t common = search_common_prefix(&a->tabc), typed = strlen(a->input + start);
+    if (common > typed) {                   /* fill in what they all share */
+        char *shared = xstrndup(a->tabc.items[0], common);
+        tab_put(a, start, shared);
+        free(shared);
+        a->tabbing = 1;
+        a->tabi = a->tabc.len - 1;          /* the next Tab shows the first */
+    } else {
+        a->tabbing = 1;
+        a->tabi = 0;
+        tab_put(a, start, a->tabc.items[0]);
+    }
+    a->tabpos = start;
+}
+
+void key_prompt(App *a, int ch)
+{
+    if (ch == '\t' && (a->mode == MODE_SEARCH || a->mode == MODE_NEW ||
+                        (a->mode == MODE_RENAME && a->restoring))) {
+        tab_complete(a);
+        if (a->mode == MODE_SEARCH) {
+            memcpy(a->query, a->input, sizeof a->query);
+            a->sel = 0;
+            refilter(a);
+            recompute(a);
+        }
+        return;
+    }
+    a->tabbing = 0;
+    a->tabhint[0] = '\0';
+    int r = prompt_key(a->input, sizeof a->input, ch);
+    if (a->mode == MODE_SEARCH) {
+        if (r == -1)
+            a->input[0] = '\0';
+        memcpy(a->query, a->input, sizeof a->query);
+        a->sel = 0;
+        refilter(a);
+        recompute(a);
+    }
+    if (r == 0)
+        return;
+    int m = a->mode;
+    a->mode = MODE_NORMAL;
+    if (m == MODE_GOTO) {
+        if (r == 1 && a->input[0])
+            goto_lines(a, a->input);
+        return;
+    }
+    if (m == MODE_NEW) {
+        if (r == 1 && open_or_create(a, a->input) && current(a))
+            edit_note(a, current(a));
+        a->tpl[0] = '\0';
+    } else if (m == MODE_RENAME && r == 1 && a->restoring) {
+        char rel[608];
+        snprintf(rel, sizeof rel, "%s", a->delname);
+        restore_note(a, rel, a->input);
+    } else if (m == MODE_RENAME && r == 1 && a->renaming_prop) {
+        rename_property(a, a->delname, a->input);
+    } else if (m == MODE_RENAME && r == 1) {
+        do_rename(a, a->input);
+    }
+    if (m == MODE_RENAME && r != 0)
+        a->renaming_prop = a->restoring = 0;
+}
+
+/* Tab and Shift-Tab: the next or previous pane. */
+static void cycle_focus(App *a, int step)
+{
+    a->focus = (a->focus + FOCUS_COUNT + step) % FOCUS_COUNT;
+    a->selecting = 0;
+    a->kept.len = 0;
+    if (a->focus == FOCUS_PREVIEW)
+        cursor_to_top(a);
+}
+
+/* Into the preview (l), or zoomed to the whole screen (z). */
+static void enter_preview(App *a, int zoom)
+{
+    if (!current(a) && !a->trashview)
+        return;
+    if (zoom)
+        a->zoom = 1;
+    else if (a->focus != FOCUS_LIST)
+        return;                             /* l only moves in from the list */
+    a->focus = FOCUS_PREVIEW;
+    cursor_to_top(a);
+}
+
+/* Opens a text prompt: search, new note, :lines. */
+static void start_prompt(App *a, int mode)
+{
+    a->mode = mode;
+    a->tabbing = 0;
+    a->tabhint[0] = '\0';
+    if (mode == MODE_SEARCH)
+        memcpy(a->input, a->query, sizeof a->input);
+    else
+        a->input[0] = '\0';
+    if (mode == MODE_NEW)
+        a->tpl[0] = '\0';
+}
+
+/* N: pick a template for a new note. */
+static void ask_template(App *a)
+{
+    sv_free(&a->picks);
+    ops_template_names(&a->vault, a->set, &a->picks);
+    if (a->picks.len == 0) {
+        snprintf(a->msg, sizeof a->msg, "no templates in '%s/'",
+                 a->set->template_folder[0] ? a->set->template_folder : "(unset)");
+    } else {
+        a->psel = 0;
+        a->mode = MODE_PICK;
+    }
+}
+
+/* D: delete the note, or in the trash, delete it for good. */
+static void key_delete(App *a)
+{
+    if (a->trashview && a->focus == FOCUS_LIST) {
+        const TrashItem *t = trash_cur(a);
+        if (t) {
+            snprintf(a->delname, sizeof a->delname, "%s", t->restore_as);
+            a->delback = 0;
+            a->purging = 1;
+            a->mode = MODE_DELETE;
+        }
+    } else {
+        a->purging = 0;
+        ask_delete(a);
+    }
+}
+
+/* R: rename the property under the bar, or the note. */
+static void ask_rename(App *a)
+{
+    if (a->propview && a->focus == FOCUS_LIST) {
+        if (a->prsel < a->propnames.len) {
+            snprintf(a->delname, sizeof a->delname, "%s", a->propnames.items[a->prsel]);
+            a->delback = a->propcounts.items[a->prsel];
+            a->renaming_prop = 1;
+            a->mode = MODE_RENAME;
+            snprintf(a->input, sizeof a->input, "%s", a->propnames.items[a->prsel]);
+        }
+    } else if (current(a)) {
+        const Note *n = current(a);
+        a->renaming_prop = 0;
+        IdxVec back = {0};
+        links_backlinks(&a->vault, a->view.items[a->sel], &back);
+        a->delback = back.len;
+        iv_free(&back);
+        snprintf(a->delname, sizeof a->delname, "%s", n->dup_title ? n->rel : n->title);
+        a->mode = MODE_RENAME;
+        snprintf(a->input, sizeof a->input, "%s", n->title);
+    }
+}
+
+/* t, p, T: the tag, property and trash lists, each on and off. */
+static void toggle_view(App *a, int ch)
+{
+    int *v = ch == 't' ? &a->tagview : ch == 'p' ? &a->propview : &a->trashview;
+    int on = !*v;
+    a->tagview = a->propview = a->trashview = 0;
+    *v = on;
+    a->focus = FOCUS_LIST;
+    if (ch == 'T' && on)
+        trash_refresh(a);
+    else if (ch == 'T')
+        recompute(a);
+}
+
+/* Esc: leave the trash, property or tag list, else clear the filter. */
+static void key_escape(App *a)
+{
+    if (a->trashview) {
+        a->trashview = 0;
+        recompute(a);
+    } else if (a->propview) {
+        a->propview = 0;
+    } else if (a->tagview) {
+        a->tagview = 0;
+    } else if (a->query[0]) {
+        const Note *n = current(a);
+        size_t keep = n ? a->view.items[a->sel] : 0;
+        a->query[0] = '\0';
+        refilter(a);
+        if (n)
+            select_note(a, keep);
+        else
+            recompute(a);
+    }
+}
+
+/* Ctrl-C: copy what is selected. Returns 0 if nothing is (it quits). */
+static int key_copy(App *a)
+{
+    if (a->msel)
+        mouse_copy(a);                      /* (the mouse selection stays) */
+    else if (a->selecting || a->kept.len)
+        copy_preview(a);
+    else
+        return 0;                           /* nothing selected: quit, as before */
+    return 1;
+}
+
+/* Handles a key in normal mode. Returns 0 to quit. */
+int key_normal(App *a, int ch)
+{
+    if (a->focus == FOCUS_BACK || ch == 'L')
+        ensure_mentions(a);                 /* the pane's keys work on them */
+    if (ch == KEY_MOUSE) {
+        mouse_event(a);
+        return 1;
+    }
+    a->msg[0] = '\0';
+    if (ch == 3)
+        return key_copy(a);
+    a->msel = 0;
+    if ((a->focus == FOCUS_PREVIEW || a->zoom) && key_preview(a, ch))
+        return 1;
+    if (a->selecting && ch != '\n' && ch != KEY_ENTER)
+        a->selecting = 0;                   /* any other key ends a selection */
+    switch (ch) {
+    case 'q':                  return 0;
+    case KEY_RIGHT: case 'l':  enter_preview(a, 0); break;     /* into the text */
+    case 'z':                  enter_preview(a, 1); break;
+    case '\t':                 cycle_focus(a, 1); break;
+    case KEY_BTAB:             cycle_focus(a, -1); break;
+    case 'j': case KEY_DOWN:   move_selection(a, 1); break;
+    case 'k': case KEY_UP:     move_selection(a, -1); break;
+    case KEY_NPAGE:            scroll_preview(a, 1); break;
+    case KEY_PPAGE:            scroll_preview(a, -1); break;
+    case '\n': case KEY_ENTER: activate(a); break;
+    case '/':                  start_prompt(a, MODE_SEARCH); break;
+    case 'n':                  start_prompt(a, MODE_NEW); break;
+    case 'N':                  ask_template(a); break;
+    case 'D':                  key_delete(a); break;
+    case 'R':                  ask_rename(a); break;
+    case 'L':                  link_mention(a); break;
+    case 't': case 'p': case 'T': toggle_view(a, ch); break;
+    case 'u':                  undo_delete(a); break;
+    case 'd':                  open_daily(a); break;
+    case 'c':                  capture_screen(a); break;
+    case 27:                   key_escape(a); break;
+    case 'e':
+        if (current(a))
+            edit_note(a, current(a));
+        break;
+    case '!':
+        if (!no_session(a, "!"))
+            snprintf(a->msg, sizeof a->msg, "\xE2\x86\x92 into the note, put the bar on a "
+                     "command block, then !");
+        break;
+    case '#':                               /* line numbers on and off */
+        a->numbers = !a->numbers;
+        a->numbers_chosen = 1;
+        snprintf(a->msg, sizeof a->msg, "line numbers %s (here and in Vim)",
+                 a->numbers ? "on" : "off");
+        break;
+    case ':':                               /* :20 or :5-15, from anywhere */
+        if (current(a) || a->trashview) {
+            if (a->focus != FOCUS_PREVIEW)
+                cursor_to_top(a);
+            a->mode = MODE_GOTO;
+            a->input[0] = '\0';
+        }
+        break;
+    case 'o': case CTRL('p'):
+        a->mode = MODE_SWITCH;
+        a->input[0] = '\0';
+        a->swsel = 0;
+        switch_refresh(a);
+        break;
+    case '?':
+        a->mode = MODE_HELP;
+        a->help_top = 0;
+        break;
+    case 'a':
+        a->agsel = 0;
+        agenda_load(a);
+        a->mode = MODE_AGENDA;
+        break;
+    case 'r':
+        reload(a, current(a) ? current(a)->rel : NULL);
+        snprintf(a->msg, sizeof a->msg, "reloaded %zu notes", a->vault.count);
+        break;
+    }
+    return 1;
+}

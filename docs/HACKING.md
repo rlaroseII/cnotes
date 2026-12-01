@@ -6,10 +6,10 @@ need.
 
 ## The shape of the program
 
-cnotes is about 13,000 lines of C11 with POSIX 2008, built with `make`. It
+cnotes is about 14,000 lines of C11 with POSIX 2008, built with `make`. It
 needs a C compiler and ncurses, nothing else.
 
-There is one rule that matters most: **only `src/ui_tui.c` uses ncurses.**
+There is one rule that matters most: **only the `src/ui_*.c` files use ncurses.**
 Everything else (the "core") is plain C that the command line, the terminal
 UI and the tests all share, so the core can be tested without a terminal.
 The builds use `-Werror=implicit-function-declaration`, so a missing
@@ -18,7 +18,7 @@ The builds use `-Werror=implicit-function-declaration`, so a missing
 | File | What it does |
 |---|---|
 | `main.c` | Command line: options, the `COMMANDS` table, one `cmd_*` function per command, `cnotes ssh` setup |
-| `ui_tui.c` | The terminal UI: one `App` struct holds all its state; `draw*` functions paint it, `key_*` functions change it |
+| `ui_*.c`, `ui_app.h` | The terminal UI: one `App` struct (in `ui_app.h`) holds all its state; `draw*` functions paint it, `key_*` functions change it. The files are listed below |
 | `vault.c` | Loads every `.md` file into `Vault.notes` (sorted by title), builds the name indexes, resolves `[[links]]` |
 | `meta.c`, `props.c` | Frontmatter: properties, their types, tags and aliases |
 | `links.c` | Finding links (`[[wikilinks]]` and Markdown `[text](Note.md)`), headings and block ids, embeds (`links_expand`), backlinks, unlinked mentions |
@@ -39,6 +39,20 @@ it before using them.
 `App`, `getch()` waits for a key or mouse report, and the `key_*` function
 for the current `a.mode` handles it. Nothing is drawn anywhere else, so
 **to change what the screen shows, change `App`, and `draw` will catch up.**
+
+| File | What it holds |
+|---|---|
+| `ui_tui.c` | `tui_run`: setup, the main loop, handing each key to its mode, cleanup |
+| `ui_state.c` | What is listed, selected and previewed (`refilter`, `recompute`, `build_display`), the trash list, reloading and the live-reload check |
+| `ui_draw.c` | Everything drawn: `draw` and its parts, `draw_preview`'s Markdown styling, panes, boxes, the help screen (`HELP`), the status line |
+| `ui_preview.c` | Reading in the preview: wrapping and positions (`wrap_row`, `wrap_pos`, `text_at`), scrolling, the cursor bar, `:5-15`, selections and kept chunks, copying |
+| `ui_keys.c` | Prompts with Tab completion, the switcher, the template picker, the task list, and `key_normal` with one small function per bigger key |
+| `ui_mouse.c` | Mouse reports: where one landed (`mouse_spot`), the wheel, selecting text, clicks in panes |
+| `ui_notes.c` | Actions on notes: open in the editor, create, follow links, rename, delete and undo, daily notes, tasks, the clipboard |
+| `ui_ssh.c` | Beside a `cnotes ssh` session: `c` captures, `!` runs a block after showing it |
+
+`ui_app.h` declares only what one of these files calls in another; the
+rest stays `static` in its file. `ui.h` is all that `main.c` sees.
 
 The preview is the trickiest part:
 
@@ -216,7 +230,8 @@ that reason.
 
 **A new key in the UI**
 1. The `key_*` function for the mode and focus where it applies.
-2. The key list (`HELP` in ui_tui.c), and the status-line hint if it's
+2. The key list (`HELP` in ui_draw.c), and the status-line hint
+   (`status_text`) if it's
    central.
 3. cnotes.1 KEYS, README's key list, the guide's cheat sheet.
 4. A check in `drive_tui.py`.

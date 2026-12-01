@@ -703,8 +703,8 @@ void search_complete(const Vault *v, const char *input, int kind, StrVec *out, s
         if (*tok == '[' && tok[1] != '[') {
             const char *colon = strchr(tok, ':');
             StrVec names = {0};
-            IdxVec counts = {0}, kinds = {0};
-            vault_props(v, &names, &counts, &kinds);
+            IdxVec pcounts = {0}, kinds = {0};
+            vault_props(v, &names, &pcounts, &kinds);
             if (!colon) {                   /* [na -> [name: */
                 for (size_t k = 0; k < names.len; k++) {
                     const char *nm = names.items[k];
@@ -775,7 +775,7 @@ void search_complete(const Vault *v, const char *input, int kind, StrVec *out, s
                 sv_free(&vals);
             }
             sv_free(&names);
-            iv_free(&counts);
+            iv_free(&pcounts);
             iv_free(&kinds);
         } else if (*tok == '#' || str_istarts(tok, "tag:", &ml)) {
             vault_tags(v, &tags, &counts);

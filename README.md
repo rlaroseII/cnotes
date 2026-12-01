@@ -246,7 +246,7 @@ keys are an error, so typos are caught.
     src/datefmt.*  moment.js date formatting                   }
     src/hosts.*    cnotes ssh: host notes, visits, runbooks    }
     src/casefold.h Unicode case folding table (generated)      }
-    src/ui_tui.*   ncurses interface (the only file that knows about ncurses)
+    src/ui_*       ncurses interface (the only files that know about ncurses)
     src/main.c     command line
     cnotes.1       man page
     tools/         gen_casefold.py (regenerates src/casefold.h)
