@@ -19,7 +19,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: The tag and every file agree on the version
         id: v
         run: |
@@ -40,7 +40,7 @@ jobs:
     container: fedora:latest
     steps:
       - run: dnf install -y rpm-build rpmdevtools gcc make ncurses-devel python3 diffutils findutils
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
           name: source
@@ -63,7 +63,7 @@ jobs:
     needs: source
     runs-on: ubuntu-latest
     steps:
-      - run: sudo apt-get update && sudo apt-get install -y debhelper libncurses-dev python3
+      - run: sudo apt-get update && sudo apt-get install -y debhelper build-essential libncurses-dev python3
       - uses: actions/download-artifact@v4
         with:
           name: source
@@ -90,7 +90,7 @@ jobs:
       id-token: write       # sign the attestations (Sigstore)
       attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
           path: dist

@@ -11,7 +11,7 @@ jobs:
   ubuntu:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -41,7 +41,8 @@ jobs:
         run: sh tools/check_version.sh
       - name: Debian package builds, installs and runs
         run: |
-          sudo apt-get install -y debhelper
+          # dpkg-buildpackage requires build-essential to be installed by name
+          sudo apt-get install -y debhelper build-essential
           v=$(sed -n 's/^#define VERSION "\(.*\)"/\1/p' src/main.c)
           git archive --format=tar.gz --prefix=cnotes-$v/ -o /tmp/src.tar.gz HEAD
           mkdir /tmp/deb && tar xzf /tmp/src.tar.gz -C /tmp/deb
@@ -66,7 +67,7 @@ jobs:
     env:
       ASAN_OPTIONS: detect_leaks=0      # LeakSanitizer does not run on macOS arm64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install dependencies
         run: |
           brew install ncurses tmux coreutils
@@ -92,7 +93,7 @@ jobs:
     container: alpine:latest
     steps:
       - run: apk add build-base ncurses-dev python3 bash coreutils diffutils findutils
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build with warnings as errors (musl libc)
         run: make CFLAGS="-Wall -Wextra -Wpedantic -Werror -O2 -g"
       - name: Command-line, crash-safety and policy tests
@@ -112,7 +113,7 @@ jobs:
         run: |
           dnf install -y gcc make ncurses-devel libasan libubsan python3 python3-pip findutils diffutils vim-enhanced zsh tmux rpm-build rpmdevtools
           python3 -m pip install pyte
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build with warnings as errors
         run: make CFLAGS="-std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -g"
       - name: Unit and command-line tests (sanitizers on)
