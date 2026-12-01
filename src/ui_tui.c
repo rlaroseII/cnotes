@@ -1060,10 +1060,13 @@ static void draw_preview(const char *start, const IdxVec *hits,
     for (const char *p = start; ; ) {
         if (line_start && g_gutter && pv.row >= scroll && pv.row < scroll + (size_t)h) {
             size_t num = g_lnum ? (lineno < g_lnum->len ? g_lnum->items[lineno] : 0) : lineno + 1;
-            attron(A_DIM);
+            attr_t was;                     /* plain and dim, whatever the text's */
+            short pair;
+            attr_get(&was, &pair, NULL);
+            attrset(A_DIM);
             if (num)
                 mvprintw(y0 + (int)(pv.row - scroll), x0 - g_gutter, "%*zu", g_gutter - 1, num);
-            attroff(A_DIM);
+            attr_set(was, pair, NULL);
         }
         if (!*p)
             break;

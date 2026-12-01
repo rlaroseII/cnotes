@@ -180,6 +180,8 @@ a bar marks the line you are on, and the bottom line lists the keys. There:
 `PgUp` and `PgDn` scroll the note from the list too, without moving in, and
 `:` works from the list as well.
 
+![Line numbers on, lines 9 to 11 picked with :9-11](screenshots/preview.png)
+
 **With the mouse.** Drag over any part of the note's text, even half a line or
 a single IP address, and it is highlighted and copied as soon as you let go;
 the bottom line shows what was copied. `Ctrl-C` or a right-click copies the

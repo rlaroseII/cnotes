@@ -4,51 +4,59 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-30
+
+Read, select and copy straight from the preview, with the keyboard or the
+mouse; take notes beside an SSH session, capture its screen and run runbook
+commands in it; and get deleted notes back.
+
 ### Added
-- **Getting deleted notes back.** `u` undoes the last delete. `T` opens the
-  trash: deleted notes, newest first, with the selected one in the preview;
-  Enter puts it back where it was (a box shows the path, which can be changed,
-  with Tab completing folders), and `D` deletes it for good after asking.
-  Restoring a note makes the links to it work again.
-- **Reading and copying in the preview.** `→` (or `l`) moves into the note's
-  text, which scrolls with the arrow keys, PgUp/PgDn or Space, and Home/End;
-  `←` or Esc goes back. `y` copies the whole note, as in its file; `v` selects
-  lines for `y` to copy. `z` makes the note fill the window, without panes or
-  borders, so the mouse can select text cleanly. Copying uses the new
-  `clipboard` setting, else wl-copy, xclip or xsel, else the terminal (OSC 52).
-- **Line numbers and picking lines.** `#` numbers the preview's lines (the
-  file's numbering, as in Vim) and turns them off again; `line_numbers = on`
-  (or Obsidian's *Show line number*) starts with them on. Vim follows: cnotes
-  passes the choice as `CNOTES_LINE_NUMBERS` and the plugin sets `number` to
-  match. In the preview a bar marks the current line, `v` selects from it,
-  `:20` jumps to line 20 and `:5-15` selects lines 5 to 15; `y` copies
-  selected lines as written in the file.
-- **Copying several chunks at once.** In the preview `+` keeps the selection
-  (or the current line) as a chunk, in its own colour, and `y` copies all
-  kept chunks top to bottom with a blank line between them. `+` on a kept
-  chunk drops it, Esc drops them all; `:5-15 20-25 40` keeps several at once.
-- **Notes while you SSH.** `cnotes ssh HOST [ssh args]` opens the session in
-  tmux with cnotes beside it, on the host's note (`hosts/HOST`, made on the
-  first visit with `host` and `last_connected` properties); every visit adds a
-  dated heading. `cnotes ssh` alone lists the hosts in `~/.ssh/config` and the
-  ones with notes, and Tab completes them in bash and zsh. Beside the session,
-  `c` adds its screen to the host's note as a code block, and `!` runs the code
-  block under the bar (or the selected lines) in the session, after showing
-  the commands and the host. `--record` (or `ssh_record = on`) keeps the whole
-  session as plain text in a note under `hosts/logs`, linked from the visit.
-  The session is on the right of the notes (`ssh_side = left` swaps them),
-  and if ssh can't connect its side stays open with the error until Enter.
-  New settings: `ssh_folder`, `ssh_command`, `ssh_record`, `ssh_side`.
-- **The mouse.** Drag over the note's text to select exactly those characters;
-  they are copied when you let go, and the bottom line shows what. A
-  double-click copies a word (a path or an address counts as one). Click a
-  note to show it, double-click to open it; the wheel scrolls the pane under
-  the pointer. Shift+drag still gives the terminal's own selection, and
-  `mouse = off` leaves the mouse to the terminal. Drags work in terminals that report
-  only where the button went down and came up, too. `Ctrl-C` or a
-  right-click copies the selection again (`Ctrl-C` with nothing selected
-  still quits), and when only the terminal could be asked to copy, the
-  message names the tool to install: wl-clipboard on Wayland, xclip on X11.
+
+**Notes while you SSH**
+- `cnotes ssh HOST [ssh args]` opens the session in tmux, to the right of
+  cnotes (`ssh_side = left` swaps them), which shows the host's note
+  `hosts/HOST`: made on the first visit with `host` and `last_connected`
+  properties, with a dated heading added on every visit. If ssh can't
+  connect, its side stays open with the error until Enter.
+- `cnotes ssh` alone lists the hosts in `~/.ssh/config` and those with notes;
+  bash and zsh complete them, `user@` included.
+- Beside the session, `c` adds its screen to the host's note as a code block.
+- Runbooks: `!` runs the code block under the bar (or the selected lines) in
+  the session, after a box shows the commands and the host; only `y` sends
+  them. `$ ` prompts and `#` comments are left out.
+- `--record` (or `ssh_record = on`) keeps the whole session as plain text in a
+  note under `hosts/logs`, linked from the visit.
+- New settings: `ssh_folder`, `ssh_command`, `ssh_record`, `ssh_side`.
+
+**Reading and copying in the preview**
+- `→` (or `l`) moves into the note's text, where a bar marks the current line:
+  the arrows move it and the text follows, as do PgUp/PgDn, Space and
+  Home/End; `←` or Esc goes back. `z` makes the note fill the window.
+- `y` copies the whole note as in its file; `v` selects lines from the bar,
+  which `y` copies as written in the file (a property row as `name: value`).
+- `:20` jumps to line 20, `:5-15` selects lines 5 to 15. `+` keeps the
+  selection as a chunk, in its own colour, and `y` then copies all kept chunks
+  with a blank line between them; `:5-15 20-25 40` keeps several at once.
+- `#` turns line numbers on and off (the file's numbering, as in Vim), and
+  Vim follows: cnotes passes the choice as `CNOTES_LINE_NUMBERS` and the
+  plugin sets `number`. `line_numbers = on`, or Obsidian's *Show line
+  number*, starts with them on.
+- The mouse: drag over the text to select exactly those characters, copied
+  when you let go; double-click copies a word (a path or an address counts as
+  one). Click a note to show it, double-click to open it; the wheel scrolls
+  the pane under the pointer. `Ctrl-C` or a right-click copies the selection
+  again; with nothing selected `Ctrl-C` still quits. Shift+drag is still the
+  terminal's own selection, and `mouse = off` leaves the mouse to it.
+- Copying uses the new `clipboard` setting, else wl-copy, xclip or xsel, else
+  the terminal (OSC 52); when only the terminal could be asked, the message
+  names the tool to install for the desktop.
+
+**Getting notes back**
+- `u` undoes the last delete. `T` opens the trash: deleted notes, newest
+  first, with the selected one in the preview; Enter puts it back where it was
+  (a box shows the path, which can be changed, with Tab completing folders),
+  and `D` deletes it for good after asking. Restoring a note makes the links
+  to it work again.
 - `cnotes trash [--json]` lists deleted notes; `cnotes restore NOTE [AS]
   [--dry-run]` puts one back. Both are in the shell completion.
 
@@ -58,6 +66,12 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - `Tab` now also stops at the note's text: notes, text, backlinks, links.
 - After a delete, the message says how to undo it rather than where the file
   went.
+- CI also runs cnotes ssh and the mouse through a real tmux, on Ubuntu and
+  Fedora.
+
+### Fixed
+- Line numbers in the preview no longer take on the colour of the text
+  beside them.
 
 ## [0.8.0] - 2026-11-29
 
@@ -237,6 +251,7 @@ First public release.
 - Case-insensitive matching is ASCII only.
 - Wide characters (CJK, emoji) can misalign wrapping in the preview.
 
+[0.9.0]: https://github.com/rlaroseII/cnotes/releases/tag/v0.9.0
 [0.8.0]: https://github.com/rlaroseII/cnotes/releases/tag/v0.8.0
 [0.7.0]: https://github.com/rlaroseII/cnotes/releases/tag/v0.7.0
 [0.6.1]: https://github.com/rlaroseII/cnotes/releases/tag/v0.6.1

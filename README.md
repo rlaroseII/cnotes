@@ -32,6 +32,8 @@ set of linked notes in about fifteen minutes.
     # dependencies
     sudo dnf install gcc make ncurses-devel        # Fedora / RHEL
     sudo apt install gcc make libncurses-dev       # Debian / Ubuntu
+    # optional, for some features: xclip or wl-clipboard (copying),
+    # tmux (cnotes ssh), notify-send (reminders)
 
     git clone https://github.com/rlaroseII/cnotes.git
     cd cnotes

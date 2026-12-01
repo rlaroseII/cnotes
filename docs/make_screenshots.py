@@ -289,6 +289,7 @@ def main():
         ("main.png", "oatlas\r"),
         ("search.png", "/deadline\rjj"),
         ("switcher.png", "oea"),
+        ("preview.png", "oatlas\r\x1b[C#:9-11\r"),
     ]
     for name, keys in shots:
         t = Term(vault, conf)

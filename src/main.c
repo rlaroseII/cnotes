@@ -18,7 +18,7 @@
 #include "ui.h"
 #include "vault.h"
 
-#define VERSION "0.8.0"
+#define VERSION "0.9.0"
 
 typedef struct {
     const char *root;
