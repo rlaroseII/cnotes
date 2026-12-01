@@ -1075,6 +1075,7 @@ static void test_excluded(void)
     write_note(dir, "Planner", "plain\n");
     Vault v;
     CHECK(vault_load(&v, dir) == 0, "load");
+    CHECK(vault_exclude(&v, "/(a*)*\\1$/") == 1, "back-references are refused");
     CHECK(vault_exclude(&v, "Archive/\n/\\.draft\\.md$/\n/[unclosed/") == 1,
           "a bad regular expression is counted and skipped");
     CHECK(v.notes[vault_find_rel(&v, "Archive/Old")].excluded &&

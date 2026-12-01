@@ -117,6 +117,9 @@ static void scan_line_tags(Note *n, const char *s, const char *e)
 {
     int code = 0;
     for (const char *p = s; p < e; p++) {
+        p += strcspn(p, "#`\n");            /* straight to what matters */
+        if (p >= e || !*p)
+            break;
         if (*p == '`') {
             code = !code;
             continue;

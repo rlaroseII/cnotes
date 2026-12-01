@@ -236,6 +236,27 @@ disk again, compare it with the loaded text, and write with
 4. Run every suite, push, wait for CI, then tag: `git tag -a vX.Y.Z` and
    `gh release create` with that version's changelog section.
 
+## Performance
+
+Measured on 10,000 notes (98 MB of text):
+
+| What | Time |
+|---|---|
+| loading the vault | about 0.25 s |
+| moving to a note in the UI | under 3 ms |
+| finding that note's unlinked mentions | about 110 ms |
+| `vault_fingerprint` | about 15 ms |
+
+Loading is mostly scanning text. Both scanners (`links_scan_next` and the
+tag scanner in meta.c) jump to the next interesting character with
+`strcspn`; keep it that way when adding syntax. Unlinked mentions are the
+expensive part of selecting a note, which is why `recompute` leaves them to
+`ensure_mentions` until the keys pause. To profile:
+
+    make CFLAGS="-std=c11 -O2 -g"
+    valgrind --tool=callgrind ./cnotes -V ~/big-vault list > /dev/null
+    callgrind_annotate callgrind.out.*
+
 ## Where bugs have hidden
 
 The lessons of past fixes, so the next ones are quicker to find:

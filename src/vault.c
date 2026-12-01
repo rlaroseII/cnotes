@@ -1,5 +1,6 @@
 #include "vault.h"
 
+#include <ctype.h>
 #include <dirent.h>
 #include <regex.h>
 #include <stdio.h>
@@ -279,9 +280,13 @@ int vault_exclude(Vault *v, const char *patterns)
         }
         regex_t re;
         int is_re = pl > 2 && pat[0] == '/' && pat[pl - 1] == '/';
+        int backref = 0;                    /* \1: glibc may take exponential time */
+        for (size_t k = 0; k + 1 < pl; k++)  /* on it, and a vault's own settings */
+            if (pat[k] == '\\' && isdigit((unsigned char)pat[k + 1]))   /* are not trusted */
+                backref = 1;
         if (is_re) {
             pat[pl - 1] = '\0';
-            if (regcomp(&re, pat + 1, REG_EXTENDED | REG_NOSUB) != 0) {
+            if (backref || regcomp(&re, pat + 1, REG_EXTENDED | REG_NOSUB) != 0) {
                 bad++;
                 free(pat);
                 continue;
@@ -343,31 +348,10 @@ static const char *rel_of(const Vault *v, const char *path)
     return rel;
 }
 
-/* The distinct targets of the note's links, and whether each was written
- * as a Markdown link (those resolve differently: vault_resolve_link). */
+/* One pass over the note's links: the distinct targets (n->links, and in
+ * n->link_md whether each was a Markdown link, which resolve differently:
+ * vault_resolve_link), and each distinct target#anchor (n->refs). */
 static void parse_links(Note *n)
-{
-    LinkScan sc;
-    LinkSpan sp;
-    links_scan_init(&sc, n->text);
-    while (links_scan_next(&sc, &sp)) {
-        char *t = links_span_target(&sp);
-        if (!t)
-            continue;
-        size_t k;
-        for (k = 0; k < n->links.len; k++)
-            if (str_ieq(n->links.items[k], t) && n->link_md.items[k] == (size_t)sp.md)
-                break;
-        if (k < n->links.len) {
-            free(t);
-            continue;
-        }
-        sv_push(&n->links, t);
-        iv_push(&n->link_md, (size_t)sp.md);
-    }
-}
-
-static void parse_refs(Note *n)
 {
     LinkScan sc;
     LinkSpan sp;
@@ -383,6 +367,11 @@ static void parse_refs(Note *n)
                     link = k;
                     break;
                 }
+            if (link == LINKREF_SELF) {     /* a new target */
+                link = n->links.len;
+                sv_push(&n->links, xstrdup(t));
+                iv_push(&n->link_md, (size_t)sp.md);
+            }
         }
         int named = t != NULL;
         free(t);
@@ -432,12 +421,14 @@ static void add_note(Vault *v, char *path, const char *filename)
     n->text = text;
     meta_parse(n);
     parse_links(n);
-    parse_refs(n);
 }
 
-static void scan_dir(Vault *v, const char *dir)
+#define MAX_DEPTH 128                       /* folders deeper are not read */
+#define MAX_NOTE_BYTES (64L << 20)          /* larger .md files: not notes */
+
+static void scan_dir(Vault *v, const char *dir, int depth)
 {
-    DIR *d = opendir(dir);
+    DIR *d = depth < MAX_DEPTH ? opendir(dir) : NULL;
     if (!d)
         return;
     struct dirent *e;
@@ -449,9 +440,10 @@ static void scan_dir(Vault *v, const char *dir)
         /* lstat: symlinks are skipped, so symlink loops cannot hang us */
         int ok = lstat(path, &st) == 0;
         if (ok && S_ISDIR(st.st_mode)) {
-            scan_dir(v, path);
+            scan_dir(v, path, depth + 1);
             free(path);
-        } else if (ok && S_ISREG(st.st_mode) && has_md_ext(e->d_name)) {
+        } else if (ok && S_ISREG(st.st_mode) && has_md_ext(e->d_name) &&
+                   st.st_size <= MAX_NOTE_BYTES) {
             add_note(v, path, e->d_name);   /* takes ownership of path */
         } else {
             if (ok && S_ISREG(st.st_mode))
@@ -517,7 +509,7 @@ static unsigned long long fp_entry(const char *path, const struct stat *st)
 static unsigned long long fp_dir(const char *dir, int depth)
 {
     unsigned long long sum = 0;
-    DIR *d = depth < 64 ? opendir(dir) : NULL;
+    DIR *d = depth < MAX_DEPTH ? opendir(dir) : NULL;
     if (!d)
         return 0;
     struct dirent *e;
@@ -556,7 +548,7 @@ int vault_load(Vault *v, const char *root)
         return -1;
     v->root = xstrdup(root);
     v->stamp = vault_fingerprint(root);     /* before reading: a change made */
-    scan_dir(v, root);                      /* meanwhile shows up next time */
+    scan_dir(v, root, 0);                      /* meanwhile shows up next time */
     if (v->count > 1)
         qsort(v->notes, v->count, sizeof *v->notes, cmp_note);
 

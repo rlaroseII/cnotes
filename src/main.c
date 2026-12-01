@@ -4,6 +4,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <time.h>
 
@@ -908,8 +909,8 @@ static int notify(const char *title, const char *body)
     if (pid < 0)
         return -1;
     if (pid == 0) {
-        execlp("notify-send", "notify-send", "--app-name=cnotes", "--icon=cnotes",
-               title, body, (char *)NULL);
+        execlp("notify-send", "notify-send", "--app-name=cnotes", "--icon=cnotes", "--",
+               title, body, (char *)NULL);      /* "--": a task may start with "-" */
         _exit(127);
     }
     int st;
@@ -1725,49 +1726,68 @@ static long find_command(const char *name)
     return -1;
 }
 
-/* On a terminal, what commands print passes through cn_safe_text, so a
- * note's title or text cannot drive the terminal with escape sequences
- * (`ls` does the same with file names). Pipes and files get the bytes as
- * they are, and --json escapes them itself. */
-static FILE *g_real_out;
-static int g_out_pending;
+/* On a terminal, what commands print, and their error messages (which can
+ * name notes), pass through cn_safe_text, so a note's title or text cannot
+ * drive the terminal with escape sequences (`ls` does the same with file
+ * names). Pipes and files get the bytes as they are, and --json escapes
+ * them itself. */
+typedef struct {
+    FILE *real;
+    int pending;
+} SafeOut;
+static SafeOut g_safe[2];                   /* stdout, stderr */
 
 static ssize_t safe_write(void *cookie, const char *buf, size_t n)
 {
-    (void)cookie;
+    SafeOut *o = cookie;
     char tmp[4097];
     for (size_t done = 0; done < n; ) {
         size_t k = n - done < 4096 ? n - done : 4096;
-        size_t o = cn_safe_text(buf + done, k, tmp, &g_out_pending);
-        if (fwrite(tmp, 1, o, g_real_out) != o)
+        size_t w = cn_safe_text(buf + done, k, tmp, &o->pending);
+        if (fwrite(tmp, 1, w, o->real) != w)
             return -1;
         done += k;
     }
+    fflush(o->real);
     return (ssize_t)n;
 }
 
 static int safe_close(void *cookie)
 {
-    (void)cookie;
-    if (g_out_pending)
-        fputc(0xC2, g_real_out);
-    return fflush(g_real_out);
+    SafeOut *o = cookie;
+    if (o->pending)
+        fputc(0xC2, o->real);
+    o->pending = 0;
+    return fflush(o->real);
 }
 
-static void safe_stdout(void)
+/* Puts the filter in front of fd 1 or 2, if it is a terminal. */
+static FILE *safe_stream(int fd, FILE *was)
 {
-    int fd = dup(1);
-    g_real_out = fd >= 0 ? fdopen(fd, "w") : NULL;
-    if (!g_real_out)
-        return;
+    SafeOut *o = &g_safe[fd - 1];
+    int dup_fd = isatty(fd) ? fcntl(fd, F_DUPFD_CLOEXEC, 3) : -1;   /* not into tmux, if exec'd */
+    o->real = dup_fd >= 0 ? fdopen(dup_fd, "w") : NULL;
+    if (!o->real)
+        return was;
     cookie_io_functions_t io = { NULL, safe_write, NULL, safe_close };
-    FILE *f = fopencookie(NULL, "w", io);
+    FILE *f = fopencookie(o, "w", io);
     if (!f) {
-        fclose(g_real_out);
-        return;
+        fclose(o->real);
+        o->real = NULL;
+        return was;
     }
-    setvbuf(f, NULL, _IOLBF, 0);
-    stdout = f;
+    setvbuf(f, NULL, fd == 2 ? _IONBF : _IOLBF, 0);
+    return f;
+}
+
+static void safe_close_all(void)
+{
+    for (int k = 0; k < 2; k++)
+        if (g_safe[k].real) {
+            fclose(k ? stderr : stdout);    /* flushes through the filter */
+            fclose(g_safe[k].real);
+            g_safe[k].real = NULL;
+        }
 }
 
 int main(int argc, char **argv)
@@ -1905,8 +1925,9 @@ int main(int argc, char **argv)
         rc = cmd_config(&c);
     } else {
         Vault v;
-        if (!json && isatty(1))
-            safe_stdout();
+        if (!json)
+            stdout = safe_stream(1, stdout);
+        stderr = safe_stream(2, stderr);
         if (open_vault(&v, root, &set) != 0) {
             rc = 1;
         } else {
@@ -1916,9 +1937,6 @@ int main(int argc, char **argv)
     }
     free(pos);
     fflush(stdout);
-    if (g_real_out) {
-        fclose(stdout);                     /* flushes through the filter */
-        fclose(g_real_out);
-    }
+    safe_close_all();
     return rc;
 }

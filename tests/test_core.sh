@@ -295,7 +295,7 @@ has   "time shown with date"    "$K" "today     $today 09:00  Jobs:2  Early one"
 has   "same day sorted by time" "$(printf '%s\n' "$K" | sed -n 3p)" "Call the plumber"
 has   "bad time left as text"   "$K" "Bad time [remind:: 25:00]"
 has   "remind in --json"        "$($RV tasks --json)" '"remind":"14:30"'
-printf '#!/bin/sh\nprintf "%%s\\n" "$3" >> "%s/sent"\n' "$T" > "$T/bin/notify-send"   # records titles
+printf '#!/bin/sh\nprintf "%%s\\n" "$4" >> "%s/sent"\n' "$T" > "$T/bin/notify-send"   # records titles (after --app-name, --icon, --)
 at() {      # seconds for a time; "today"/"yesterday"/"N days ago" mean the pinned day
     case "$1" in
     today\ *)       date -d "$today ${1#today }" +%s ;;

@@ -210,6 +210,10 @@ static void run_vault(const char *dir, const char *q)
     if (vault_load(&v, dir) != 0)
         return;
     links_add_date_links(&v, "daily", "YYYY-MM-DD");
+    char pats[128];                         /* excluded files, from the input */
+    snprintf(pats, sizeof pats, "Arch\n/%.40s/\n%.40s", q, q);
+    vault_exclude(&v, pats);
+    vault_fingerprint(dir);
     for (size_t i = 0; i < v.count; i++) {
         Buf b = {0};
         IdxVec map = {0};

@@ -28,6 +28,7 @@ enum { MODE_NORMAL, MODE_SEARCH, MODE_NEW, MODE_RENAME, MODE_PICK, MODE_SWITCH,
 enum { CP_LINK = 1, CP_MISSING, CP_HEAD, CP_CODE, CP_LIST, CP_HIT, CP_KEPT };
 enum { STYLE_PLAIN, STYLE_MISSING, STYLE_ATTACH, STYLE_MENTION };
 
+#undef CTRL                     /* some ncurses headers have their own */
 #define CTRL(c) ((c) & 0x1f)
 
 #define UNDO_MAX 50             /* deletes u can undo, newest first */
@@ -82,6 +83,7 @@ typedef struct {
     char ssh_note[600];     /*   and the host's note */
     StrVec run;             /* !: commands waiting for a yes */
     int help_top, help_next;  /* ?: first line shown, and of the next page (0: none) */
+    int ment_due;             /* unlinked mentions not yet found for this note */
     long long disk_checked;   /* auto_reload: when the files were last looked at, */
     unsigned long long disk_seen; /* and what vault_fingerprint said then */
     int msel, mdrag;        /* the mouse: text selected in the preview, and dragging */
@@ -271,12 +273,25 @@ static void recompute(App *a)
     if (!n)
         return;
     links_backlinks(&a->vault, a->view.items[a->sel], &a->back);
-    links_mentions(&a->vault, a->view.items[a->sel], &a->ment);
-    build_display(a, n);
+    a->ment_due = 1;                        /* found when the keys pause: they scan */
+    build_display(a, n);                    /* every note, the slowest step here */
     if (text_query(a)) {
         search_hits(a->disp.s, a->query, &a->hits);
         a->scroll_to_hit = a->hits.len > 0;
     }
+}
+
+/* The unlinked mentions of the selected note, if not found yet. recompute
+ * leaves them until the keys pause (or something needs them), so moving
+ * through a large vault stays quick. */
+static void ensure_mentions(App *a)
+{
+    if (!a->ment_due)
+        return;
+    a->ment_due = 0;
+    a->ment.len = 0;
+    if (current(a) && !a->trashview)
+        links_mentions(&a->vault, a->view.items[a->sel], &a->ment);
 }
 
 static long find_in_view(const App *a, size_t note_idx)
@@ -3436,20 +3451,20 @@ static void mouse_event(App *a)
         key_normal(a, '\n');                /* a double-click opens it */
 }
 
-/* Every second or so while no key is pressed: if the vault's files changed
+/* Every two seconds or so while no key is pressed: if the vault's files changed
  * (in Obsidian, an editor, a sync), and have stopped changing for a check
  * (a file being written, such as an SSH recording, waits), reloads, keeping
  * the note, the pane and the place in it. */
-static void check_disk(App *a)
+static int check_disk(App *a)
 {
     long long t = now_ms();
-    if (t - a->disk_checked < 1000)
-        return;
+    if (t - a->disk_checked < 2000)
+        return 0;
     a->disk_checked = t;
     unsigned long long s = vault_fingerprint(a->root);
     if (s == a->vault.stamp || s != a->disk_seen) {
         a->disk_seen = s;                   /* as loaded, or still changing */
-        return;
+        return 0;
     }
     const Note *n = current(a);
     char *keep = n ? xstrdup(n->rel) : NULL;
@@ -3467,11 +3482,14 @@ static void check_disk(App *a)
     }
     cn_log("files changed on disk: reloaded (%zu notes)", a->vault.count);
     free(keep);                             /* quietly, as Obsidian does */
+    return 1;
 }
 
 /* Handles a key in normal mode. Returns 0 to quit. */
 static int key_normal(App *a, int ch)
 {
+    if (a->focus == FOCUS_BACK || ch == 'L')
+        ensure_mentions(a);                 /* the pane's keys work on them */
     if (ch == KEY_MOUSE) {
         mouse_event(a);
         return 1;
@@ -3729,8 +3747,7 @@ int tui_run(const char *root, const Settings *set)
     }
     keypad(stdscr, TRUE);
     set_escdelay(25);
-    if (set->auto_reload)
-        timeout(1000);                      /* getch wakes up to look at the files */
+
     cn_log("cnotes %s: TERM=%s, %d colours, %dx%d, vault %s (%zu notes), mouse %s",
            "ui", getenv("TERM") ? getenv("TERM") : "(unset)", has_colors() ? COLORS : 0,
            COLS, LINES, root, a.vault.count, set->mouse ? "on" : "off");
@@ -3756,20 +3773,26 @@ int tui_run(const char *root, const Settings *set)
         g_hit_attr = COLOR_PAIR(CP_HIT) | A_BOLD;
     }
 
-    for (int running = 1; running; ) {
+    for (int running = 1, dirty = 1; running; ) {
         int cy, cx;
-        draw(&a, &cy, &cx);
-        if (cy >= 0) {
-            curs_set(1);
-            move(cy, cx);
-        } else {
-            curs_set(0);
+        if (dirty) {                        /* idle wake-ups draw nothing */
+            draw(&a, &cy, &cx);
+            if (cy >= 0) {
+                curs_set(1);
+                move(cy, cx);
+            } else {
+                curs_set(0);
+            }
+            refresh();
         }
-        refresh();
+        dirty = 1;
 
+        timeout(a.ment_due ? 120 : set->auto_reload ? 1000 : -1);
         int ch = getch();
-        if (ch == ERR && set->auto_reload && a.mode == MODE_NORMAL && !a.mdrag)
-            check_disk(&a);
+        if (ch == ERR && a.ment_due)
+            ensure_mentions(&a);            /* the keys paused */
+        else if (ch == ERR)
+            dirty = set->auto_reload && a.mode == MODE_NORMAL && !a.mdrag && check_disk(&a);
         if (ch == KEY_RESIZE || ch == ERR)
             continue;
         if (ch != KEY_MOUSE)                /* letters are not logged: they may be */

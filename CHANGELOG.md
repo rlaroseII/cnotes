@@ -5,6 +5,12 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 ## [Unreleased]
 
 ### Fixed
+- Security: error messages, like normal output, print control characters
+  from note names as `?` on a terminal; reminders pass `--` before the task
+  text to notify-send, so a task starting with `-` isn't read as an option;
+  excluded-files patterns with back-references (which can take
+  exponential time, and may come from a vault's own settings) are refused;
+  folders more than 128 deep and `.md` files over 64 MB are not read.
 - Renaming is all or nothing: every note that links to the renamed one is
   written beside itself first, and only when all of them worked do they
   replace the old ones; if anything fails, including the rename itself,
@@ -115,6 +121,13 @@ commands in it; and get deleted notes back.
   [--dry-run]` puts one back. Both are in the shell completion.
 
 ### Changed
+- Faster: loading a vault reads each note's links in one pass instead of
+  two and skips straight to the characters that matter (5 times fewer
+  instructions; 10,000 notes load in about 0.25 s instead of 0.46 s).
+  Moving between notes in the UI no longer waits for the unlinked
+  mentions, which scan every note: they're found once the keys pause
+  (from about 110 ms per move to under 3 ms). An idle UI draws nothing and
+  looks at the files every two seconds (under 1% CPU on 10,000 notes).
 - The key list (`?`) shows as much as fits, and Space shows the rest, instead
   of cutting off the bottom in a short window.
 - `Tab` now also stops at the note's text: notes, text, backlinks, links.

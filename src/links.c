@@ -103,6 +103,9 @@ int links_scan_next(LinkScan *s, LinkSpan *out)
                 continue;
             }
         }
+        p += strcspn(p, "\n`[");            /* straight to what can matter */
+        if (!*p)
+            break;
         if (*p == '\n') {
             p++;
             s->line_start = 1;
