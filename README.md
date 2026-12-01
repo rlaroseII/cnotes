@@ -215,6 +215,7 @@ named by `$CNOTES_CONFIG`). `key = value`, `#` comments:
     ssh_folder        = hosts           # cnotes ssh: a note per host here
     ssh_command       = ssh             # what cnotes ssh runs
     ssh_record        = off             # record sessions (or --record each time)
+    ssh_side          = right           # the session right of the notes, or left
     mouse             = on              # off: the terminal keeps the mouse
     remind_at         = 08:00           # morning task summary
 

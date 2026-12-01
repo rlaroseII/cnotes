@@ -21,7 +21,8 @@ open(os.path.join(vault, "Restart nginx.md"), "w").write(
     "echo checked >> %s/ran.txt\n```\n\nThen look at the logs.\n" % (tmp, tmp))
 fake = os.path.join(tmp, "fakessh")            # prints a banner, then a shell
 # (Fedora's sh is bash, which says "exit" as it leaves; Ubuntu's dash doesn't)
-open(fake, "w").write('#!/bin/sh\necho "Welcome to $1"\nPS1="$1\\$ " exec sh -i\n')
+open(fake, "w").write('#!/bin/sh\n[ "$1" = nohost ] && { echo "ssh: connect to host nohost port 22: '
+                       'Connection refused" >&2; exit 255; }\necho "Welcome to $1"\nPS1="$1\\$ " exec sh -i\n')
 os.chmod(fake, 0o755)
 conf = os.path.join(tmp, "conf")
 open(conf, "w").write("ssh_command = %s\n" % fake)
@@ -78,6 +79,11 @@ check("dry run: ssh with its options in a new tmux session", "'new-session'" in 
       and "'%s' 'ann@web01' '-p' '2222'" % fake in r.stdout and "tmux attach-session" in r.stdout, r.stdout)
 check("dry run: notes beside it, told where the session is", "'split-window'" in r.stdout
       and "'CNOTES_SSH_PANE=%1'" in r.stdout and "'CNOTES_SSH_NOTE=hosts/web01'" in r.stdout, r.stdout)
+check("dry run: the session on the right by default", "'-h' '-b'" in r.stdout, r.stdout)
+side = os.path.join(tmp, "left.conf")
+open(side, "w").write("ssh_command = %s\nssh_side = left\n" % fake)
+r2 = cli("ssh", "--dry-run", "web01", CNOTES_CONFIG=side)
+check("ssh_side = left puts it on the left", "'-h' '-l'" in r2.stdout and "'-b'" not in r2.stdout, r2.stdout)
 check("dry run writes nothing", not os.path.exists(os.path.join(vault, "hosts")))
 r = cli("ssh", "--dry-run", "--record", "web01", TMUX="/x,1,0")
 check("inside tmux: a new window", "'new-window'" in r.stdout and "'new-session'" not in r.stdout, r.stdout)
@@ -91,13 +97,19 @@ tm("new-session", "-d", "-x", "180", "-y", "42", "-s", "main", "sh")
 time.sleep(0.5)
 tm("send-keys", "-t", "main", "%s --vault %s ssh --record web01" % (cnotes, vault), "Enter")
 time.sleep(2)
-panes = [l.split() for l in tm("list-panes", "-a", "-F", "#{window_name} #{pane_id}").split("\n")
-         if l.startswith("web01 ")]
+def window_panes(name):
+    """The panes of window `name`: (id, left edge, start command)."""
+    out = tm("list-panes", "-a", "-F", "#{window_name}\t#{pane_id}\t#{pane_left}\t#{pane_start_command}")
+    return [l.split("\t")[1:] for l in out.split("\n") if l.startswith(name + "\t")]
+panes = window_panes("web01")
 check("a window for the host with two panes", len(panes) == 2, panes)
 if len(panes) != 2:
     tm("kill-server")
     sys.exit(1)
-ssh, notes = panes[0][1], panes[1][1]
+notes_p = [p for p in panes if "--vault" in p[2]][0]
+ssh_p = [p for p in panes if p is not notes_p][0]
+ssh, notes = ssh_p[0], notes_p[0]
+check("the notes on the left, the session on the right", int(ssh_p[1]) > int(notes_p[1]), panes)
 check("ssh runs in the first", "Welcome to web01" in screen(ssh), screen(ssh))
 text = note()
 check("the host note, made for the first visit", text.startswith(
@@ -164,6 +176,18 @@ text = note()
 check("a later visit adds its own entry", "## 2026-11-30 15:05\n" in text and text.count("## 2026") == 2, text)
 check("and updates last_connected", "last_connected: 2026-11-30T15:05\n" in text and "host: web01" in text, text)
 check("not recorded unless asked", "Session log" not in text.split("## 2026-11-30 15:05")[1], text)
+
+# ssh fails: its side stays, with the error, until Enter
+tm("send-keys", "-t", "main", "%s --vault %s ssh nohost" % (cnotes, vault), "Enter")
+time.sleep(2)
+panes = window_panes("nohost")
+failed = [p for p in panes if "--vault" not in p[2]]
+s = screen(failed[0][0]) if failed else ""
+check("a failed ssh leaves its error on screen", "Connection refused" in s
+      and "ssh ended with status 255: press Enter to close this side" in s, (panes, s))
+if failed:
+    keys(failed[0][0], "Enter", wait=0.8)
+check("Enter closes that side", len(window_panes("nohost")) == 1, window_panes("nohost"))
 
 # cnotes on its own: c and ! say what they need
 tm("kill-server")

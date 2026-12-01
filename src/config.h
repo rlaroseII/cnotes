@@ -34,6 +34,7 @@ typedef struct {
     char ssh_folder[256];        /* cnotes ssh: a note per host in this folder */
     char ssh_command[256];       /* what cnotes ssh runs, "ssh" */
     int  ssh_record;             /* cnotes ssh records sessions */
+    int  ssh_left;               /* the session left of the notes (else right) */
     int  mouse;                  /* the UI takes the mouse (Shift+drag: the terminal's) */
     char config_path[1024];      /* config file that was read, "" if none */
     int  obsidian;               /* the vault has a .obsidian folder */

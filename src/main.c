@@ -1310,6 +1310,7 @@ static int cmd_config(const Ctx *c)
         { "ssh_folder", s->ssh_folder },
         { "ssh_command", s->ssh_command },
         { "ssh_record", s->ssh_record ? "on" : "off" },
+        { "ssh_side", s->ssh_left ? "left" : "right" },
         { "properties", s->props_mode == PROPS_HIDDEN ? "hidden"
                         : s->props_mode == PROPS_SOURCE ? "source" : "visible" },
     };
@@ -1568,11 +1569,13 @@ static int cmd_ssh(const Ctx *c, const Vault *v)
     push2(&a, "-n", name);
     char chan[64];                          /* recording: ssh waits for the recorder */
     snprintf(chan, sizeof chan, "cnotes-ssh-%ld", (long)getpid());
-    if (record) {
-        sv_push(&a, xstrdup("sh"));
-        push2(&a, "-c", "tmux wait-for \"$0\"; exec \"$@\"");
-        sv_push(&a, xstrdup(chan));
-    }
+    /* If ssh fails (no server, wrong name, refused), its side stays open with
+     * the error instead of vanishing; a normal logout closes it. */
+    sv_push(&a, xstrdup("sh"));
+    push2(&a, "-c", "[ \"$0\" = - ] || tmux wait-for \"$0\"; \"$@\"; s=$?; "
+                    "if [ $s -ne 0 ]; then printf '\\n[ssh ended with status %s: "
+                    "press Enter to close this side]' $s; read r; fi");
+    sv_push(&a, xstrdup(record ? chan : "-"));
     char *cmd = xstrdup(s->ssh_command);
     for (char *t = strtok(cmd, " \t"); t; t = strtok(NULL, " \t"))
         sv_push(&a, xstrdup(t));
@@ -1599,6 +1602,8 @@ static int cmd_ssh(const Ctx *c, const Vault *v)
     sv_push(&a, xstrdup("tmux"));
     push2(&a, "split-window", "-d");
     sv_push(&a, xstrdup("-h"));
+    if (!s->ssh_left)
+        sv_push(&a, xstrdup("-b"));         /* the notes left, the session right */
     push2(&a, "-l", "45%");
     push2(&a, "-t", pane);
     push_env(&a, "CNOTES_SSH_PANE", pane);

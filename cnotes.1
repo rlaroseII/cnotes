@@ -168,8 +168,9 @@ Opens an SSH session to
 .I host
 in
 .BR tmux (1)
-(a new window inside tmux, else a new session), with cnotes beside it on the
-host's note,
+(a new window inside tmux, else a new session), with cnotes to its left
+.RB ( ssh_side )
+on the host's note,
 .IR ssh_folder / host .
 The note is made on the first visit, with
 .B host
@@ -192,6 +193,7 @@ the session's output is kept, as plain text, in a note under
 linked from the visit.
 .B \-\-dry\-run
 prints the note and the tmux commands without running them.
+If ssh fails, its side stays open with the error until Enter is pressed.
 With no
 .IR host ,
 lists the hosts in
@@ -589,6 +591,7 @@ line_numbers      = on            # number the preview and Vim
 ssh_folder        = hosts         # cnotes ssh: a note per host
 ssh_command       = ssh           # what cnotes ssh runs
 ssh_record        = off           # record cnotes ssh sessions
+ssh_side          = right         # the session right of cnotes, or left
 mouse             = on            # off: the terminal keeps the mouse
 .fi
 .RE

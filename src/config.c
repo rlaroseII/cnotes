@@ -147,6 +147,15 @@ static int set_key(Settings *s, const char *k, const char *v)
             return -7;
         return 0;
     }
+    if (!strcmp(k, "ssh_side")) {
+        if (!strcmp(v, "left"))
+            s->ssh_left = 1;
+        else if (!strcmp(v, "right"))
+            s->ssh_left = 0;
+        else
+            return -8;
+        return 0;
+    }
     if (!strcmp(k, "ssh_record")) {
         if (!strcmp(v, "on") || !strcmp(v, "true") || !strcmp(v, "yes"))
             s->ssh_record = 1;
@@ -277,6 +286,9 @@ int settings_read_config(Settings *s, char *err, size_t errlen)
             rc = -1;
         } else if (r == -7) {
             snprintf(err, errlen, "%s:%d: %s must be on or off", path, line, k);
+            rc = -1;
+        } else if (r == -8) {
+            snprintf(err, errlen, "%s:%d: %s must be left or right", path, line, k);
             rc = -1;
         } else if (r == -6) {
             snprintf(err, errlen, "%s:%d: %s must be visible, hidden or source", path, line, k);

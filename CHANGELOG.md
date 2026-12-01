@@ -36,7 +36,9 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   block under the bar (or the selected lines) in the session, after showing
   the commands and the host. `--record` (or `ssh_record = on`) keeps the whole
   session as plain text in a note under `hosts/logs`, linked from the visit.
-  New settings: `ssh_folder`, `ssh_command`, `ssh_record`.
+  The session is on the right of the notes (`ssh_side = left` swaps them),
+  and if ssh can't connect its side stays open with the error until Enter.
+  New settings: `ssh_folder`, `ssh_command`, `ssh_record`, `ssh_side`.
 - **The mouse.** Drag over the note's text to select exactly those characters;
   they are copied when you let go, and the bottom line shows what. A
   double-click copies a word (a path or an address counts as one). Click a

@@ -653,6 +653,7 @@ line_numbers      = on               # number the preview's lines, and Vim's
 ssh_folder        = hosts            # cnotes ssh: a note per host in ~/notes/hosts
 ssh_record        = on               # record every cnotes ssh session (default: off)
 mouse             = on               # select and copy with the mouse (off: the terminal's)
+ssh_side          = right            # where cnotes ssh puts the session (or left)
 ```
 
 Then check what cnotes understood:
@@ -728,8 +729,8 @@ sudo dnf install tmux          # once: cnotes ssh runs the session in tmux
 cnotes ssh web01
 ```
 
-The window splits in two: SSH to `web01` on the left, cnotes on the right,
-open on the note `hosts/web01`. The first time, cnotes makes that note, with
+The window splits in two: cnotes on the left, open on the note `hosts/web01`,
+and the SSH session to `web01` on the right (`ssh_side = left` swaps them). The first time, cnotes makes that note, with
 `host` and `last_connected` properties. Every visit adds a heading with the
 date and time, like `## 2026-11-30 14:05`, so the note becomes a history of
 what you did on that server, visit by visit. Write in it as usual (`Enter`
@@ -746,7 +747,9 @@ mouse, put `set -g mouse on` in `~/.tmux.conf`: then a click moves between the
 sides, the wheel scrolls back through the SSH output, and dragging in cnotes
 selects and copies as usual. Without it, move to the cnotes side first
 (`Ctrl-b` and an arrow) before using the mouse there. When you
-log out, the SSH side closes and your notes stay; `q` closes them.
+log out, the SSH side closes and your notes stay; `q` closes them. If ssh
+can't connect (a wrong name, a server that isn't running), its side stays
+open with the error until you press Enter.
 
 **Keep what the server showed you.** Press `c` in cnotes and the session's
 screen is added to the host's note, at the end, as a code block. Use it after
@@ -839,6 +842,12 @@ MATE Terminal don't). Install your desktop's clipboard tool, which the
 message names: `sudo dnf install wl-clipboard` on Wayland, `sudo dnf install
 xclip` on X11 (`echo $XDG_SESSION_TYPE` says which), and try again. Or
 select with Shift+drag and copy with the terminal's own menu.
+
+**`cnotes ssh` shows only the notes, or says "Connection refused"**
+ssh could not reach the server; its side shows why. To try `cnotes ssh` on
+your own machine (`cnotes ssh 127.0.0.1` or `localhost`), its SSH server must
+be running, which Fedora Workstation doesn't start by default:
+`sudo systemctl enable --now sshd`. Check with plain `ssh 127.0.0.1` first.
 
 **I deleted a note by mistake**
 Press `u` in cnotes right away, or `T` later to find it in the trash and
