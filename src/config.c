@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "json.h"
 #include "tasks.h"
@@ -421,6 +422,35 @@ int settings_read_config(Settings *s, char *err, size_t errlen)
     return r < 0 ? -1 : 0;
 }
 
+/* The system's files can name programs every user runs (editor,
+ * ssh_command, clipboard), so like sudo and sshd cnotes reads them only if
+ * neither they nor their folder can be changed by anyone but root (or the
+ * user, who can run what they like anyway). 0 if safe, or -1 with a
+ * message; a missing file is safe (nothing to read). */
+static int system_file_safe(const char *path, char *err, size_t errlen)
+{
+    struct stat st;
+    if (lstat(path, &st) != 0)
+        return 0;
+    char *dir = xstrdup(path), *s = strrchr(dir, '/');
+    if (s)
+        *s = '\0';
+    struct stat ds;
+    int dir_ok = stat(dir, &ds) == 0 && (ds.st_uid == 0 || ds.st_uid == geteuid()) &&
+                 !(ds.st_mode & 022);
+    free(dir);
+    int file_ok = S_ISREG(st.st_mode) && (st.st_uid == 0 || st.st_uid == geteuid()) &&
+                  !(st.st_mode & 022);
+    if (file_ok && dir_ok)
+        return 0;
+    snprintf(err, errlen, "%s %s (it must belong to root and be writable only by root: "
+             "chown root %s && chmod 644 %s)", path,
+             !S_ISREG(st.st_mode) ? "is not a plain file"
+             : !file_ok ? "can be changed by other users" : "is in a folder others can change",
+             path, path);
+    return -1;
+}
+
 const char *settings_sysdir(void)
 {
 #ifdef CNOTES_TEST_HOOKS                    /* test builds only: never a way */
@@ -435,6 +465,8 @@ int settings_read_system(Settings *s, char *err, size_t errlen)
 {
     char path[1024];
     snprintf(path, sizeof path, "%s/config", settings_sysdir());
+    if (system_file_safe(path, err, errlen) != 0)
+        return -1;
     int r = read_settings_file(s, path, 0, NULL, 0, err, errlen);
     if (r == 0)
         COPY(s->system_path, path);
@@ -446,7 +478,8 @@ int settings_apply_policy(Settings *s, char *err, size_t errlen)
     char path[1024];
     snprintf(path, sizeof path, "%s/policy", settings_sysdir());
     s->locked[0] = '\0';
-    int r = read_settings_file(s, path, 0, s->locked, sizeof s->locked, err, errlen);
+    int r = system_file_safe(path, err, errlen) != 0 ? -1
+          : read_settings_file(s, path, 0, s->locked, sizeof s->locked, err, errlen);
     if (r == 0)
         COPY(s->policy_path, path);
     if (r < 0) {                            /* say whose file it is */

@@ -83,6 +83,11 @@ int write_file_atomic(const char *path, const char *data, size_t len);
 char *write_file_stage(const char *path, const char *data, size_t len);
 int write_file_commit(char *tmp);
 void write_file_discard(char *tmp);
+/* write_file_commit without flushing the folder, for several files under a
+ * journal: call fsync_dirs_of on them all before journal_end. */
+int write_file_commit_unsynced(char *tmp);
+/* fsync_dir once per distinct folder holding the paths. */
+void fsync_dirs_of(const char *const *paths, size_t n);
 
 /* fsync, all the way to the disk: on macOS plain fsync leaves the data in
  * the drive's cache, so this asks for F_FULLFSYNC where there is one. */

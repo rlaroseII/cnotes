@@ -311,7 +311,7 @@ void cn_crash_point(void)
 #endif
 }
 
-int write_file_commit(char *tmp)
+static int commit(char *tmp, int sync)
 {
     size_t n = strlen(tmp);                 /* "<path>.cnotes-tmp" -> "<path>" */
     char *path = xstrndup(tmp, n - strlen(".cnotes-tmp"));
@@ -319,11 +319,42 @@ int write_file_commit(char *tmp)
     int rc = rename(tmp, path) == 0 ? 0 : -1;
     if (rc != 0)
         unlink(tmp);
-    else
+    else if (sync)
         fsync_dir(path);
     free(path);
     free(tmp);
     return rc;
+}
+
+int write_file_commit(char *tmp)
+{
+    return commit(tmp, 1);
+}
+
+int write_file_commit_unsynced(char *tmp)
+{
+    return commit(tmp, 0);
+}
+
+void fsync_dirs_of(const char *const *paths, size_t n)
+{
+    StrVec done = {0};
+    for (size_t i = 0; i < n; i++) {
+        if (!paths[i])
+            continue;
+        const char *s = strrchr(paths[i], '/');
+        char *dir = s ? xstrndup(paths[i], (size_t)(s - paths[i])) : xstrdup(".");
+        int seen = 0;
+        for (size_t k = 0; k < done.len && !seen; k++)
+            seen = !strcmp(done.items[k], dir);
+        if (seen) {
+            free(dir);
+            continue;
+        }
+        fsync_dir(paths[i]);
+        sv_push(&done, dir);
+    }
+    sv_free(&done);
 }
 
 /* ---------------------------------------------------------------- journal */
@@ -432,10 +463,37 @@ static char *journal_note(const char *root, const char *rel)
     return p;
 }
 
+/* Is the folder holding `path` really inside the vault (no symbolic link on
+ * the way leads out)? cnotes never reads notes in linked folders, so a real
+ * journal never names one; one that does was planted. */
+static int journal_inside(const char *root_real, const char *path)
+{
+    char *dir = xstrdup(path), *s = strrchr(dir, '/');
+    if (s)
+        *s = '\0';
+    char *real = realpath(dir, NULL);
+    size_t n = strlen(root_real);
+    int in = real && strncmp(real, root_real, n) == 0 && (real[n] == '\0' || real[n] == '/');
+    free(real);
+    free(dir);
+    return in;
+}
+
 /* Does one step; 1 if it changed something. */
 static int journal_step(const char *root, char kind, const char *a, const char *b)
 {
     if (!journal_rel_ok(a) || (b && !journal_rel_ok(b)))
+        return 0;
+    char *root_real = realpath(root, NULL);
+    int inside = 0;
+    if (root_real) {
+        char *pa = journal_note(root, a), *pb = b ? journal_note(root, b) : NULL;
+        inside = journal_inside(root_real, pa) && (!pb || journal_inside(root_real, pb));
+        free(pa);
+        free(pb);
+        free(root_real);
+    }
+    if (!inside)
         return 0;
     char *path = journal_note(root, a);
     struct stat st;

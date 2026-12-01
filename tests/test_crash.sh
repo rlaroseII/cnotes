@@ -88,6 +88,18 @@ printf 'cnotes-journal 1\nM\0../outside/keep\0Stolen\0M\0/etc/passwd\0x\0E\0\0' 
 [ -f "$T/outside/keep.md" ] && [ ! -f "$T/v/Stolen.md" ] && ok "a journal cannot touch files outside the vault" \
     || bad "a journal reached outside the vault"
 
+# nor through a linked folder that leads out of it (a vault cloned from git
+# can hold one; cnotes never reads notes there, so no real journal names it)
+mkdir -p "$T/far" && echo far > "$T/far/x.md" && echo staged > "$T/far/y.md.cnotes-tmp" && echo y > "$T/far/y.md"
+ln -s "$T/far" "$T/v/linked"
+printf 'cnotes-journal 1\nM\0linked/x\0Taken\0C\0linked/y\0M\0Home\0linked/Home\0E\0\0' \
+    > "$T/v/.cnotes-journal-4-0"
+./cnotes --vault "$T/v" list >/dev/null 2>&1
+[ -f "$T/far/x.md" ] && [ ! -f "$T/v/Taken.md" ] && [ "$(cat "$T/far/y.md")" = y ] \
+    && [ -f "$T/v/Home.md" ] && [ ! -f "$T/far/Home.md" ] \
+    && ok "a journal cannot reach through a linked folder" || bad "a journal went through a linked folder"
+rm "$T/v/linked"
+
 # temp files left by a write that never finished: swept once an hour old
 echo old > "$T/v/Home.md.cnotes-tmp"; touch -d '2 hours ago' "$T/v/Home.md.cnotes-tmp"
 echo new > "$T/v/Index.md.cnotes-tmp"

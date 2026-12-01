@@ -39,7 +39,8 @@ searching it and opening notes must never:
 - run a command (a vault's `.obsidian` files cannot set the editor, the
   clipboard command, `ssh_command`, or anything else that runs);
 - write outside the vault (paths in notes, templates, daily-note settings
-  and journals are kept inside it);
+  and journals are kept inside it, including past symbolic links to
+  folders elsewhere);
 - send escape sequences to your terminal (control characters from notes
   are shown as `?`, on screen and in command output; for command output
   this needs a C library that lets cnotes filter it, as glibc, macOS and
@@ -83,6 +84,12 @@ be parsed stops cnotes rather than being skipped. For example:
 
 `/etc/cnotes/config` holds defaults for everyone that each user can still
 change. Packages built with another `SYSCONFDIR` use that instead of `/etc`.
+
+Both files can name programs that every user then runs (`editor`,
+`ssh_command`, `clipboard`), so, like sudo and sshd, cnotes reads them only
+if they and their folder belong to root and only root can write them
+(`chown root:root /etc/cnotes /etc/cnotes/*; chmod 755 /etc/cnotes;
+chmod 644 /etc/cnotes/*`). Otherwise it stops and says what to fix.
 
 ## How it is checked
 

@@ -62,6 +62,25 @@ E=$($N ssh --record --dry-run web01 2>&1); rc=$?
 [ $rc -eq 2 ] && has "a bad redaction pattern stops a recording before it starts" "$E" "back-references" \
     || bad "bad ssh_redact: exit $rc"
 
+# files others could change are refused: they can name programs everyone runs
+printf 'mouse = off\n' > "$T/etc/policy"
+chmod 666 "$T/etc/policy"
+E=$($N list 2>&1); rc=$?
+[ $rc -eq 2 ] && has "a policy others can change is refused" "$E" "can be changed by other users" \
+    || bad "a world-writable policy: exit $rc"
+chmod 644 "$T/etc/policy"
+$N list >/dev/null 2>&1 && ok "  and accepted once fixed" || bad "  still refused after chmod 644"
+printf 'editor = evil\n' > "$T/etc/config"; chmod 664 "$T/etc/config"
+E=$($N list 2>&1); rc=$?
+[ $rc -eq 2 ] && has "so is a system config others can change" "$E" "can be changed by other users" \
+    || bad "a group-writable config: exit $rc"
+chmod 644 "$T/etc/config"
+chmod 777 "$T/etc"
+E=$($N list 2>&1); rc=$?
+[ $rc -eq 2 ] && has "and one in a folder others can change" "$E" "in a folder others can change" \
+    || bad "a world-writable folder: exit $rc"
+chmod 755 "$T/etc"
+
 rm -f "$T/etc/policy" "$T/etc/config"
 C=$($N config)
 has "with neither file: none" "$C" "policy             (none)"

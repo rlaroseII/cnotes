@@ -522,9 +522,9 @@ int ops_rename(const Vault *v, size_t idx, const char *raw, int dry_run,
                 continue;
             char *t = staged[i];
             staged[i] = NULL;
-            if (write_file_commit(t) != 0) {
-                seterr(err, errlen, "could not replace %s: %s", v->notes[i].path,
-                       strerror(errno));
+            if (write_file_commit_unsynced(t) != 0) {   /* (the journal covers them; */
+                seterr(err, errlen, "could not replace %s: %s", v->notes[i].path,   /* their */
+                       strerror(errno));                /* folders are flushed below) */
                 rc = -1;
             } else {
                 committed[i] = 1;           /* to undo, if what follows fails */
@@ -536,9 +536,17 @@ int ops_rename(const Vault *v, size_t idx, const char *raw, int dry_run,
             if (rename(old->path, newpath) != 0) {
                 seterr(err, errlen, "could not rename file: %s", strerror(errno));
                 rc = -1;
-            } else {
-                fsync_dir(newpath);
             }
+        }
+        if (rc == 0) {                      /* all of it on disk before the journal goes */
+            const char **dirs = xmalloc((v->count + 1) * sizeof *dirs);
+            size_t nd = 0;
+            for (size_t i = 0; i < v->count; i++)
+                if (committed[i])
+                    dirs[nd++] = v->notes[i].path;
+            dirs[nd++] = newpath;
+            fsync_dirs_of(dirs, nd);
+            free(dirs);
         }
         journal_end(&jn);                   /* done, or undone below */
         if (rc != 0) {                      /* put back what was already changed */
@@ -848,12 +856,21 @@ int ops_rename_property(const Vault *v, const char *old, const char *new_name, i
     for (size_t i = 0; i < v->count && rc == 0; i++) {
         char *t = staged[i];
         staged[i] = NULL;
-        if (t && write_file_commit(t) != 0) {
+        if (t && write_file_commit_unsynced(t) != 0) {
             snprintf(err, errlen, "could not replace %s", v->notes[i].path);
             rc = -1;
         } else if (t) {
             committed[i] = 1;
         }
+    }
+    if (rc == 0) {                          /* on disk before the journal goes */
+        const char **dirs = xmalloc((v->count + 1) * sizeof *dirs);
+        size_t nd = 0;
+        for (size_t i = 0; i < v->count; i++)
+            if (committed[i])
+                dirs[nd++] = v->notes[i].path;
+        fsync_dirs_of(dirs, nd);
+        free(dirs);
     }
     journal_end(&jn);                       /* done, or undone here: */
     size_t lost = 0;

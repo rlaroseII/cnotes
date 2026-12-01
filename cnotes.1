@@ -777,6 +777,9 @@ Settings that may repeat
 .BR ssh_redact )
 add to the user's.
 A policy that cannot be read stops cnotes with exit status 2.
+Both files, and their folder, must belong to root (or you) and be
+writable only by their owner, since they can name programs every user
+runs; otherwise cnotes stops and says what to fix.
 See SECURITY.md.
 .TP
 .I VAULT/.cnotes\-journal\-*

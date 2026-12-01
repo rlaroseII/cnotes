@@ -1340,6 +1340,7 @@ static int cmd_config(const Ctx *c)
     tasks_fmt_time(c->set->remind_at, remind_at);
     static const char *const loc[] = { "root", "folder", "current" };
     const Settings *s = c->set;
+    const char *no_color = getenv("NO_COLOR");
     struct { const char *k, *v; } rows[] = {
         { "config_file", s->config_path[0] ? s->config_path : "(none)" },
         { "vault", c->root },
@@ -1369,7 +1370,7 @@ static int cmd_config(const Ctx *c)
         { "ssh_capture", s->ssh_capture ? "on" : "off" },
         { "ssh_redact_builtin", s->ssh_redact_builtin ? "on" : "off" },
         { "theme", s->theme == THEME_MONO ? "mono" : s->theme == THEME_COLORBLIND ? "colorblind"
-                   : s->theme_chosen || !getenv("NO_COLOR") || !*getenv("NO_COLOR")
+                   : s->theme_chosen || !no_color || !*no_color
                    ? "default" : "mono (NO_COLOR is set)" },
         { "properties", s->props_mode == PROPS_HIDDEN ? "hidden"
                         : s->props_mode == PROPS_SOURCE ? "source" : "visible" },

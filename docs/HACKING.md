@@ -96,11 +96,15 @@ When several notes must change together (`ops_rename`,
 2. record the steps (`journal_commit_note`, `journal_move_note`) and
    `journal_begin`, which writes `.cnotes-journal-PID-N` in the vault and
    holds a lock on it;
-3. `write_file_commit` each, do the move, then `journal_end`.
+3. `write_file_commit_unsynced` each and do the move, then
+   `fsync_dirs_of` the paths (one flush per folder, not per note: the
+   journal covers them until then), then `journal_end`.
 
 If cnotes stops between 2 and 3, the next `vault_load` finds the journal
 unlocked and finishes it (`journal_recover`): every staged text was
-already complete, so going forward is always safe. A journal still locked
+already complete, so going forward is always safe. Recovery only touches
+notes whose folder really is inside the vault (`journal_inside`), so a
+journal planted beside a symbolic link to another folder does nothing. A journal still locked
 belongs to a cnotes that is running, and is left alone. On a failure while
 running (not a crash), end the journal, `write_file_discard` the rest and
 write the old text back to those already committed.

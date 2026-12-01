@@ -27,7 +27,10 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   stopped in the middle of (a crash, a power cut, `kill -9`) could leave
   some notes linking to the new name and others to the old. Each now keeps
   a journal while it changes the files; the next cnotes to open the vault
-  finishes it and says "finished a change that was interrupted".
+  finishes it and says "finished a change that was interrupted". A
+  journal can name only notes inside the vault, not even through a
+  symbolic link to a folder elsewhere, so one planted in a shared vault
+  cannot move your other files.
   `tests/test_crash.sh` stops each one at every step to check.
 - Renaming a property is all or nothing, like renaming a note: if one note
   changed on disk since it was read, nothing is changed (before, the notes
@@ -83,7 +86,9 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   (`cnotes config` marks them). A policy that cannot be read stops cnotes
   instead of being skipped. The test switches (`CNOTES_TEST_CRASH`, and
   `CNOTES_SYSCONFDIR` to read these files from elsewhere) exist only in
-  test builds, so they are no way around a policy.
+  test builds, so they are no way around a policy. Like sudo and sshd,
+  cnotes refuses these files if anyone but root (or you) could change them
+  or their folder, since they can name programs everyone runs.
 
 ### Changed
 - Building with your own `CFLAGS` or `CPPFLAGS` (as packagers do) keeps
