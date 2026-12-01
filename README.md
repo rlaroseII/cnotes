@@ -4,7 +4,8 @@
 
 [![CI](https://github.com/rlaroseII/cnotes/actions/workflows/ci.yml/badge.svg)](https://github.com/rlaroseII/cnotes/actions/workflows/ci.yml)
 
-Works on an existing Obsidian vault as is: plain `.md` files, `[[wikilinks]]`,
+Works on an existing Obsidian vault as is: plain `.md` files, `[[wikilinks]]`
+and Markdown links `[text](Note.md)`,
 backlinks, tags, frontmatter, daily notes and templates, reading the vault's
 own `.obsidian` settings. Editing is handed to your editor. Pure C, ncurses,
 no other dependencies.
@@ -223,6 +224,7 @@ named by `$CNOTES_CONFIG`). `key = value`, `#` comments:
     ssh_record        = off             # record sessions (or --record each time)
     ssh_side          = right           # the session right of the notes, or left
     mouse             = on              # off: the terminal keeps the mouse
+    link_style        = wiki            # L writes [[Note]]; markdown: [Note](Note.md)
     remind_at         = 08:00           # morning task summary
 
 Order: built-in defaults, then this file, then the vault's `.obsidian`
@@ -233,7 +235,7 @@ keys are an error, so typos are caught.
 ## Layout
     src/util.*     vectors, string builder, file helpers       } no UI code in
     src/vault.*    scan folder, notes, attachments, name index } these files, so
-    src/links.*    code-aware [[wikilink]] scanner, backlinks  } a GUI can reuse
+    src/links.*    code-aware link scanner (wiki + Markdown)   } a GUI can reuse
     src/meta.*     frontmatter, tags, aliases                  } them as is
     src/search.*   text and #tag search, hit offsets, fuzzy    }
     src/ops.*      create, templates, daily notes, rename      }
@@ -249,9 +251,6 @@ keys are an error, so typos are caught.
     tests/         unit.c, test_core.sh (CLI), drive_tui.py (TUI via a pty)
 
 ## Known limits
-- Markdown links `[text](Note.md)` are not followed or rewritten on rename;
-  only `[[wikilinks]]` are. Vaults set to "Use [[Wikilinks]]: off" will show
-  few links.
 - `.obsidian/app.json` "Excluded files" are not honoured yet.
 - Rename writes files one at a time; commit the vault to git first.
 - Obsidian's "Move to system trash" is treated as the vault's `.trash` folder.

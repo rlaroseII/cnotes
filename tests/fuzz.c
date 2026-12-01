@@ -44,6 +44,9 @@ static const char *const SEEDS[] = {
     "![[]]\n#\n##\n- [\n- [ ]\n\xF0\x9F\x93\x85\n\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E [[\xE6\x97\xA5]]\n",
     "~~~\nunclosed fence [[A]]\n````\n``` \n- [ ] \xF0\x9F\x94\x81 every 2 days when done\n"
     "- [ ] [repeat:: every month on the 31st] [due:: 2026-01-31]\n",
+    "# M\n[b](B.md) [b2](./B.md#Part) [up](../B.md) [top](/B.md#%5Eblk) [enc](B%20x%zz.md)\n"
+    "[ang](<B.md#Part> \"title\") ![](B.md#Part)\n![e](<A.md>)\n[w](https://x.org/B.md) "
+    "[a [n] b](B.md) - [x] (done) \\[no](B.md) [r][ref]\n[ref]: B.md\n",
 };
 #define NSEEDS (sizeof SEEDS / sizeof SEEDS[0])
 
@@ -70,6 +73,7 @@ static const char *const BITS[] = {
     "\xF0", "\xE2\x80", "\xC3", "\x01", "\x02", "\x03", "\r", "\t", "  - ", ": ", "\"", "'",
     "2026-02-29", "9999-99-99", "every ", "when done", "*", "**", "`", "$ ", "@", "/",
     "../", "%", "{{date}}", "\\", "\033[31m", "\xFF", "\xFE",
+    "](", "](B.md)", "](<", ">)", "%20", "%2", ".md", "](../", "](#", "![](", ")", "<",
 };
 #define NBITS (sizeof BITS / sizeof BITS[0])
 
@@ -166,6 +170,14 @@ static void run_text(const char *t)
     props_get(&pv, "tags");
     props_free(&pv);
     free(links_clean_target(t, n < 200 ? n : 200));
+    free(links_url_decode(t, n < 200 ? n : 200));
+    for (const char *b = strchr(t, '['); b; b = strchr(b + 1, '[')) {
+        LinkSpan sp;
+        if (links_md_at(b, t, &sp)) {
+            free(links_span_target(&sp));
+            free(links_span_anchor(&sp));
+        }
+    }
     free(links_anchor(t, n < 200 ? n : 200));
     links_is_attachment_name(fmt);
     fuzzy_score(t, fmt);
@@ -253,6 +265,12 @@ static void run_vault(const char *dir, const char *q)
     sv_free(&names);
     iv_free(&counts);
     vault_resolve(&v, q);
+    for (size_t i = 0; i < v.count; i++) {
+        char *shown;
+        vault_resolve_link(&v, v.notes[i].rel, q, 1, &shown);
+        free(shown);
+        vault_resolve_link(&v, v.notes[i].rel, "../x/./B", 1, NULL);
+    }
     if (v.count) {                              /* the rewriting paths, without writing */
         RenameReport rep;
         char err[400];

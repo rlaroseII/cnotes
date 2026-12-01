@@ -24,6 +24,14 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - Reminders work when `~/.local` doesn't exist yet.
 
 ### Added
+- **Markdown links.** `[text](Note.md)`, `[text](../folder/My%20Note.md#Heading)`
+  and `[text](<My Note.md>)` are links like `[[wikilinks]]`: in the Links and
+  Backlinks panes, followed with Enter, coloured in the preview, embedded
+  with `![](Note.md#Heading)` on a line of its own, reported by `cnotes
+  check` and updated when a note is renamed (spaces as `%20`). They are
+  looked for relative to their note first, as Obsidian does; links to
+  websites are left alone. `L` writes Markdown links when Obsidian's
+  "Use [[Wikilinks]]" is off, or with the new `link_style = markdown`.
 - `CNOTES_LOG=/path` writes a debugging log: the terminal and mouse cnotes
   found, mouse reports, keys other than letters, and every program it ran
   with how it ended.

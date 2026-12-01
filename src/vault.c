@@ -188,6 +188,79 @@ long vault_resolve_attachment(const Vault *v, const char *target)
     return r;
 }
 
+/* `target` taken from the folder of `from_rel`, with "." and ".." worked
+ * out: "projects/Plan" + "../people/Ann" -> "people/Ann". NULL if it climbs
+ * out of the vault. */
+static char *rel_join(const char *from_rel, const char *target)
+{
+    StrVec parts = {0};
+    const char *slash = strrchr(from_rel, '/');
+    char *all = xmalloc(strlen(from_rel) + strlen(target) + 2);
+    sprintf(all, "%.*s%s%s", slash ? (int)(slash - from_rel) : 0, from_rel, slash ? "/" : "",
+            target);
+    int ok = 1;
+    for (char *seg = all, *next; ok && seg; seg = next) {
+        next = strchr(seg, '/');
+        if (next)
+            *next++ = '\0';
+        if (!*seg || !strcmp(seg, "."))
+            continue;
+        if (!strcmp(seg, "..")) {
+            if (parts.len)
+                free(parts.items[--parts.len]);
+            else
+                ok = 0;
+            continue;
+        }
+        sv_push(&parts, xstrdup(seg));
+    }
+    free(all);
+    char *out = NULL;
+    if (ok && parts.len) {
+        Buf b = {0};
+        for (size_t i = 0; i < parts.len; i++) {
+            buf_adds(&b, i ? "/" : "");
+            buf_adds(&b, parts.items[i]);
+        }
+        out = buf_take(&b);
+    }
+    sv_free(&parts);
+    return out;
+}
+
+long vault_resolve_link(const Vault *v, const char *from_rel, const char *target, int md,
+                        char **shown)
+{
+    if (shown)
+        *shown = NULL;
+    if (md && from_rel) {                   /* the note's own folder first */
+        int strict = !strncmp(target, "./", 2) || !strncmp(target, "../", 3) ||
+                     !strcmp(target, ".") || !strcmp(target, "..");
+        char *r = rel_join(from_rel, target);
+        long found = LINK_MISSING;
+        if (r) {
+            long i = vault_resolve(v, r);
+            long at = vault_resolve_attachment(v, r);
+            if (i >= 0 && str_ieq(v->notes[i].rel, r))
+                found = i;
+            else if (at >= 0 && str_ieq(v->attachments.items[at], r))
+                found = LINK_ATTACHMENT;
+        }
+        if (found != LINK_MISSING || strict) {
+            if (shown && r)
+                *shown = r;
+            else
+                free(r);
+            return found;
+        }
+        free(r);
+    }
+    long i = vault_resolve(v, target);
+    if (i >= 0)
+        return i;
+    return vault_resolve_attachment(v, target) >= 0 ? LINK_ATTACHMENT : LINK_MISSING;
+}
+
 long vault_find_rel(const Vault *v, const char *rel)
 {
     char *k = norm_key(rel, 1);
@@ -227,6 +300,30 @@ static const char *rel_of(const Vault *v, const char *path)
     return rel;
 }
 
+/* The distinct targets of the note's links, and whether each was written
+ * as a Markdown link (those resolve differently: vault_resolve_link). */
+static void parse_links(Note *n)
+{
+    LinkScan sc;
+    LinkSpan sp;
+    links_scan_init(&sc, n->text);
+    while (links_scan_next(&sc, &sp)) {
+        char *t = links_span_target(&sp);
+        if (!t)
+            continue;
+        size_t k;
+        for (k = 0; k < n->links.len; k++)
+            if (str_ieq(n->links.items[k], t) && n->link_md.items[k] == (size_t)sp.md)
+                break;
+        if (k < n->links.len) {
+            free(t);
+            continue;
+        }
+        sv_push(&n->links, t);
+        iv_push(&n->link_md, (size_t)sp.md);
+    }
+}
+
 static void parse_refs(Note *n)
 {
     LinkScan sc;
@@ -234,13 +331,12 @@ static void parse_refs(Note *n)
     size_t cap = 0;
     links_scan_init(&sc, n->text);
     while (links_scan_next(&sc, &sp)) {
-        size_t len = (size_t)(sp.inner_end - sp.inner);
-        char *t = links_clean_target(sp.inner, len);
-        char *an = links_anchor(sp.inner, len);
+        char *t = links_span_target(&sp);
+        char *an = links_span_anchor(&sp);
         size_t link = LINKREF_SELF;
         if (t) {
             for (size_t k = 0; k < n->links.len; k++)
-                if (str_ieq(n->links.items[k], t)) {
+                if (str_ieq(n->links.items[k], t) && n->link_md.items[k] == (size_t)sp.md) {
                     link = k;
                     break;
                 }
@@ -292,7 +388,7 @@ static void add_note(Vault *v, char *path, const char *filename)
     n->title = xstrndup(filename, strlen(filename) - 3);
     n->text = text;
     meta_parse(n);
-    links_parse(text, &n->links);
+    parse_links(n);
     parse_refs(n);
 }
 
@@ -382,10 +478,13 @@ int vault_load(Vault *v, const char *root)
         Note *n = &v->notes[i];
         n->link_idx = xmalloc((n->links.len + 1) * sizeof *n->link_idx);
         for (size_t k = 0; k < n->links.len; k++) {
-            long r = vault_resolve(v, n->links.items[k]);
-            if (r < 0 && vault_resolve_attachment(v, n->links.items[k]) >= 0)
-                r = LINK_ATTACHMENT;
-            n->link_idx[k] = r < 0 && r != LINK_ATTACHMENT ? LINK_MISSING : r;
+            char *shown;
+            n->link_idx[k] = vault_resolve_link(v, n->rel, n->links.items[k],
+                                                (int)n->link_md.items[k], &shown);
+            if (shown) {                    /* found from the note's folder: its path */
+                free(n->links.items[k]);
+                n->links.items[k] = shown;
+            }
         }
     }
     return 0;
@@ -404,6 +503,7 @@ void vault_free(Vault *v)
             free(n->refs[k].anchor);
         free(n->refs);
         sv_free(&n->links);
+        iv_free(&n->link_md);
         sv_free(&n->tags);
         sv_free(&n->aliases);
         props_free(&n->props);

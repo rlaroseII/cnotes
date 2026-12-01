@@ -1061,6 +1061,7 @@ static void draw_preview(const char *start, const IdxVec *hits,
     int line_start = 1, heading = 0, quote = 0, fence = 0, fence_line = 0;
     int bold = 0, ital = 0, code = 0, link = 0, prop = 0;
     const char *mark_lo = NULL, *mark_hi = NULL;
+    const char *line_p = start, *md_end = NULL;    /* a Markdown link ends there */
     size_t hi = 0, lineno = 0;
 
     for (const char *p = start; ; ) {
@@ -1092,7 +1093,9 @@ static void draw_preview(const char *start, const IdxVec *hits,
             heading = quote = fence_line = 0;
             bold = ital = code = link = prop = 0;   /* inline styles end with the line */
             mark_lo = mark_hi = NULL;
+            md_end = NULL;
             p++;
+            line_p = p;
             continue;
         }
 
@@ -1161,6 +1164,12 @@ static void draw_preview(const char *start, const IdxVec *hits,
                     code = 1;
             } else if (p[0] == '[' && p[1] == '[' && !link) {
                 link = 1;
+            } else if (p[0] == '[' && !link) {
+                LinkSpan ms;
+                if (links_md_at(p, line_p, &ms)) {
+                    link = 1;
+                    md_end = ms.close_end;
+                }
             } else if (p[0] == '*' && p[1] == '*') {
                 toklen = 2;
                 if (bold)
@@ -1216,8 +1225,12 @@ static void draw_preview(const char *start, const IdxVec *hits,
             else if (toklen == 2) bold = 0;
             else ital = 0;
         }
-        if (link && p[-1] == ']' && p - 2 >= start && p[-2] == ']')
+        if (link && md_end && p >= md_end) {
             link = 0;
+            md_end = NULL;
+        } else if (link && !md_end && p[-1] == ']' && p - 2 >= start && p[-2] == ']') {
+            link = 0;
+        }
     }
     attrset(A_NORMAL);
 }
@@ -2897,7 +2910,8 @@ static void link_mention(App *a)
     char *keep = xstrdup(n->rel);
     char *where = xstrdup(note_label(&a->vault.notes[m.note]));
     char err[400] = "";
-    if (ops_link_mention(&a->vault, &m, a->view.items[a->sel], err, sizeof err) != 0) {
+    if (ops_link_mention(&a->vault, &m, a->view.items[a->sel], a->set->markdown_links, err,
+                         sizeof err) != 0) {
         snprintf(a->msg, sizeof a->msg, "%s", err);
     } else {
         size_t j = a->bsel - a->back.len;   /* the next mention takes its place */

@@ -21,7 +21,7 @@ The builds use `-Werror=implicit-function-declaration`, so a missing
 | `ui_tui.c` | The terminal UI: one `App` struct holds all its state; `draw*` functions paint it, `key_*` functions change it |
 | `vault.c` | Loads every `.md` file into `Vault.notes` (sorted by title), builds the name indexes, resolves `[[links]]` |
 | `meta.c`, `props.c` | Frontmatter: properties, their types, tags and aliases |
-| `links.c` | Finding `[[links]]`, headings and block ids, embeds (`links_expand`), backlinks, unlinked mentions |
+| `links.c` | Finding links (`[[wikilinks]]` and Markdown `[text](Note.md)`), headings and block ids, embeds (`links_expand`), backlinks, unlinked mentions |
 | `search.c` | The search language (Obsidian's operators), hit positions, the quick switcher's fuzzy score, completion |
 | `ops.c` | Everything that changes files: new, daily, rename, delete, trash and restore, property rename |
 | `tasks.c`, `recur.c` | Checkbox tasks, due dates, reminders, repeat rules |
@@ -55,6 +55,17 @@ The preview is the trickiest part:
   on), `wrap_pos` (row and column) and `text_at` (which character is at a
   row and column, for the mouse) must agree with `draw_preview` exactly.
   If you change how something is drawn, check all four.
+
+### Links
+
+`links_scan_next` gives every link in a note, both kinds, skipping code.
+Don't read a `LinkSpan`'s text yourself. Ask `links_span_target` and
+`links_span_anchor` what it points at (they decode `%20` and drop `.md`),
+and resolve it with `vault_resolve_link`, passing the note it's in:
+Markdown links are looked for relative to their note first, as in
+Obsidian. `Note.links` and `Note.link_md` keep each note's distinct
+targets. `ops_rename` rewrites both kinds; a Markdown address is
+re-encoded with `md_encode`.
 
 ### Changing notes on disk
 

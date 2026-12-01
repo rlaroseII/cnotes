@@ -604,6 +604,33 @@ check("without a clipboard program, the terminal gets it (OSC 52)",
 send("q", 0.6)
 os.waitpid(pid, 0)
 
+# Markdown links: [shown](path.md) found, coloured, embedded, followed
+os.makedirs(os.path.join(vault, "mdl"), exist_ok=True)
+open(os.path.join(vault, "mdl", "From.md"), "w").write(
+    "# From\nSee [the target](Target%20Two.md#Part) here.\n![](../mdl/Target%20Two.md#Part)\n")
+open(os.path.join(vault, "mdl", "Target Two.md"), "w").write("# Target Two\n## Part\nembedded words\n")
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ.update(TERM="linux", EDITOR="true", CNOTES_CONFIG=os.path.join(tmp, "empty.conf"))
+    os.execv("./cnotes", ["./cnotes", vault])
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLS, 0, 0))
+scr = pyte.Screen(COLS, ROWS)
+stream = pyte.ByteStream(scr)
+drain(0.8)
+send("o"); typ("mdl/From"); send(ENTER, 0.3)
+check("a Markdown embed shows the section", "embedded words" in text(), text()[:500])
+y = [y for y in range(ROWS) if "[the target]" in row(y)]
+check("a Markdown link is coloured as a link", bool(y) and cell(y[0], "[the target]", 1).fg == "cyan",
+      repr(y))
+send(TAB); send(TAB); send(TAB)                          # the Links pane
+check("the Links pane lists it", "mdl/Target Two" in text(), text())
+send(ENTER, 0.3)
+check("Enter follows it", row(0)[37:].lstrip().startswith("Target Two"), row(0))
+check("and From is among its backlinks", "mdl/From" in text() or "From" in text().split("Backlinks")[1],
+      text())
+send("q", 0.6)
+os.waitpid(pid, 0)
+
 shutil.rmtree(tmp)
 print("tui: all tests passed" if not fails else "tui: %d test(s) failed" % fails)
 sys.exit(1 if fails else 0)

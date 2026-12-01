@@ -16,6 +16,8 @@ browses a folder of Markdown notes (a
 .IR vault ),
 following
 .B \%[[wikilinks]]
+and Markdown links
+.BR [text](Note.md) ,
 and showing backlinks, tags, frontmatter aliases, daily notes and templates.
 It reads an Obsidian vault's own
 .I .obsidian
@@ -595,6 +597,7 @@ ssh_command       = ssh           # what cnotes ssh runs
 ssh_record        = off           # record cnotes ssh sessions
 ssh_side          = right         # the session right of cnotes, or left
 mouse             = on            # off: the terminal keeps the mouse
+link_style        = wiki          # how L links: wiki or markdown
 .fi
 .RE
 .PP
@@ -701,9 +704,7 @@ The beginner's guide,
 .IR docs/GUIDE.md ,
 in the source repository: https://github.com/rlaroseII/cnotes
 .SH BUGS
-Markdown links of the form
-.B [text](Note.md)
-are not followed or rewritten. Case is compared one character at a time, so
+Case is compared one character at a time, so
 German
 .B \[ss]
 does not match

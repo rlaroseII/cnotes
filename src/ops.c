@@ -313,8 +313,22 @@ int ops_daily_note(const Vault *v, const Settings *s, time_t now,
 
 /* Copy of `text` with the title part of every link that resolves to
  * `target` replaced by `new_name`. Returns NULL if nothing changed. */
-static char *rewrite_links(const Vault *v, size_t target, const char *text,
-                           const char *old_title, const char *new_name,
+/* `name` as it goes in a Markdown link's address: what would end or break
+ * the address is %-encoded (spaces as %20), unless it is written in <...>. */
+static void md_encode(Buf *b, const char *name, int angle)
+{
+    for (const char *p = name; *p; p++)
+        if (!angle && strchr(" %()#<>[]|^", *p)) {
+            char hex[4];
+            snprintf(hex, sizeof hex, "%%%02X", (unsigned char)*p);
+            buf_adds(b, hex);
+        } else {
+            buf_add(b, p, 1);
+        }
+}
+
+static char *rewrite_links(const Vault *v, size_t target, const char *from_rel,
+                           const char *text, const char *old_title, const char *new_name,
                            size_t *count)
 {
     Buf b = {0};
@@ -325,6 +339,31 @@ static char *rewrite_links(const Vault *v, size_t target, const char *text,
 
     links_scan_init(&sc, text);
     while (links_scan_next(&sc, &sp)) {
+        if (sp.md) {                        /* [shown](folder/Old%20Name.md#H) */
+            char *t = links_span_target(&sp);
+            long r = t ? vault_resolve_link(v, from_rel, t, 1, NULL) : -1;
+            free(t);
+            if (r != (long)target)
+                continue;
+            const char *be = sp.dest;       /* the file name, without .md or #... */
+            while (be < sp.dest_end && *be != '#')
+                be++;
+            if (be - sp.dest > 3 && strncasecmp(be - 3, ".md", 3) == 0)
+                be -= 3;
+            const char *bs = be;
+            while (bs > sp.dest && bs[-1] != '/')
+                bs--;
+            char *was = links_url_decode(bs, (size_t)(be - bs));
+            int same = str_ieq(was, old_title);
+            free(was);
+            if (!same)
+                continue;
+            buf_add(&b, copied, (size_t)(bs - copied));
+            md_encode(&b, new_name, sp.angle);
+            copied = be;
+            n++;
+            continue;
+        }
         const char *te = sp.inner;          /* target ends at | or # */
         while (te < sp.inner_end && *te != '|' && *te != '#')
             te++;
@@ -426,7 +465,7 @@ int ops_rename(const Vault *v, size_t idx, const char *raw, int dry_run,
     char **fresh = xmalloc((v->count + 1) * sizeof *fresh);
     for (size_t i = 0; i < v->count; i++) {
         size_t before = rep->links_changed;
-        fresh[i] = rewrite_links(v, idx, v->notes[i].text, old->title, name,
+        fresh[i] = rewrite_links(v, idx, v->notes[i].rel, v->notes[i].text, old->title, name,
                                  &rep->links_changed);
         if (rep->links_changed != before)
             rep->notes_changed++;
@@ -528,7 +567,7 @@ int ops_delete(const Vault *v, const Settings *s, size_t idx, int dry_run,
     return 0;
 }
 
-int ops_link_mention(const Vault *v, const Mention *m, size_t target,
+int ops_link_mention(const Vault *v, const Mention *m, size_t target, int markdown,
                      char *err, size_t errlen)
 {
     const Note *n = &v->notes[m->note], *t = &v->notes[target];
@@ -554,6 +593,21 @@ int ops_link_mention(const Vault *v, const Mention *m, size_t target,
 
     Buf b = {0};
     buf_add(&b, disk, m->off);
+    if (markdown) {                         /* [words](Title.md), as Obsidian writes */
+        buf_adds(&b, "[");
+        buf_adds(&b, said);
+        buf_adds(&b, "](");
+        md_encode(&b, name, 0);
+        buf_adds(&b, ".md)");
+        buf_adds(&b, disk + m->off + m->len);
+        int rc = write_file_atomic(n->path, b.s, b.len);
+        if (rc != 0)
+            snprintf(err, errlen, "could not write %s", n->path);
+        buf_free(&b);
+        free(said);
+        free(disk);
+        return rc;
+    }
     buf_adds(&b, "[[");
     /* the words as the link only if they are the title: Obsidian does not
      * resolve aliases in links, so those get [[Title|words]] */

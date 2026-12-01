@@ -310,7 +310,7 @@ static void test_mentions(void)
 
     /* linking: the words are kept; an alias needs the title; a table needs \| */
     char err[300];
-    int rc = ops_link_mention(&v, &mv.items[3], (size_t)plan, err, sizeof err);
+    int rc = ops_link_mention(&v, &mv.items[3], (size_t)plan, 0, err, sizeof err);
     char *after = slurp(dir, "Notes");
     CHECK(rc == 0 && strstr(after, "| a | [[Plan\\|Big Plan]] |"), "table mention linked: %s", after);
     free(after);
@@ -320,12 +320,12 @@ static void test_mentions(void)
     vault_load(&v, dir);
     links_mentions(&v, (size_t)vault_resolve(&v, "Plan"), &mv);
     CHECK(mv.len == 4, "one fewer mention after linking (%zu)", mv.len);
-    rc = ops_link_mention(&v, &mv.items[0], (size_t)vault_resolve(&v, "Plan"), err, sizeof err);
+    rc = ops_link_mention(&v, &mv.items[0], (size_t)vault_resolve(&v, "Plan"), 0, err, sizeof err);
     after = slurp(dir, "Notes");
     CHECK(rc == 0 && strstr(after, "The [[plan]]. [[Plan]]"), "own words kept: %s", after);
     free(after);
     write_note(dir, "Notes", "changed on disk\n");
-    rc = ops_link_mention(&v, &mv.items[2], (size_t)vault_resolve(&v, "Plan"), err, sizeof err);
+    rc = ops_link_mention(&v, &mv.items[2], (size_t)vault_resolve(&v, "Plan"), 0, err, sizeof err);
     CHECK(rc != 0 && strstr(err, "changed since"), "refuses when the file changed: %s", err);
     mentions_free(&mv);
     vault_free(&v);
@@ -341,7 +341,7 @@ static void test_mentions(void)
     links_mentions(&v, (size_t)vault_resolve(&v, "Plan"), &mv);
     CHECK(mv.len == 1, "alias mention (%zu)", mv.len);
     if (mv.len)
-        ops_link_mention(&v, &mv.items[0], (size_t)vault_resolve(&v, "Plan"), err, sizeof err);
+        ops_link_mention(&v, &mv.items[0], (size_t)vault_resolve(&v, "Plan"), 0, err, sizeof err);
     after = slurp(dir, "Notes");
     CHECK(strcmp(after, "see the [[Plan|Big Plan]]\n") == 0, "alias linked via title: %s", after);
     free(after);
@@ -920,6 +920,114 @@ static void test_audit_fixes(void)
     CHECK(system(mk) == 0, "cleanup");
 }
 
+/* The Markdown link a line holds, as links_scan_next sees it: target, anchor. */
+static int md_link(const char *text, const char *want_t, const char *want_a)
+{
+    LinkScan sc;
+    LinkSpan sp;
+    links_scan_init(&sc, text);
+    if (!links_scan_next(&sc, &sp))
+        return want_t == NULL && want_a == NULL;
+    char *t = links_span_target(&sp), *a = links_span_anchor(&sp);
+    int ok = sp.md && ((!t && !want_t) || (t && want_t && !strcmp(t, want_t))) &&
+             ((!a && !want_a) || (a && want_a && !strcmp(a, want_a)));
+    if (!ok)
+        printf("  [%s]: got %s # %s\n", text, t ? t : "(none)", a ? a : "(none)");
+    free(t);
+    free(a);
+    return ok;
+}
+
+static void test_markdown_links(void)
+{
+    CHECK(md_link("see [Ann](people/Ann%20Lee.md) now", "people/Ann Lee", NULL), "encoded path");
+    CHECK(md_link("[x](<people/Big Boss.md#Con tact>)", "people/Big Boss", "Con tact"), "<address>");
+    CHECK(md_link("[x](../a/B.md#H%20two \"title\")", "../a/B", "H two"), "relative, anchor, title");
+    CHECK(md_link("[x](/top/C.MD)", "top/C", NULL), "from the vault's top, .MD");
+    CHECK(md_link("[here](#Plan)", NULL, "Plan"), "a heading in this note");
+    CHECK(md_link("[a [b] c](D.md)", "D", NULL), "brackets in the text");
+    CHECK(md_link("![](img/a%2Bb.png)", "img/a+b.png", NULL), "an attachment keeps its extension");
+    CHECK(md_link("[w](https://x.org/a.md) [m](mailto:a@b) [o](obsidian://open)", NULL, NULL),
+          "addresses with a scheme are not vault links");
+    CHECK(md_link("- [x] (done) and - [ ] (todo)", NULL, NULL), "checkboxes are not links");
+    CHECK(md_link("\\[x](D.md) `[y](D.md)` [z] (D.md) [v](D .md)", NULL, NULL),
+          "escaped, code, a space before (, a space in the address");
+    CHECK(md_link("[x](C:\\notes\\a.md)", "C:\\notes\\a", NULL), "a drive letter is not a scheme");
+    char *d = links_url_decode("a%20b%zz%2", 10);
+    CHECK(!strcmp(d, "a b%zz%2"), "bad escapes stay as written: [%s]", d);
+    free(d);
+
+    char dir[] = "/tmp/cnotes-unit-XXXXXX";
+    if (!mkdtemp(dir)) {
+        CHECK(0, "mkdtemp");
+        return;
+    }
+    char path[400];
+    snprintf(path, sizeof path, "mkdir -p '%s/people' '%s/projects' '%s/img'", dir, dir, dir);
+    CHECK(system(path) == 0, "mkdir");
+    write_note(dir, "people/Ann Lee", "# Ann Lee\n## Contact\n");
+    write_note(dir, "projects/Ann Lee", "# the other Ann Lee\n");
+    write_note(dir, "projects/Plan",
+               "[rel](../people/Ann%20Lee.md) [here](Ann%20Lee.md) [top](/people/Ann%20Lee.md)\n"
+               "[strict](./Missing.md) [out](../../x.md) ![](../img/p.png) [[Ann Lee]]\n");
+    snprintf(path, sizeof path, "%s/img/p.png", dir);
+    FILE *f = fopen(path, "w");
+    fclose(f);
+    Vault v;
+    CHECK(vault_load(&v, dir) == 0, "load");
+    long plan = vault_find_rel(&v, "projects/Plan"), ann = vault_find_rel(&v, "people/Ann Lee"),
+         other = vault_find_rel(&v, "projects/Ann Lee");
+    const char *from = v.notes[plan].rel;
+    CHECK(vault_resolve_link(&v, from, "../people/Ann Lee", 1, NULL) == ann, "relative ../");
+    CHECK(vault_resolve_link(&v, from, "Ann Lee", 1, NULL) == other,
+          "the note's own folder first, as Obsidian does");
+    CHECK(vault_resolve_link(&v, "Top", "Ann Lee", 1, NULL) == vault_resolve(&v, "Ann Lee"),
+          "then by name");
+    CHECK(vault_resolve_link(&v, from, "people/Ann Lee", 1, NULL) == ann, "from the top");
+    CHECK(vault_resolve_link(&v, from, "./Missing", 1, NULL) == LINK_MISSING, "./ only relative");
+    CHECK(vault_resolve_link(&v, from, "../../x", 1, NULL) == LINK_MISSING, "not out of the vault");
+    CHECK(vault_resolve_link(&v, from, "../img/p.png", 1, NULL) == LINK_ATTACHMENT, "attachment");
+    char *shown = NULL;
+    CHECK(vault_resolve_link(&v, "projects/Plan", "./Ann Lee", 1, &shown) == other && shown &&
+          !strcmp(shown, "projects/Ann Lee"), "./ finds the note beside it, by its path");
+    free(shown);
+    IdxVec back = {0};
+    links_backlinks(&v, (size_t)ann, &back);
+    CHECK(back.len == 1 && back.items[0] == (size_t)plan, "Markdown links count as backlinks");
+    iv_free(&back);
+
+    RenameReport rep;
+    char err[400] = "";
+    CHECK(ops_rename(&v, (size_t)ann, "Ann Smith (CEO)", 0, &rep, err, sizeof err) == 0, "rename: %s",
+          err);
+    snprintf(path, sizeof path, "%s/projects/Plan.md", dir);
+    char *now = read_file(path);
+    CHECK(now && strstr(now, "[rel](../people/Ann%20Smith%20%28CEO%29.md)") &&
+          strstr(now, "[top](/people/Ann%20Smith%20%28CEO%29.md)") &&
+          strstr(now, "[here](Ann%20Lee.md)"),
+          "rename rewrites the Markdown links that led to it, encoded; not the others: %s",
+          now ? now : "");
+    free(now);
+    vault_free(&v);
+
+    write_note(dir, "M", "met Ann Smith (CEO) today\n");     /* L, in Markdown style */
+    CHECK(vault_load(&v, dir) == 0, "reload");
+    ann = vault_find_rel(&v, "people/Ann Smith (CEO)");
+    MentionVec mv = {0};
+    links_mentions(&v, (size_t)ann, &mv);
+    CHECK(mv.len == 1 && ops_link_mention(&v, &mv.items[0], (size_t)ann, 1, err, sizeof err) == 0,
+          "link a mention: %zu %s", mv.len, err);
+    mentions_free(&mv);
+    snprintf(path, sizeof path, "%s/M.md", dir);
+    now = read_file(path);
+    CHECK(now && !strcmp(now, "met [Ann Smith (CEO)](Ann%20Smith%20%28CEO%29.md) today\n"),
+          "as a Markdown link: %s", now ? now : "");
+    free(now);
+    vault_free(&v);
+    snprintf(path, sizeof path, "rm -rf '%s'", dir);
+    CHECK(system(path) == 0, "cleanup");
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -936,6 +1044,7 @@ int main(void)
     test_props();
     test_hosts();
     test_audit_fixes();
+    test_markdown_links();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

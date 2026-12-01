@@ -85,10 +85,12 @@ int ops_delete(const Vault *v, const Settings *s, size_t idx, int dry_run,
 /*
  * Turns an unlinked mention into a link to notes[target]: "[[Text]]" when the
  * mentioned text is the note's title (in any case), else "[[Title|Text]]", as
- * Obsidian links an alias (the path replaces the title if it is shared). Refuses if the file changed since it was loaded.
- * Reload the vault afterwards. Returns 0 on success.
+ * Obsidian links an alias (the path replaces the title if it is shared).
+ * With `markdown`, a Markdown link instead: "[Text](Title.md)", the address
+ * %-encoded. Refuses if the file changed since it was loaded. Reload the
+ * vault afterwards. Returns 0 on success.
  */
-int ops_link_mention(const Vault *v, const Mention *m, size_t target,
+int ops_link_mention(const Vault *v, const Mention *m, size_t target, int markdown,
                      char *err, size_t errlen);
 
 /*

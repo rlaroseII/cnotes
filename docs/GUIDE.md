@@ -253,6 +253,26 @@ Other ways to write a link:
 Inside a Markdown table, write the `|` as `\|` so it doesn't end the table
 cell: `[[Groceries\|shopping list]]`. cnotes understands both forms.
 
+**Markdown links work too.** Obsidian can write links the standard Markdown
+way instead (Settings → Files and links → "Use [[Wikilinks]]" off), and
+cnotes follows those just the same:
+
+| You write | It links to |
+|---|---|
+| `[shopping list](Groceries.md)` | `Groceries` |
+| `[soup](recipes/Soup.md)` | `Soup` in the `recipes` folder |
+| `[Ann](../people/Ann%20Lee.md)` | `Ann Lee`, a folder up from this note (`%20` is a space) |
+| `[Ann](<../people/Ann Lee.md>)` | the same, with the spaces left in |
+| `[Monday](Groceries.md#Monday)` | the `## Monday` heading in `Groceries` |
+| `![](Groceries.md#Monday)` | the same heading, shown in place (an embed) |
+
+A Markdown link is looked for next to the note first, then by name, as
+Obsidian does. Links to websites (`[site](https://...)`) are left alone.
+They show in the Links and Backlinks panes, `cnotes check` reports broken
+ones, and renaming a note updates them, spaces encoded as `%20`. When
+Obsidian is set to Markdown links, `L` writes the new link that way too, or
+set `link_style = markdown` ([section 12](#12-settings)).
+
 ### Links to a heading or a line
 
 Following `[[Groceries#Monday]]` opens Groceries scrolled to its `## Monday`
@@ -655,6 +675,7 @@ line_numbers      = on               # number the preview's lines, and Vim's
 ssh_folder        = hosts            # cnotes ssh: a note per host in ~/notes/hosts
 ssh_record        = on               # record every cnotes ssh session (default: off)
 mouse             = on               # select and copy with the mouse (off: the terminal's)
+link_style        = wiki             # how L writes a link: wiki, [[Note]]; markdown, [Note](Note.md)
 ssh_side          = right            # where cnotes ssh puts the session (or left)
 ```
 
@@ -715,8 +736,7 @@ blocks, embeds, tags, aliases, properties, tasks with `📅` dates and `🔁`
 repeats (the Tasks plugin's format), and searches, including `path:`,
 `task-todo:` and `[property:value]`.
 
-Two things Obsidian does that cnotes doesn't yet: links written as
-`[text](Note.md)` instead of `[[Note]]`, and showing images. Image links such as
+One thing Obsidian does that cnotes doesn't: showing images. Image links such as
 `![[photo.png]]` are recognised and listed, just not displayed. Embeds of notes
 (`![[Note]]`) are shown when they are on a line of their own, which is how
 Obsidian writes them.

@@ -45,6 +45,7 @@ char *links_clean_target(const char *s, size_t len)
 void links_scan_init(LinkScan *s, const char *text)
 {
     s->p = text;
+    s->line = text;
     s->line_start = 1;
     s->fence_ch = 0;
     s->fence_len = 0;
@@ -82,6 +83,7 @@ int links_scan_next(LinkScan *s, LinkSpan *out)
     while (*p) {
         if (s->line_start) {
             s->line_start = 0;
+            s->line = p;
             size_t run = 0;
             char fc = fence_at(p, &run);
             if (fc && (!s->fence_ch || (fc == s->fence_ch && run >= s->fence_len))) {
@@ -137,16 +139,168 @@ int links_scan_next(LinkScan *s, LinkSpan *out)
                 out->inner = start;
                 out->inner_end = end;
                 out->close_end = end + 2;
+                out->md = 0;
+                out->dest = out->dest_end = NULL;
+                out->angle = 0;
                 s->p = end + 2;
                 return 1;
             }
             p += 2;
             continue;
         }
+        if (*p == '[' && links_md_at(p, s->line, out)) {
+            s->p = out->close_end;
+            return 1;
+        }
         p++;
     }
     s->p = p;
     return 0;
+}
+
+/* A URL scheme ("https:", "mailto:", "obsidian:"): not a link in the vault. */
+static int has_scheme(const char *s, const char *e)
+{
+    if (s >= e || !isalpha((unsigned char)*s))
+        return 0;
+    const char *q = s + 1;
+    while (q < e && (isalnum((unsigned char)*q) || *q == '+' || *q == '-' || *q == '.'))
+        q++;
+    return q < e && *q == ':' && q - s >= 2;    /* "C:" is a drive, not a scheme */
+}
+
+int links_md_at(const char *p, const char *line, LinkSpan *out)
+{
+    if (*p != '[' || p[1] == '[' || (p > line && p[-1] == '\\'))
+        return 0;
+    const char *t = p + 1, *te = t;         /* the shown text: brackets may nest */
+    int depth = 0;
+    for (; *te && *te != '\n'; te++) {
+        if (*te == '\\' && te[1] && te[1] != '\n')
+            te++;
+        else if (*te == '[')
+            depth++;
+        else if (*te == ']' && depth-- == 0)
+            break;
+    }
+    if (*te != ']' || te[1] != '(')
+        return 0;
+    const char *q = line;                   /* "- [ ] (call)" is a task, not a link */
+    while (q < p && (*q == ' ' || *q == '\t' || *q == '>'))
+        q++;
+    if (q < p && strchr("-*+", *q) && q + 1 < p && q[1] == ' ') {
+        q += 2;
+        while (q < p && *q == ' ')
+            q++;
+        if (q == p && te - t == 1)
+            return 0;
+    }
+    const char *d = te + 2, *de, *close;
+    int angle = 0;
+    if (*d == '<') {                        /* <address with spaces.md> */
+        angle = 1;
+        d++;
+        de = d;
+        while (*de && *de != '\n' && *de != '>')
+            de++;
+        if (*de != '>')
+            return 0;
+        close = de + 1;
+    } else {                                /* address: no spaces, parens balanced */
+        de = d;
+        int par = 0;
+        while (*de && *de != '\n' && *de != ' ' && *de != '\t') {
+            if (*de == '(')
+                par++;
+            else if (*de == ')' && par-- == 0)
+                break;
+            de++;
+        }
+        close = de;
+    }
+    while (*close == ' ' || *close == '\t')
+        close++;
+    if (*close == '"' || *close == '\'') {   /* an optional "title" */
+        char qc = *close;
+        const char *z = close + 1;
+        while (*z && *z != '\n' && *z != qc)
+            z++;
+        if (*z != qc)
+            return 0;
+        close = z + 1;
+        while (*close == ' ' || *close == '\t')
+            close++;
+    }
+    if (*close != ')' || de == d || has_scheme(d, de))
+        return 0;
+    out->open = p;
+    out->inner = t;
+    out->inner_end = te;
+    out->close_end = close + 1;
+    out->md = 1;
+    out->dest = d;
+    out->dest_end = de;
+    out->angle = angle;
+    return 1;
+}
+
+char *links_url_decode(const char *s, size_t n)
+{
+    char *o = xmalloc(n + 1);
+    size_t k = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] == '%' && i + 2 < n &&
+            isxdigit((unsigned char)s[i + 1]) && isxdigit((unsigned char)s[i + 2])) {
+            char hex[3] = { s[i + 1], s[i + 2], 0 };
+            unsigned char c = (unsigned char)strtol(hex, NULL, 16);
+            o[k++] = c ? (char)c : '?';     /* never an early end of string */
+            i += 2;
+        } else {
+            o[k++] = s[i];
+        }
+    }
+    o[k] = '\0';
+    return o;
+}
+
+/* A Markdown link's address up to '#' (hash = where '#' is, or the end). */
+static const char *md_hash(const LinkSpan *sp)
+{
+    const char *h = sp->dest;
+    while (h < sp->dest_end && *h != '#')
+        h++;
+    return h;
+}
+
+char *links_span_target(const LinkSpan *sp)
+{
+    if (!sp->md)
+        return links_clean_target(sp->inner, (size_t)(sp->inner_end - sp->inner));
+    const char *h = md_hash(sp);
+    char *t = links_url_decode(sp->dest, (size_t)(h - sp->dest));
+    size_t n = strlen(t);
+    if (n > 3 && strcasecmp(t + n - 3, ".md") == 0)
+        t[n -= 3] = '\0';
+    size_t skip = 0;
+    while (t[skip] == '/')                  /* /folder/Note: from the vault's top */
+        skip++;
+    if (skip)
+        memmove(t, t + skip, n - skip + 1);
+    if (!t[0]) {
+        free(t);
+        return NULL;
+    }
+    return t;
+}
+
+char *links_span_anchor(const LinkSpan *sp)
+{
+    if (!sp->md)
+        return links_anchor(sp->inner, (size_t)(sp->inner_end - sp->inner));
+    const char *h = md_hash(sp);
+    if (h >= sp->dest_end || h + 1 == sp->dest_end)
+        return NULL;
+    return links_url_decode(h + 1, (size_t)(sp->dest_end - h - 1));
 }
 
 void links_parse(const char *text, StrVec *out)
@@ -155,7 +309,7 @@ void links_parse(const char *text, StrVec *out)
     LinkSpan sp;
     links_scan_init(&sc, text);
     while (links_scan_next(&sc, &sp)) {
-        char *name = links_clean_target(sp.inner, (size_t)(sp.inner_end - sp.inner));
+        char *name = links_span_target(&sp);
         if (name && !sv_has_i(out, name))
             sv_push(out, name);
         else
@@ -445,21 +599,28 @@ size_t links_map_offset(const IdxVec *map, size_t off)
 
 #define EMBED_DEPTH 3
 
-/* If the line [p, e) is just "![[...]]", sets the inside and returns 1. */
-static int embed_line(const char *p, const char *e, const char **in, size_t *inlen)
+/* If the line [p, e) is just an embed, "![[...]]" or "![shown](address)",
+ * fills *sp with it and returns 1. */
+static int embed_line(const char *p, const char *e, LinkSpan *sp)
 {
+    const char *line = p;
     while (p < e && (*p == ' ' || *p == '\t'))
         p++;
     while (e > p && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r'))
         e--;
+    if (e - p >= 4 && p[0] == '!' && p[1] == '[' && p[2] != '[')
+        return links_md_at(p + 1, line, sp) && sp->close_end == e;
     if (e - p < 6 || strncmp(p, "![[", 3) != 0 || e[-1] != ']' || e[-2] != ']')
         return 0;
     const char *s = p + 3, *z = e - 2;
     for (const char *q = s; q + 1 < z; q++)
         if (q[0] == ']' && q[1] == ']')
             return 0;                       /* two links on the line */
-    *in = s;
-    *inlen = (size_t)(z - s);
+    memset(sp, 0, sizeof *sp);
+    sp->open = p + 1;
+    sp->inner = s;
+    sp->inner_end = z;
+    sp->close_end = e;
     return 1;
 }
 
@@ -499,16 +660,16 @@ static void expand_range(const Vault *v, size_t note, size_t lo, size_t hi, int 
             else
                 fch = fc, flen = run;
         }
-        const char *in;
-        size_t inlen;
-        if (!fch && !fc && embed_line(p, z, &in, &inlen)) {
-            char *t = links_clean_target(in, inlen);
-            char *an = links_anchor(in, inlen);
-            long target = t ? vault_resolve(v, t) : (long)note;
+        LinkSpan esp;
+        if (!fch && !fc && embed_line(p, z, &esp)) {
+            char *t = links_span_target(&esp);
+            char *an = links_span_anchor(&esp);
+            long target = t ? vault_resolve_link(v, v->notes[note].rel, t, esp.md, NULL)
+                            : (long)note;
             char msg[600];
             msg[0] = '\0';
             if (target < 0) {
-                if (!t || (!links_is_attachment_name(t) && vault_resolve_attachment(v, t) < 0))
+                if (!t || (target != LINK_ATTACHMENT && !links_is_attachment_name(t)))
                     snprintf(msg, sizeof msg, "(no note called '%s')", t ? t : "");
             } else {
                 const Note *tn = &v->notes[target];
@@ -862,6 +1023,7 @@ void links_add_date_links(Vault *v, const char *folder, const char *format)
             if (li == n->links.len) {
                 long t = vault_find_rel(v, rel.s);
                 sv_push(&n->links, xstrdup(rel.s));
+                iv_push(&n->link_md, 0);
                 n->link_idx = xrealloc(n->link_idx, (n->links.len + 1) * sizeof *n->link_idx);
                 n->link_idx[li] = t >= 0 ? t : LINK_MISSING;
             }

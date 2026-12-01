@@ -5,28 +5,56 @@
 #include "vault.h"
 
 /*
- * Walks the [[...]] links of a note in order, skipping fenced code blocks
- * (``` or ~~~) and `inline code`, as Obsidian does. Links never span lines.
+ * Walks the links of a note in order, skipping fenced code blocks (``` or
+ * ~~~) and `inline code`, as Obsidian does. Links never span lines. Two
+ * kinds: wikilinks, [[Note#Heading|shown]], and Markdown links to notes or
+ * files in the vault, [shown](folder/My%20Note.md#Heading) (also with the
+ * address in <...>). Markdown links with a scheme (https:, mailto:...) are
+ * left alone, as are reference links and checkboxes such as "- [x] (done)".
  *     LinkScan sc; LinkSpan sp;
  *     links_scan_init(&sc, text);
  *     while (links_scan_next(&sc, &sp)) ...
+ * Use links_span_target() and links_span_anchor() for what a link points
+ * at, whatever its kind.
  */
 typedef struct {
     const char *p;
+    const char *line;   /* start of the current line */
     int line_start;
     char fence_ch;      /* 0 outside a fenced block */
     size_t fence_len;
 } LinkScan;
 
 typedef struct {
-    const char *open;       /* the first '[' */
-    const char *inner;      /* text between [[ and ]] */
+    const char *open;       /* the first '[' (a '!' before it: an embed) */
+    const char *inner;      /* wikilink: text between [[ and ]];
+                             * Markdown link: the shown text between [ and ] */
     const char *inner_end;
-    const char *close_end;  /* just past "]]" */
+    const char *close_end;  /* just past "]]" or ")" */
+    int md;                 /* 1: a Markdown link */
+    const char *dest;       /* Markdown link: the address as written, without */
+    const char *dest_end;   /* <...> or a "title" */
+    int angle;              /* the address was written in <...> */
 } LinkSpan;
 
 void links_scan_init(LinkScan *s, const char *text);
 int links_scan_next(LinkScan *s, LinkSpan *out);
+
+/* If a Markdown link to something in the vault starts at p (a '['; line is
+ * the start of p's line), fills *out and returns 1. */
+int links_md_at(const char *p, const char *line, LinkSpan *out);
+
+/*
+ * What a link points at, as links_clean_target() gives it for a wikilink.
+ * For a Markdown link: the address up to '#', with %xx decoded and without
+ * ".md" or a leading "/"; a leading "./" or "../" is kept (the address is
+ * relative to the note's folder: see vault_resolve_link). NULL if empty.
+ */
+char *links_span_target(const LinkSpan *sp);
+/* The heading or block after '#', as links_anchor(), decoded; or NULL. */
+char *links_span_anchor(const LinkSpan *sp);
+/* Decodes %xx in [s, s + n). Caller frees. */
+char *links_url_decode(const char *s, size_t n);
 
 /*
  * Turns the inside of a [[...]] into a link target; NULL if empty. Caller frees.

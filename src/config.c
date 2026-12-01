@@ -138,6 +138,15 @@ static int set_key(Settings *s, const char *k, const char *v)
         s->remind_at = t;
         return 0;
     }
+    if (!strcmp(k, "link_style")) {
+        if (!strcmp(v, "markdown"))
+            s->markdown_links = 1;
+        else if (!strcmp(v, "wiki"))
+            s->markdown_links = 0;
+        else
+            return -9;
+        return 0;
+    }
     if (!strcmp(k, "mouse")) {
         if (!strcmp(v, "on") || !strcmp(v, "true") || !strcmp(v, "yes"))
             s->mouse = 1;
@@ -287,6 +296,9 @@ int settings_read_config(Settings *s, char *err, size_t errlen)
         } else if (r == -7) {
             snprintf(err, errlen, "%s:%d: %s must be on or off", path, line, k);
             rc = -1;
+        } else if (r == -9) {
+            snprintf(err, errlen, "%s:%d: %s must be wiki or markdown", path, line, k);
+            rc = -1;
         } else if (r == -8) {
             snprintf(err, errlen, "%s:%d: %s must be left or right", path, line, k);
             rc = -1;
@@ -374,6 +386,9 @@ void settings_read_obsidian(Settings *s, const char *root)
             const JsonValue *ln = json_object_get(&doc, "showLineNumber");
             if (ln && ln->type == JSON_BOOL)
                 s->line_numbers = ln->boolean;
+            const JsonValue *ml = json_object_get(&doc, "useMarkdownLinks");
+            if (ml && ml->type == JSON_BOOL)   /* "Use [[Wikilinks]]" turned off */
+                s->markdown_links = ml->boolean;
             json_value_free(&doc);
         }
         free(t);

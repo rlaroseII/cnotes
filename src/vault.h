@@ -29,7 +29,9 @@ typedef struct {
     char *title;     /* file name without ".md": "Ideas" */
     char *text;      /* full file contents */
     size_t body_off; /* offset where the text starts, after any frontmatter */
-    StrVec links;    /* distinct [[link]] targets as written (folder kept) */
+    StrVec links;    /* distinct link targets as written (folder kept); a Markdown
+                      * link found relative to the note's folder: its full path */
+    IdxVec link_md;  /* parallel to links: 1 if written as a Markdown link */
     long *link_idx;  /* parallel to links: note index or LINK_* */
     LinkRef *refs;   /* each distinct target + anchor, in order of appearance */
     size_t nrefs;
@@ -78,6 +80,18 @@ int vault_prop_kind(const Vault *v, const char *name);
 
 /* Resolves "image.png" or "assets/image.png" to an attachment index, or -1. */
 long vault_resolve_attachment(const Vault *v, const char *target);
+
+/*
+ * Resolves a link's target (links_span_target) written in the note at
+ * `from_rel`: a note index, LINK_ATTACHMENT or LINK_MISSING. A wikilink is
+ * found as vault_resolve() finds it. A Markdown link is tried relative to
+ * the note's folder first, as Obsidian does, then as vault_resolve() finds
+ * it (by name, or from the vault's top); one starting "./" or "../" only
+ * relative. If `shown` is given, it gets the vault path the link
+ * was found at relative to the note, or NULL (caller frees).
+ */
+long vault_resolve_link(const Vault *v, const char *from_rel, const char *target, int md,
+                        char **shown);
 
 /* Finds the note whose vault-relative path is exactly `rel` (case-
  * insensitive, ".md" optional). Returns -1 if there is none. */

@@ -1164,15 +1164,14 @@ static int cmd_check(const Ctx *c, const Vault *v)
         const char *counted = n->text;
         links_scan_init(&sc, n->text);
         while (links_scan_next(&sc, &sp)) {
-            size_t len = (size_t)(sp.inner_end - sp.inner);
-            char *t = links_clean_target(sp.inner, len);
-            char *an = links_anchor(sp.inner, len);
-            long to = t ? vault_resolve(v, t) : (long)i;
+            char *t = links_span_target(&sp);
+            char *an = links_span_anchor(&sp);
+            long to = t ? vault_resolve_link(v, n->rel, t, sp.md, NULL) : (long)i;
             const char *why = NULL;
             if (!t && !an) {
                 why = NULL;                         /* [[]]: nothing to check */
             } else if (to < 0) {
-                if (vault_resolve_attachment(v, t) < 0)
+                if (to != LINK_ATTACHMENT)
                     why = "no such note";
             } else if (an) {
                 size_t at, lo, hi;
@@ -1198,6 +1197,10 @@ static int cmd_check(const Ctx *c, const Vault *v)
                     jkey("target", 0); jstr(full.s);
                     jkey("reason", 0); jstr(why);
                     putchar('}');
+                } else if (sp.md) {                 /* as written: [text](address) */
+                    printf("broken: %s:%zu: %.*s%s%s%s\n", n->rel, line,
+                           (int)(sp.close_end - sp.open), sp.open, an ? " (" : "",
+                           an ? why : "", an ? ")" : "");
                 } else if (an) {
                     printf("broken: %s:%zu: [[%s]] (%s)\n", n->rel, line, full.s, why);
                 } else {
@@ -1324,6 +1327,7 @@ static int cmd_config(const Ctx *c)
         { "remind_at", remind_at },
         { "line_numbers", s->line_numbers == 1 ? "on" : "off" },
         { "mouse", s->mouse ? "on" : "off" },
+        { "link_style", s->markdown_links ? "markdown" : "wiki" },
         { "ssh_folder", s->ssh_folder },
         { "ssh_command", s->ssh_command },
         { "ssh_record", s->ssh_record ? "on" : "off" },

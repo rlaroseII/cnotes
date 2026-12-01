@@ -36,6 +36,7 @@ typedef struct {
     int  ssh_record;             /* cnotes ssh records sessions */
     int  ssh_left;               /* the session left of the notes (else right) */
     int  mouse;                  /* the UI takes the mouse (Shift+drag: the terminal's) */
+    int  markdown_links;         /* new links as [text](Note.md), not [[Note]] */
     char config_path[1024];      /* config file that was read, "" if none */
     int  obsidian;               /* the vault has a .obsidian folder */
 } Settings;

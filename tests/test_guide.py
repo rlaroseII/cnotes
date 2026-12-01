@@ -395,7 +395,7 @@ for want in ("daily_folder       daily", "new_note_location  folder", "new_note_
              "delete_mode        trash", "remind_at          08:00",
              "editor             nano", f"vault              {tmp}/notes",
              "properties         visible", "clipboard          wl-copy",
-             "ssh_folder         hosts", "ssh_record         on", "mouse              on",
+             "ssh_folder         hosts", "ssh_record         on", "mouse              on", "link_style         wiki",
              "ssh_side           right"):
     check("11", "setting " + want.split()[0], want in out.stdout, out.stdout)
 
