@@ -4,6 +4,7 @@
 #include "casefold.h"
 
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
@@ -83,6 +84,11 @@ void iv_free(IdxVec *v)
 
 char *read_file(const char *path)
 {
+    return read_file_len(path, NULL);
+}
+
+char *read_file_len(const char *path, size_t *len_out)
+{
     FILE *f = fopen(path, "rb");
     if (!f)
         return NULL;
@@ -106,10 +112,10 @@ char *read_file(const char *path)
         return NULL;
     }
     buf[len] = '\0';
+    if (len_out)
+        *len_out = len;
     return buf;
 }
-
-
 
 void buf_add(Buf *b, const char *s, size_t n)
 {
@@ -257,16 +263,253 @@ char *write_file_stage(const char *path_in, const char *data, size_t len)
     return tmp;
 }
 
+int fsync_dir(const char *path)
+{
+    char *dir = xstrdup(path), *s = strrchr(dir, '/');
+    if (s == dir)
+        s[1] = '\0';                        /* "/file": the root */
+    else if (s)
+        *s = '\0';
+    else
+        strcpy(dir, ".");                   /* path is at least one byte */
+    int fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    free(dir);
+    if (fd < 0)
+        return -1;
+    int rc = fsync(fd);
+    if (rc != 0 && (errno == EINVAL || errno == EROFS || errno == EBADF))
+        rc = 0;                             /* the filesystem cannot: nothing to do */
+    close(fd);
+    return rc;
+}
+
+void cn_crash_point(void)
+{
+    static long left = -2;
+    if (left == -2) {
+        const char *e = getenv("CNOTES_TEST_CRASH");
+        left = e && *e ? atol(e) : -1;
+    }
+    if (left > 0 && --left == 0)
+        _exit(99);
+}
+
 int write_file_commit(char *tmp)
 {
     size_t n = strlen(tmp);                 /* "<path>.cnotes-tmp" -> "<path>" */
     char *path = xstrndup(tmp, n - strlen(".cnotes-tmp"));
+    cn_crash_point();
     int rc = rename(tmp, path) == 0 ? 0 : -1;
     if (rc != 0)
         unlink(tmp);
+    else
+        fsync_dir(path);
     free(path);
     free(tmp);
     return rc;
+}
+
+/* ---------------------------------------------------------------- journal */
+
+#define JOURNAL_PREFIX ".cnotes-journal-"
+#define JOURNAL_MAGIC "cnotes-journal 1\n"
+
+static void journal_add(Journal *j, char kind, const char *a, const char *b)
+{
+    if (!j->b.len)
+        buf_adds(&j->b, JOURNAL_MAGIC);
+    buf_add(&j->b, &kind, 1);
+    buf_add(&j->b, "", 1);                  /* fields end with a NUL byte */
+    buf_add(&j->b, a, strlen(a) + 1);
+    if (b)
+        buf_add(&j->b, b, strlen(b) + 1);
+}
+
+void journal_commit_note(Journal *j, const char *rel)
+{
+    journal_add(j, 'C', rel, NULL);
+}
+
+void journal_move_note(Journal *j, const char *from_rel, const char *to_rel)
+{
+    journal_add(j, 'M', from_rel, to_rel);
+}
+
+static int lock_fd(int fd)
+{
+    struct flock fl;
+    memset(&fl, 0, sizeof fl);
+    fl.l_type = F_WRLCK;
+    fl.l_whence = SEEK_SET;                 /* l_start 0, l_len 0: the whole file */
+    return fcntl(fd, F_SETLK, &fl);
+}
+
+int journal_begin(const char *root, Journal *j)
+{
+    static unsigned serial;
+    cn_crash_point();
+    journal_add(j, 'E', "", NULL);          /* the end mark: written whole */
+    size_t n = strlen(root) + sizeof JOURNAL_PREFIX + 48;
+    j->path = xmalloc(n);
+    snprintf(j->path, n, "%s/%s%ld-%u", root, JOURNAL_PREFIX, (long)getpid(), serial++);
+    j->fd = open(j->path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    int ok = j->fd >= 0 && lock_fd(j->fd) == 0;
+    for (size_t done = 0; ok && done < j->b.len; ) {
+        ssize_t w = write(j->fd, j->b.s + done, j->b.len - done);
+        if (w < 0 && errno == EINTR)
+            continue;
+        ok = w > 0;
+        if (ok)
+            done += (size_t)w;
+    }
+    ok = ok && fsync(j->fd) == 0 && fsync_dir(j->path) == 0;
+    if (!ok) {
+        int e = errno;
+        if (j->fd >= 0) {
+            unlink(j->path);
+            close(j->fd);
+        }
+        free(j->path);
+        j->path = NULL;
+        buf_free(&j->b);
+        errno = e;
+        return -1;
+    }
+    cn_crash_point();
+    return 0;
+}
+
+void journal_end(Journal *j)
+{
+    if (j->path) {
+        if (unlink(j->path) == 0)
+            fsync_dir(j->path);
+        close(j->fd);                       /* and its lock */
+        free(j->path);
+        j->path = NULL;
+    }
+    buf_free(&j->b);
+}
+
+/* A note's vault path, as a journal may name it: inside the vault. */
+static int journal_rel_ok(const char *rel)
+{
+    if (!*rel || *rel == '/' || strlen(rel) > 1000)
+        return 0;
+    for (const char *s = rel; ; ) {
+        const char *e = strchr(s, '/');
+        size_t n = e ? (size_t)(e - s) : strlen(s);
+        if (n == 0 || (n == 1 && s[0] == '.') || (n == 2 && s[0] == '.' && s[1] == '.'))
+            return 0;
+        if (!e)
+            return 1;
+        s = e + 1;
+    }
+}
+
+static char *journal_note(const char *root, const char *rel)
+{
+    size_t n = strlen(root) + strlen(rel) + 5;
+    char *p = xmalloc(n);
+    snprintf(p, n, "%s/%s.md", root, rel);
+    return p;
+}
+
+/* Does one step; 1 if it changed something. */
+static int journal_step(const char *root, char kind, const char *a, const char *b)
+{
+    if (!journal_rel_ok(a) || (b && !journal_rel_ok(b)))
+        return 0;
+    char *path = journal_note(root, a);
+    struct stat st;
+    int did = 0;
+    if (kind == 'C') {                      /* its staged text, if still there */
+        char *real = NULL;
+        const char *target = path;
+        if (lstat(path, &st) == 0 && S_ISLNK(st.st_mode) && (real = realpath(path, NULL)))
+            target = real;                  /* as write_file_stage did */
+        size_t tl = strlen(target) + sizeof ".cnotes-tmp";
+        char *tmp = xmalloc(tl);
+        snprintf(tmp, tl, "%s.cnotes-tmp", target);
+        if (lstat(tmp, &st) == 0 && S_ISREG(st.st_mode) && rename(tmp, target) == 0) {
+            fsync_dir(target);
+            did = 1;
+        }
+        free(tmp);
+        free(real);
+    } else {                                /* the note's move, if not done */
+        char *to = journal_note(root, b);
+        if (lstat(path, &st) == 0 && lstat(to, &st) != 0 && rename(path, to) == 0) {
+            fsync_dir(path);
+            fsync_dir(to);
+            did = 1;
+        }
+        free(to);
+    }
+    free(path);
+    return did;
+}
+
+/* One journal's steps, if it was written whole. */
+static size_t journal_replay(const char *root, const char *text, size_t len)
+{
+    size_t ml = strlen(JOURNAL_MAGIC), steps = 0;
+    if (len < ml + 3 || memcmp(text, JOURNAL_MAGIC, ml) != 0 ||
+        memcmp(text + len - 3, "E\0\0", 3) != 0)
+        return 0;                           /* cut short: nothing was changed yet */
+    const char *p = text + ml, *end = text + len;
+    while (p + 2 <= end && p[1] == '\0' && p[0] != 'E') {
+        char kind = p[0];
+        const char *a = p + 2, *ae = memchr(a, '\0', (size_t)(end - a));
+        if (!ae || (kind != 'C' && kind != 'M'))
+            break;
+        const char *b = NULL, *be = ae;
+        if (kind == 'M') {
+            b = ae + 1;
+            be = b < end ? memchr(b, '\0', (size_t)(end - b)) : NULL;
+            if (!be)
+                break;
+        }
+        steps += (size_t)journal_step(root, kind, a, b);
+        p = be + 1;
+    }
+    return steps;
+}
+
+size_t journal_recover(const char *root)
+{
+    DIR *d = opendir(root);
+    if (!d)
+        return 0;
+    size_t steps = 0, pl = strlen(JOURNAL_PREFIX);
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (strncmp(e->d_name, JOURNAL_PREFIX, pl) != 0)
+            continue;
+        size_t n = strlen(root) + strlen(e->d_name) + 2;
+        char *jp = xmalloc(n);
+        snprintf(jp, n, "%s/%s", root, e->d_name);
+        int fd = open(jp, O_RDWR | O_NOFOLLOW | O_CLOEXEC);
+        struct stat st;
+        if (fd >= 0 && lock_fd(fd) == 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode) &&
+            st.st_size < (1 << 24)) {       /* not in use: its cnotes is gone */
+            size_t len = 0;
+            char *text = read_file_len(jp, &len);
+            if (text)
+                steps += journal_replay(root, text, len);
+            free(text);
+            if (unlink(jp) == 0)
+                fsync_dir(jp);
+        }
+        if (fd >= 0)
+            close(fd);
+        free(jp);
+    }
+    closedir(d);
+    if (steps)
+        cn_log("journal: finished an interrupted change (%zu step%s)", steps,
+               steps == 1 ? "" : "s");
+    return steps;
 }
 
 void write_file_discard(char *tmp)

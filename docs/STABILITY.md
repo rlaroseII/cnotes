@@ -52,7 +52,9 @@ These can change in any release, so don't parse them:
 - `cnotes dump`, the log file's lines (`CNOTES_LOG`), error message wording;
 - anything starting with `_` (such as `cnotes _ssh-log`), and the
   `CNOTES_SSH_*` variables cnotes ssh sets for itself;
-- test-only variables (`CNOTES_NOW`, `CNOTES_NO_BUILD`).
+- test-only variables (`CNOTES_NOW`, `CNOTES_NO_BUILD`, `CNOTES_TEST_CRASH`);
+- the journal files (`.cnotes-journal-*`) and temp files (`*.cnotes-tmp`)
+  cnotes keeps in the vault while it changes notes.
 
 ## Releases
 

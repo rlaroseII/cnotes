@@ -266,6 +266,9 @@ void reload(App *a, const char *keep)
     vault_free(&a->vault);
     if (vault_load(&a->vault, a->root) != 0)
         snprintf(a->msg, sizeof a->msg, "cannot reopen vault '%s'", a->root);
+    else if (a->vault.recovered)
+        snprintf(a->msg, sizeof a->msg, "finished a change that was interrupted (%zu file%s)",
+                 a->vault.recovered, a->vault.recovered == 1 ? "" : "s");
     links_add_date_links(&a->vault, a->set->daily_folder, a->set->daily_format);
     vault_exclude(&a->vault, a->set->exclude);
     if (a->trashview)

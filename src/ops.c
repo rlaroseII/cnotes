@@ -92,7 +92,9 @@ static int make_dirs(const char *root, const char *rel, char *err, size_t errlen
         if (*p != '/')
             continue;
         *p = '\0';
-        if (mkdir(full, 0777) != 0 && errno != EEXIST) {
+        if (mkdir(full, 0777) == 0) {
+            fsync_dir(full);                /* the new folder stays */
+        } else if (errno != EEXIST) {
             seterr(err, errlen, "cannot create folder %s: %s", full, strerror(errno));
             free(full);
             return -1;
@@ -121,9 +123,12 @@ int ops_create_note(const char *root, const char *rel, const char *content,
     }
     int ok = content ? fputs(content, f) >= 0
                      : fprintf(f, "# %s\n\n", base_of(rel)) >= 0;
+    ok = fflush(f) == 0 && fsync(fileno(f)) == 0 && ok;
     ok = (fclose(f) == 0) && ok;
     if (!ok)
         seterr(err, errlen, "write failed: %s", path);
+    else
+        fsync_dir(path);
     free(path);
     return ok ? 0 : -1;
 }
@@ -498,6 +503,19 @@ int ops_rename(const Vault *v, size_t idx, const char *raw, int dry_run,
                        v->notes[i].path, strerror(errno));
                 rc = -1;
             }
+        /* Everything new is on disk: a journal of the steps left, so a crash
+         * from here on is finished at the next start instead of leaving
+         * links to a name that does not exist yet. */
+        Journal jn = {0};
+        for (size_t i = 0; i < v->count; i++)
+            if (staged[i])
+                journal_commit_note(&jn, v->notes[i].rel);
+        journal_move_note(&jn, old->rel, rep->new_rel);
+        if (rc == 0 && journal_begin(v->root, &jn) != 0) {
+            seterr(err, errlen, "could not write the journal in %s: %s (nothing was changed)",
+                   v->root, strerror(errno));
+            rc = -1;
+        }
         size_t done = 0;
         for (size_t i = 0; i < v->count && rc == 0; i++) {
             if (!staged[i])
@@ -513,10 +531,16 @@ int ops_rename(const Vault *v, size_t idx, const char *raw, int dry_run,
                 done++;
             }
         }
-        if (rc == 0 && rename(old->path, newpath) != 0) {
-            seterr(err, errlen, "could not rename file: %s", strerror(errno));
-            rc = -1;
+        if (rc == 0) {
+            cn_crash_point();
+            if (rename(old->path, newpath) != 0) {
+                seterr(err, errlen, "could not rename file: %s", strerror(errno));
+                rc = -1;
+            } else {
+                fsync_dir(newpath);
+            }
         }
+        journal_end(&jn);                   /* done, or undone below */
         if (rc != 0) {                      /* put back what was already changed */
             size_t restored = 0;
             for (size_t i = 0; i < v->count; i++) {
@@ -564,6 +588,8 @@ int ops_delete(const Vault *v, const Settings *s, size_t idx, int dry_run,
             seterr(err, errlen, "could not delete %s: %s", n->path, strerror(errno));
             return -1;
         }
+        if (!dry_run)
+            fsync_dir(n->path);
         return 0;
     }
 
@@ -605,6 +631,8 @@ int ops_delete(const Vault *v, const Settings *s, size_t idx, int dry_run,
         free(dest);
         return -1;
     }
+    fsync_dir(n->path);                     /* gone from here, */
+    fsync_dir(dest);                        /* there in .trash */
     free(dest);
     return 0;
 }
@@ -744,6 +772,9 @@ int ops_rename_property(const Vault *v, const char *old, const char *new_name, i
         return -1;
     }
     char *name = xstrndup(new_name, nl);
+    char **fresh = xmalloc((v->count + 1) * sizeof *fresh);
+    memset(fresh, 0, (v->count + 1) * sizeof *fresh);
+    int rc = 0;
     for (size_t i = 0; i < v->count; i++) {
         const Note *n = &v->notes[i];
         const Property *p = props_get(&n->props, old);
@@ -780,23 +811,74 @@ int ops_rename_property(const Vault *v, const char *old, const char *new_name, i
             continue;
         char *disk = read_file(n->path);
         if (!disk || strcmp(disk, n->text) != 0) {
-            snprintf(err, errlen, "%s changed since it was loaded; reload and try again", n->title);
+            snprintf(err, errlen, "%s changed since it was loaded; reload and try again "
+                     "(nothing was changed)", n->title);
             free(disk);
-            free(name);
-            return -1;
+            rc = -1;
+            break;
         }
         Buf b = {0};
         buf_add(&b, disk, (size_t)(line - n->text));
         yaml_key(&b, name);
         buf_adds(&b, disk + (ke - n->text));
-        int rc = write_file_atomic(n->path, b.s, b.len);
-        buf_free(&b);
         free(disk);
-        if (rc != 0) {
-            snprintf(err, errlen, "could not write %s", n->path);
-            free(name);
-            return -1;
+        fresh[i] = buf_take(&b);
+    }
+    /* All or nothing, as a note rename: every changed note is staged, then a
+     * journal, then they replace the notes (finished at the next start if
+     * cnotes stops part way). */
+    char **staged = xmalloc((v->count + 1) * sizeof *staged);
+    memset(staged, 0, (v->count + 1) * sizeof *staged);
+    for (size_t i = 0; i < v->count && rc == 0; i++)
+        if (fresh[i] && !(staged[i] = write_file_stage(v->notes[i].path, fresh[i],
+                                                         strlen(fresh[i])))) {
+            snprintf(err, errlen, "could not write %s (nothing was changed)", v->notes[i].path);
+            rc = -1;
         }
+    Journal jn = {0};
+    for (size_t i = 0; i < v->count; i++)
+        if (staged[i])
+            journal_commit_note(&jn, v->notes[i].rel);
+    if (rc == 0 && jn.b.len && journal_begin(v->root, &jn) != 0) {
+        snprintf(err, errlen, "could not write the journal in %s (nothing was changed)", v->root);
+        rc = -1;
+    }
+    char *committed = xmalloc(v->count + 1);
+    memset(committed, 0, v->count + 1);
+    for (size_t i = 0; i < v->count && rc == 0; i++) {
+        char *t = staged[i];
+        staged[i] = NULL;
+        if (t && write_file_commit(t) != 0) {
+            snprintf(err, errlen, "could not replace %s", v->notes[i].path);
+            rc = -1;
+        } else if (t) {
+            committed[i] = 1;
+        }
+    }
+    journal_end(&jn);                       /* done, or undone here: */
+    size_t lost = 0;
+    for (size_t i = 0; i < v->count; i++) {
+        write_file_discard(staged[i]);
+        if (rc != 0 && committed[i] &&
+            write_file_atomic(v->notes[i].path, v->notes[i].text, strlen(v->notes[i].text)) != 0)
+            lost++;
+    }
+    if (rc != 0) {
+        size_t el = strlen(err);
+        if (lost)
+            snprintf(err + el, errlen - el, " (%zu note%s could not be put back)", lost,
+                     lost == 1 ? "" : "s");
+        else if (!strstr(err, "nothing was changed"))
+            snprintf(err + el, errlen - el, " (nothing was changed)");
+    }
+    for (size_t i = 0; i < v->count; i++)
+        free(fresh[i]);
+    free(fresh);
+    free(staged);
+    free(committed);
+    if (rc != 0) {
+        free(name);
+        return -1;
     }
     if (rename_in_types(v, old, name, dry_run) != 0) {
         snprintf(err, errlen, "could not update .obsidian/types.json");
@@ -950,6 +1032,8 @@ int ops_restore(const char *root, const char *trash_rel, const char *as,
         if (rename(from, to) != 0) {
             seterr(err, errlen, "could not restore %s: %s", trash_rel, strerror(errno));
         } else {
+            fsync_dir(to);
+            fsync_dir(from);
             prune_trash_dirs(root, trash_rel);
             rc = 0;
         }
@@ -973,7 +1057,7 @@ int ops_trash_purge(const char *root, const char *trash_rel, char *err, size_t e
     if (rc != 0)
         seterr(err, errlen, "could not delete %s: %s", trash_rel, strerror(errno));
     else
-        prune_trash_dirs(root, trash_rel);
+        fsync_dir(path), prune_trash_dirs(root, trash_rel);
     free(path);
     return rc ? -1 : 0;
 }

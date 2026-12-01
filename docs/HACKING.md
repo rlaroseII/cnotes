@@ -84,12 +84,32 @@ re-encoded with `md_encode`.
 ### Changing notes on disk
 
 All writes go through `write_file_atomic` (util.c). It writes a temporary
-file, flushes it to disk, then renames it over the note, keeping the
-note's permissions. A note is never half-written. When several notes must
-change together (`ops_rename`), use its two halves: `write_file_stage`
-every file first, then `write_file_commit` them, and on any failure
-`write_file_discard` the rest and write the old text back to those already
-committed.
+file, flushes it to disk, renames it over the note (keeping the note's
+permissions), then flushes the folder, so the rename itself survives a
+power cut. A note is never half-written. Anything else that creates,
+renames or removes a file calls `fsync_dir` after it for the same reason.
+
+When several notes must change together (`ops_rename`,
+`ops_rename_property`), use the two halves and a journal:
+
+1. `write_file_stage` every new text (each is flushed to disk);
+2. record the steps (`journal_commit_note`, `journal_move_note`) and
+   `journal_begin`, which writes `.cnotes-journal-PID-N` in the vault and
+   holds a lock on it;
+3. `write_file_commit` each, do the move, then `journal_end`.
+
+If cnotes stops between 2 and 3, the next `vault_load` finds the journal
+unlocked and finishes it (`journal_recover`): every staged text was
+already complete, so going forward is always safe. A journal still locked
+belongs to a cnotes that is running, and is left alone. On a failure while
+running (not a crash), end the journal, `write_file_discard` the rest and
+write the old text back to those already committed.
+
+`tests/test_crash.sh` stops each multi-file change at every step
+(`CNOTES_TEST_CRASH=N` makes the Nth `cn_crash_point` exit), opens the
+vault again and checks it is either untouched or fully changed. A new
+multi-file change needs `cn_crash_point` between its steps and a line in
+that test.
 
 **Before rewriting a note, read it from disk again and compare it with the
 text that was loaded.** The terminal UI can stay open for hours while
@@ -134,6 +154,7 @@ and from the project root, after `make debug`:
 |---|---|---|
 | `tests/unit.c` (via `make test`) | the core, function by function | |
 | `tests/test_core.sh` (via `make test`) | every command, its output and exit code | |
+| `sh tests/test_crash.sh` | a rename stopped at every step, then reopened: never half done (part of `make test`) | |
 | `python3 tests/drive_tui.py` | the UI through a pseudo-terminal, screen read back with pyte | `pip install pyte` |
 | `python3 tests/test_guide.py` | that every example in docs/GUIDE.md works as written | pyte |
 | `python3 tests/test_vim.py` | the Vim plugin, typed into a real Vim | vim |
@@ -238,7 +259,7 @@ that reason.
 
 **Rewriting notes:** see "Changing notes on disk" above. Read the note from
 disk again, compare it with the loaded text, and write with
-`write_file_atomic`.
+`write_file_atomic`; several notes at once, with a journal.
 
 ## Releasing
 

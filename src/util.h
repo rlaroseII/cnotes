@@ -28,6 +28,8 @@ void iv_free(IdxVec *v);
 
 /* Reads a whole file into a malloc'd, NUL-terminated buffer (NULL on error). */
 char *read_file(const char *path);
+/* read_file that also gives the length (the file may hold NUL bytes). */
+char *read_file_len(const char *path, size_t *len);
 
 /*
  * Decodes the UTF-8 character at s into *cp and returns its length in bytes
@@ -78,6 +80,41 @@ int write_file_atomic(const char *path, const char *data, size_t len);
 char *write_file_stage(const char *path, const char *data, size_t len);
 int write_file_commit(char *tmp);
 void write_file_discard(char *tmp);
+
+/* Flushes the folder that holds `path` to disk, so a file just created,
+ * renamed or removed there stays that way after a power cut (the file's own
+ * data being on disk is not enough). 0, or -1; filesystems that cannot do
+ * it count as done. write_file_commit and write_file_atomic call it. */
+int fsync_dir(const char *path);
+
+/* A change to several files that must happen whole. Record each step,
+ * journal_begin once every new text is staged (write_file_stage), then do
+ * the steps in order and journal_end. If cnotes stops in between (a crash,
+ * a power cut), the journal (.cnotes-journal-* in the vault) is on disk,
+ * and journal_recover, which vault_load runs, finishes the steps: every
+ * staged text was complete before the journal was written, so going forward
+ * is always safe. Each change has its own journal, locked while its cnotes
+ * runs, so recovery never touches another cnotes's change in progress; a
+ * journal cut short while being written (no end mark) is only removed, as
+ * nothing had been changed yet. Paths are notes' vault paths (Note.rel);
+ * a journal never makes cnotes touch anything outside the vault. */
+typedef struct {
+    Buf b;
+    char *path;             /* while it is on disk */
+    int fd;                 /* open, holding its lock */
+} Journal;
+void journal_commit_note(Journal *j, const char *rel);  /* a staged text replaces rel */
+void journal_move_note(Journal *j, const char *from_rel, const char *to_rel);
+int journal_begin(const char *root, Journal *j);         /* 0, or -1 */
+void journal_end(Journal *j);                            /* removes it; frees j */
+/* Finishes the journals left by interrupted changes; returns how many steps
+ * that took (0: there were none). */
+size_t journal_recover(const char *root);
+
+/* Tests only: with CNOTES_TEST_CRASH=N, the Nth crash point exits at once
+ * (status 99), as a crash would, so tests can stop cnotes between any two
+ * steps of a change. Without it, nothing happens. */
+void cn_crash_point(void);
 
 /* Text from notes made safe to print on a terminal: control characters
  * (other than tab and newline), DEL and the C1 controls U+0080-U+009F

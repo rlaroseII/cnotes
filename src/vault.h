@@ -52,6 +52,7 @@ typedef struct {
     StrVec ptype_names;          /* property types set in Obsidian (types.json) */
     IdxVec ptype_kinds;          /* PROP_* for each */
     unsigned long long stamp;    /* vault_fingerprint when loaded */
+    size_t recovered;            /* steps of an interrupted change finished on load */
 } Vault;
 
 /* Recursively loads every .md file under `root`, skipping hidden entries

@@ -18,6 +18,25 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - `cnotes restore` and `cnotes done` take `--json`, like the other
   commands.
 
+### Fixed
+- Data safety: after writing a note, cnotes now also flushes its folder,
+  so the change survives a power cut (before, the file's data was on disk
+  but the rename that put it in place could be lost). The same goes for
+  new notes and folders, deleting, the trash and restoring.
+- Data safety: a rename (of a note, or of a property) that cnotes was
+  stopped in the middle of (a crash, a power cut, `kill -9`) could leave
+  some notes linking to the new name and others to the old. Each now keeps
+  a journal while it changes the files; the next cnotes to open the vault
+  finishes it and says "finished a change that was interrupted".
+  `tests/test_crash.sh` stops each one at every step to check.
+- Renaming a property is all or nothing, like renaming a note: if one note
+  changed on disk since it was read, nothing is changed (before, the notes
+  before it were already rewritten).
+- `cnotes ssh` updates the host note from what is on disk, not from the
+  copy read when it started.
+- Temporary files left by a write that never finished (`*.md.cnotes-tmp`)
+  are removed when the vault is opened, once they are an hour old.
+
 ### Changed
 - Building with your own `CFLAGS` or `CPPFLAGS` (as packagers do) keeps
   the flags cnotes needs (`-std=c11`, `-D_POSIX_C_SOURCE`, the

@@ -56,13 +56,14 @@ debug: CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -O0 -g -fsanitize=address,unde
 debug: LDFLAGS += -fsanitize=address,undefined
 debug: clean cnotes
 
-# Unit tests (core only, sanitizers on) plus CLI tests: make test
+# Unit tests (core only, sanitizers on), CLI tests and crash safety: make test
 test:
 	$(CC) -std=c11 -Wall -Wextra -Wpedantic -O0 -g -fsanitize=address,undefined \
 	    -Werror=implicit-function-declaration \
 	    -D_POSIX_C_SOURCE=200809L -Isrc -o tests/unit tests/unit.c $(CORE)
 	./tests/unit
 	sh tests/test_core.sh
+	CNOTES_NO_BUILD=1 sh tests/test_crash.sh
 
 # Release files from the committed tree (see docs/HACKING.md, Releasing):
 # the source tarball, its SBOM (SPDX), and SHA256SUMS. make dist checks

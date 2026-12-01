@@ -111,6 +111,9 @@ static int open_vault(Vault *v, const char *root, const Settings *s)
         fprintf(stderr, "cnotes: cannot open vault '%s'\n", root);
         return -1;
     }
+    if (v->recovered)
+        fprintf(stderr, "cnotes: finished a change that was interrupted (%zu file%s)\n",
+                v->recovered, v->recovered == 1 ? "" : "s");
     links_add_date_links(v, s->daily_folder, s->daily_format);
     if (vault_exclude(v, s->exclude) > 0)
         fprintf(stderr, "cnotes: an excluded-files pattern is not a valid regular expression\n");
@@ -1548,7 +1551,12 @@ static int ssh_note_visit(const Vault *v, const Visit *w)
         buf_adds(&body, "]]\n");
     }
     long idx = vault_find_rel(v, w->rel);
-    char *text;
+    char *text, *disk = NULL;
+    if (idx >= 0) {                         /* as it is now, not as loaded */
+        char *path = ops_note_path(v->root, w->rel);
+        disk = read_file(path);
+        free(path);
+    }
     if (idx < 0) {
         Buf n = {0};
         buf_adds(&n, "---\nhost: ");
@@ -1560,7 +1568,8 @@ static int ssh_note_visit(const Vault *v, const Visit *w)
         buf_adds(&n, "\n");
         text = buf_take(&n);
     } else {
-        text = hosts_set_prop(v->notes[idx].text, "last_connected", w->iso);
+        text = hosts_set_prop(disk ? disk : v->notes[idx].text, "last_connected", w->iso);
+        free(disk);
     }
     char *with = hosts_add_visit(text, w->heading.s, body.s);
     free(text);

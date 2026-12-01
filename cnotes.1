@@ -678,6 +678,11 @@ is used if installed, else
 .BR vi .
 .SH FILES
 .TP
+.I VAULT/.cnotes\-journal\-*
+While a rename changes several notes, the steps still to do.
+If cnotes stops part way (a crash, a power cut), the next cnotes to open
+the vault finishes them and says so; the file is then removed.
+.TP
 .I ~/.config/cnotes/config
 Configuration file
 .RB ( $XDG_CONFIG_HOME/cnotes/config

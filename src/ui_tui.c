@@ -46,7 +46,10 @@ static int app_open(App *a, const char *root, const Settings *set)
     }
     char due[96];
     due_summary(a, due, sizeof due);
-    if (due[0])
+    if (a->vault.recovered)
+        snprintf(a->msg, sizeof a->msg, "finished a change that was interrupted (%zu file%s)",
+                 a->vault.recovered, a->vault.recovered == 1 ? "" : "s");
+    else if (due[0])
         snprintf(a->msg, sizeof a->msg, "%s: press a to see them", due);
     return 0;
 }

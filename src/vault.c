@@ -8,6 +8,8 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
 
 #include "json.h"
 #include "links.h"
@@ -426,6 +428,17 @@ static void add_note(Vault *v, char *path, const char *filename)
 #define MAX_DEPTH 128                       /* folders deeper are not read */
 #define MAX_NOTE_BYTES (64L << 20)          /* larger .md files: not notes */
 
+/* A temp file of write_file_stage's more than an hour old: what was being
+ * written then never replaced its note (cnotes stopped first), and the
+ * journal, if any, has already been finished. A fresh one may be another
+ * cnotes writing right now, so it is left alone. */
+static int is_stale_tmp(const char *name, const struct stat *st)
+{
+    size_t n = strlen(name), t = strlen(".md.cnotes-tmp");
+    return n > t && strcmp(name + n - t, ".md.cnotes-tmp") == 0 &&
+           st->st_mtime < time(NULL) - 3600;
+}
+
 static void scan_dir(Vault *v, const char *dir, int depth)
 {
     DIR *d = depth < MAX_DEPTH ? opendir(dir) : NULL;
@@ -445,6 +458,9 @@ static void scan_dir(Vault *v, const char *dir, int depth)
         } else if (ok && S_ISREG(st.st_mode) && has_md_ext(e->d_name) &&
                    st.st_size <= MAX_NOTE_BYTES) {
             add_note(v, path, e->d_name);   /* takes ownership of path */
+        } else if (ok && S_ISREG(st.st_mode) && is_stale_tmp(e->d_name, &st)) {
+            unlink(path);                   /* left by a write that never finished */
+            free(path);
         } else {
             if (ok && S_ISREG(st.st_mode))
                 sv_push(&v->attachments, xstrdup(rel_of(v, path)));
@@ -547,6 +563,7 @@ int vault_load(Vault *v, const char *root)
     if (stat(root, &st) != 0 || !S_ISDIR(st.st_mode))
         return -1;
     v->root = xstrdup(root);
+    v->recovered = journal_recover(root);   /* a change cut short: finish it */
     v->stamp = vault_fingerprint(root);     /* before reading: a change made */
     scan_dir(v, root, 0);                      /* meanwhile shows up next time */
     if (v->count > 1)
