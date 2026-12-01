@@ -93,7 +93,11 @@ char *read_file_len(const char *path, size_t *len_out)
     if (!f)
         return NULL;
 
-    size_t cap = 4096, len = 0;
+    /* As big as the file says it is, so a vault of small notes does not keep
+     * a mostly empty buffer per note; it still grows if the file does. */
+    struct stat st;
+    size_t cap = fstat(fileno(f), &st) == 0 && S_ISREG(st.st_mode) && st.st_size >= 0
+                 ? (size_t)st.st_size + 2 : 4096, len = 0;
     char *buf = xmalloc(cap);
     for (;;) {
         size_t n = fread(buf + len, 1, cap - len - 1, f);
@@ -112,6 +116,8 @@ char *read_file_len(const char *path, size_t *len_out)
         return NULL;
     }
     buf[len] = '\0';
+    if (cap - len > 4096)                   /* it shrank while being read */
+        buf = xrealloc(buf, len + 1);
     if (len_out)
         *len_out = len;
     return buf;
@@ -252,7 +258,7 @@ char *write_file_stage(const char *path_in, const char *data, size_t len)
         mode = 0666 & ~mask;
     }
     ok = ok && fchmod(fd, mode) == 0;
-    ok = ok && fsync(fd) == 0;              /* on disk before it replaces the old */
+    ok = ok && cn_fsync(fd) == 0;           /* on disk before it replaces the old */
     ok = (close(fd) == 0) && ok;
     free(real);
     if (!ok) {
@@ -261,6 +267,15 @@ char *write_file_stage(const char *path_in, const char *data, size_t len)
         return NULL;
     }
     return tmp;
+}
+
+int cn_fsync(int fd)
+{
+#ifdef F_FULLFSYNC
+    if (fcntl(fd, F_FULLFSYNC) == 0)
+        return 0;                           /* (else the filesystem cannot: fsync) */
+#endif
+    return fsync(fd);
 }
 
 int fsync_dir(const char *path)
@@ -276,7 +291,7 @@ int fsync_dir(const char *path)
     free(dir);
     if (fd < 0)
         return -1;
-    int rc = fsync(fd);
+    int rc = cn_fsync(fd);
     if (rc != 0 && (errno == EINVAL || errno == EROFS || errno == EBADF))
         rc = 0;                             /* the filesystem cannot: nothing to do */
     close(fd);
@@ -364,7 +379,7 @@ int journal_begin(const char *root, Journal *j)
         if (ok)
             done += (size_t)w;
     }
-    ok = ok && fsync(j->fd) == 0 && fsync_dir(j->path) == 0;
+    ok = ok && cn_fsync(j->fd) == 0 && fsync_dir(j->path) == 0;
     if (!ok) {
         int e = errno;
         if (j->fd >= 0) {
@@ -650,6 +665,31 @@ int str_icmp(const char *a, const char *b)
     }
 }
 
+char *str_fold_key(const char *s)
+{
+    Buf b = {0};
+    for (unsigned x; (x = next_fold(&s)) != 0; ) {
+        /* UTF-8's byte order is code point order; the 4-byte form also holds
+         * UTF8_INVALID + byte (above U+10FFFF), which str_icmp ranks last too */
+        unsigned char e[4];
+        size_t n;
+        if (x < 0x80) {
+            e[0] = (unsigned char)x, n = 1;
+        } else if (x < 0x800) {
+            e[0] = (unsigned char)(0xC0 | x >> 6), e[1] = (unsigned char)(0x80 | (x & 0x3F)), n = 2;
+        } else if (x < 0x10000) {
+            e[0] = (unsigned char)(0xE0 | x >> 12), e[1] = (unsigned char)(0x80 | (x >> 6 & 0x3F));
+            e[2] = (unsigned char)(0x80 | (x & 0x3F)), n = 3;
+        } else {
+            e[0] = (unsigned char)(0xF0 | x >> 18), e[1] = (unsigned char)(0x80 | (x >> 12 & 0x3F));
+            e[2] = (unsigned char)(0x80 | (x >> 6 & 0x3F)), e[3] = (unsigned char)(0x80 | (x & 0x3F));
+            n = 4;
+        }
+        buf_add(&b, (const char *)e, n);
+    }
+    return b.s ? buf_take(&b) : xstrdup("");
+}
+
 int str_ieq(const char *a, const char *b)
 {
     return str_icmp(a, b) == 0;
@@ -692,7 +732,14 @@ const char *str_ifind(const char *h, const char *q, size_t *len)
     unsigned first = next_fold(&q1);
     for (const char *p = h; *p; ) {
         const char *s = p;
-        unsigned c = next_fold(&s);
+        unsigned char ch = (unsigned char)*p;
+        unsigned c;
+        if (ch < 0x80) {                    /* ASCII folds to itself, A-Z to a-z */
+            c = ch >= 'A' && ch <= 'Z' ? ch + 32u : ch;   /* (other bytes may fold */
+            s = p + 1;                                      /* to ASCII: K, so */
+        } else {                                            /* they are decoded) */
+            c = next_fold(&s);
+        }
         if (c == first) {
             const char *a = s, *b = q1;
             for (;;) {

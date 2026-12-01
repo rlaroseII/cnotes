@@ -279,6 +279,47 @@ If a pattern is not valid, cnotes ssh does not record, and
 .B c
 does not capture.
 .TP
+.B theme
+.B colorblind
+draws without telling red from green (missing links in magenta, code in
+blue);
+.B mono
+uses no colour at all. Both also mark missing links in words, "(missing)",
+so nothing depends on colour alone.
+.TP
+.B key
+.I FROM TO
+makes the key
+.I FROM
+do what
+.I TO
+does in cnotes, in the lists and the preview (not while typing in a
+prompt). A key is one character,
+.BI ^ X
+for Ctrl-X, or one of
+.BR space ,
+.BR tab ,
+.BR shift\-tab ,
+.BR enter ,
+.BR esc ,
+.BR backspace ,
+.BR delete ,
+.BR insert ,
+.BR up ,
+.BR down ,
+.BR left ,
+.BR right ,
+.BR pgup ,
+.BR pgdn ,
+.BR home ,
+.BR end ,
+.BR f1 \(en f12 .
+For example
+.B key = ^n down
+and
+.B key = ^p up
+move with Ctrl-N and Ctrl-P.
+.TP
 .B ssh_runbooks\fR, \fPssh_capture
 .B off
 turns
@@ -634,6 +675,8 @@ ssh_folder        = hosts         # cnotes ssh: a note per host
 ssh_command       = ssh           # what cnotes ssh runs
 ssh_record        = off           # record cnotes ssh sessions
 ssh_side          = right         # the session right of cnotes, or left
+theme             = default       # or colorblind, mono (no colour)
+key               = J j           # J does what j does; may repeat
 ssh_runbooks      = on            # off: ! never sends a note's commands
 ssh_capture       = on            # off: c never saves the screen
 ssh_redact_builtin = on           # hide passwords, keys, tokens when saving
@@ -684,6 +727,12 @@ on or off to match.
 A file to append a debugging log to: the terminal and mouse cnotes found,
 mouse reports, keys other than letters, and the programs it ran with how
 they ended. Unset: no log.
+.TP
+.B NO_COLOR
+Set and not empty: the terminal UI uses no colour
+.RB ( "theme = mono" ),
+unless the settings choose a
+.BR theme .
 .TP
 .B CNOTES_NOW
 A Unix time to use as the current time, for tests.

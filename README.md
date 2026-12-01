@@ -243,6 +243,8 @@ named by `$CNOTES_CONFIG`). `key = value`, `#` comments:
     ssh_command       = ssh             # what cnotes ssh runs
     ssh_record        = off             # record sessions (or --record each time)
     ssh_side          = right           # the session right of the notes, or left
+    theme             = default         # or colorblind, mono (no colour; also NO_COLOR=1)
+    key               = ^n down         # remap a key (may repeat)
     ssh_runbooks      = on              # off: ! never sends a note's commands
     ssh_capture       = on              # off: c never saves the screen
     ssh_redact_builtin = on             # hide passwords, keys, tokens in what is saved

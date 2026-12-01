@@ -395,7 +395,7 @@ static void parse_links(Note *n)
             continue;
         }
         if (n->nrefs == cap) {
-            cap = cap ? cap * 2 : 8;
+            cap = cap ? cap * 2 : 4;
             n->refs = xrealloc(n->refs, cap * sizeof *n->refs);
         }
         n->refs[n->nrefs++] = (LinkRef){ link, an, embed, 0 };
@@ -470,11 +470,36 @@ static void scan_dir(Vault *v, const char *dir, int depth)
     closedir(d);
 }
 
-static int cmp_note(const void *a, const void *b)
+/* Notes sort by title ignoring case (str_icmp), then by path. Each title is
+ * folded once (str_fold_key) rather than at every comparison, which was a
+ * fifth of loading a large vault. */
+typedef struct {
+    char *key;
+    const Note *n;
+} SortKey;
+
+static int cmp_key(const void *a, const void *b)
 {
-    const Note *x = a, *y = b;
-    int c = str_icmp(x->title, y->title);
-    return c ? c : strcmp(x->rel, y->rel);
+    const SortKey *x = a, *y = b;
+    int c = strcmp(x->key, y->key);
+    return c ? c : strcmp(x->n->rel, y->n->rel);
+}
+
+static void sort_notes(Vault *v)
+{
+    SortKey *k = xmalloc(v->count * sizeof *k);
+    for (size_t i = 0; i < v->count; i++)
+        k[i] = (SortKey){ str_fold_key(v->notes[i].title), &v->notes[i] };
+    qsort(k, v->count, sizeof *k, cmp_key);
+    Note *sorted = xmalloc(v->count * sizeof *sorted);
+    for (size_t i = 0; i < v->count; i++) {
+        sorted[i] = *k[i].n;
+        free(k[i].key);
+    }
+    free(k);
+    free(v->notes);
+    v->notes = sorted;
+    v->cap = v->count;
 }
 
 /* .obsidian/types.json: {"types": {"due": "date", "cast": "multitext"}} */
@@ -566,8 +591,12 @@ int vault_load(Vault *v, const char *root)
     v->recovered = journal_recover(root);   /* a change cut short: finish it */
     v->stamp = vault_fingerprint(root);     /* before reading: a change made */
     scan_dir(v, root, 0);                      /* meanwhile shows up next time */
+    if (v->count && v->count < v->cap) {    /* the doubling's room, given back */
+        v->notes = xrealloc(v->notes, v->count * sizeof *v->notes);
+        v->cap = v->count;
+    }
     if (v->count > 1)
-        qsort(v->notes, v->count, sizeof *v->notes, cmp_note);
+        sort_notes(v);
 
     for (size_t i = 1; i < v->count; i++)
         if (str_ieq(v->notes[i].title, v->notes[i - 1].title))

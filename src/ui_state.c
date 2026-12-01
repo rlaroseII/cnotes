@@ -311,14 +311,18 @@ long long now_ms(void)
 /* Every two seconds or so while no key is pressed: if the vault's files changed
  * (in Obsidian, an editor, a sync), and have stopped changing for a check
  * (a file being written, such as an SSH recording, waits), reloads, keeping
- * the note, the pane and the place in it. */
+ * the note, the pane and the place in it. A check looks at every file, so
+ * in a very large vault they come less often: at least 100 times as long
+ * apart as one takes, which keeps waiting to about 1% of a CPU. */
 int check_disk(App *a)
 {
     long long t = now_ms();
-    if (t - a->disk_checked < 2000)
+    long long every = a->disk_cost * 100 > 2000 ? a->disk_cost * 100 : 2000;
+    if (t - a->disk_checked < every)
         return 0;
-    a->disk_checked = t;
     unsigned long long s = vault_fingerprint(a->root);
+    a->disk_checked = now_ms();
+    a->disk_cost = a->disk_checked - t;
     if (s == a->vault.stamp || s != a->disk_seen) {
         a->disk_seen = s;                   /* as loaded, or still changing */
         return 0;

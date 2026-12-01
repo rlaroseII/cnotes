@@ -47,6 +47,9 @@ size_t utf8_decode(const char *s, unsigned *cp);
  */
 unsigned fold_cp(unsigned cp);                   /* folded code point */
 int str_icmp(const char *a, const char *b);      /* <0, 0, >0 */
+/* A sort key: strcmp of two keys orders as str_icmp of their strings, so a
+ * sort can fold each string once instead of at every comparison. */
+char *str_fold_key(const char *s);
 int str_ieq(const char *a, const char *b);
 int str_ieq_n(const char *a, size_t alen, const char *b);
 int str_istarts(const char *s, const char *prefix, size_t *len);
@@ -80,6 +83,10 @@ int write_file_atomic(const char *path, const char *data, size_t len);
 char *write_file_stage(const char *path, const char *data, size_t len);
 int write_file_commit(char *tmp);
 void write_file_discard(char *tmp);
+
+/* fsync, all the way to the disk: on macOS plain fsync leaves the data in
+ * the drive's cache, so this asks for F_FULLFSYNC where there is one. */
+int cn_fsync(int fd);
 
 /* Flushes the folder that holds `path` to disk, so a file just created,
  * renamed or removed there stays that way after a power cut (the file's own

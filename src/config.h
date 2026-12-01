@@ -46,6 +46,9 @@ typedef struct {
     int  auto_reload;            /* the UI reloads when files change on disk */
     char exclude[2048];          /* excluded files: patterns, one per line
                                   * ("Archive/" a path start, "/regex/") */
+    int  theme;                  /* THEME_DEFAULT, THEME_COLORBLIND or THEME_MONO */
+    int  theme_chosen;           /* set in a file (else NO_COLOR picks mono) */
+    char keys[1024];             /* key remaps, "FROM TO" one per line (the UI reads them) */
     int  ssh_runbooks;           /* ! sends a note's commands to the session */
     int  ssh_capture;            /* c copies the session's screen into the note */
     int  ssh_redact_builtin;    /* hide passwords, keys, tokens in recordings, c */
@@ -60,6 +63,10 @@ typedef struct {
 /* How the preview shows a note's properties (Obsidian's "Properties in
  * document" option): a table at the top, not at all, or the YAML as is. */
 enum { PROPS_VISIBLE, PROPS_HIDDEN, PROPS_SOURCE };
+
+/* The terminal UI's colours: the usual ones; one that avoids telling red
+ * from green and marks missing links in words too; or none at all. */
+enum { THEME_DEFAULT, THEME_COLORBLIND, THEME_MONO };
 
 void settings_defaults(Settings *s);
 

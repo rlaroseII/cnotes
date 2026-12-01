@@ -59,6 +59,8 @@ static const char *const HELP[] = {
 };
 
 int g_hit_attr = A_REVERSE;      /* how search matches are shown */
+int g_theme = THEME_DEFAULT;     /* as in effect (NO_COLOR, the terminal) */
+int g_color;                     /* colours are on */
 
 int g_gutter;                    /* the line-number gutter's width, 0 for none */
 const IdxVec *g_lnum;            /* file line of each preview line; NULL: k+1 */
@@ -423,8 +425,9 @@ static const char *label_link(const App *a, size_t i, int *style)
     long t = r->link == LINKREF_SELF ? 0 : n->link_idx[r->link];
     *style = t == LINK_MISSING ? STYLE_MISSING
            : t == LINK_ATTACHMENT ? STYLE_ATTACH : STYLE_PLAIN;
-    snprintf(buf, sizeof buf, "%s%s%s", r->link == LINKREF_SELF ? "" : n->links.items[r->link],
-             r->anchor ? "#" : "", r->anchor ? r->anchor : "");
+    snprintf(buf, sizeof buf, "%s%s%s%s", r->link == LINKREF_SELF ? "" : n->links.items[r->link],
+             r->anchor ? "#" : "", r->anchor ? r->anchor : "",
+             t == LINK_MISSING && g_theme != THEME_DEFAULT ? "  (missing)" : "");
     return buf;
 }
 
@@ -733,7 +736,7 @@ static void draw_text_pane(App *a, const IdxVec *hits, int y0, int x0, int w, in
         for (size_t r = first; r <= last; r++)
             if (r >= a->pscroll && r < a->pscroll + (size_t)h)
                 mvchgat(y0 + (int)(r - a->pscroll), x0, w,
-                        has_colors() ? A_NORMAL : A_UNDERLINE, has_colors() ? CP_KEPT : 0, NULL);
+                        g_color ? A_NORMAL : A_UNDERLINE, g_color ? CP_KEPT : 0, NULL);
     }
     size_t lo = a->cur, hi = a->cur;
     if (a->selecting) {

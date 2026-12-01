@@ -8,6 +8,17 @@ override CPPFLAGS += -D_POSIX_C_SOURCE=200809L -MMD -MP -DCNOTES_SYSCONFDIR='"$(
 override CFLAGS   += -std=c11 -Werror=implicit-function-declaration
 LDLIBS   += -lncursesw
 
+# macOS: its own extensions (funopen), and Homebrew's ncurses (the system's
+# is too old), found with brew or given: make NCURSES_PREFIX=/path
+ifeq ($(shell uname -s),Darwin)
+override CPPFLAGS += -D_DARWIN_C_SOURCE
+NCURSES_PREFIX ?= $(shell brew --prefix ncurses 2>/dev/null)
+ifneq ($(NCURSES_PREFIX),)
+override CPPFLAGS += -I$(NCURSES_PREFIX)/include
+override LDFLAGS  += -L$(NCURSES_PREFIX)/lib
+endif
+endif
+
 VERSION := $(shell sed -n 's/^\#define VERSION "\(.*\)"/\1/p' src/main.c)
 
 PREFIX   ?= /usr/local
@@ -140,9 +151,18 @@ fuzz:
 coverage:
 	$(MAKE) clean
 	$(MAKE) CFLAGS="-std=c11 -O0 -g --coverage -DCNOTES_TEST_HOOKS" LDFLAGS="--coverage" cnotes
+	# the unit tests and a fuzz run count too: linked to the same objects
+	$(CC) -std=c11 -O0 -g --coverage -D_POSIX_C_SOURCE=200809L -Isrc -o tests/unit \
+	    tests/unit.c $(CORE:.c=.o)
+	./tests/unit
+	$(CC) -std=c11 -O0 -g --coverage -D_POSIX_C_SOURCE=200809L -Isrc -o tests/fuzz \
+	    tests/fuzz.c $(CORE:.c=.o)
+	./tests/fuzz 3000 1 >/dev/null
 	CNOTES_NO_BUILD=1 sh tests/test_core.sh
 	CNOTES_NO_BUILD=1 sh tests/test_crash.sh
+	CNOTES_NO_BUILD=1 sh tests/test_policy.sh
 	-python3 tests/drive_tui.py
+	-python3 tests/test_access.py
 	-python3 tests/test_ssh.py
 	-python3 tests/test_mouse.py
 	@gcov -n -o src $(SRC) 2>/dev/null | awk '/^File/{f=$$2; next} /^Lines/ && f {print f, $$2, $$3, $$4; f=""}' | \

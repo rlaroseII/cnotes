@@ -125,7 +125,7 @@ static char *scalar(const char *s, size_t n, int *quoted)
 static Property *new_prop(PropVec *p, const char *name, size_t nl, size_t line)
 {
     if (p->len == p->cap) {
-        p->cap = p->cap ? p->cap * 2 : 8;
+        p->cap = p->cap ? p->cap * 2 : 2;  /* most notes have one or two */
         p->items = xrealloc(p->items, p->cap * sizeof *p->items);
     }
     Property *x = &p->items[p->len++];

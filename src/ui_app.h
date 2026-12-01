@@ -90,6 +90,7 @@ typedef struct {
     int ment_due;             /* unlinked mentions not yet found for this note */
     long long disk_checked;   /* auto_reload: when the files were last looked at, */
     unsigned long long disk_seen; /* and what vault_fingerprint said then */
+    long long disk_cost;      /* how long that took, in ms */
     int msel, mdrag;        /* the mouse: text selected in the preview, and dragging */
     size_t manchor, mlo, mhi; /*   where the drag began; the selection, both ends in */
     long long mlast_ms;     /*   the last click, for double-clicks */
@@ -119,6 +120,8 @@ typedef struct {
 #define PROP_NAME_END '\x03'
 
 extern int g_hit_attr;              /* ui_draw.c: how search matches are shown */
+extern int g_theme;                 /* ui_draw.c: THEME_*, as in effect */
+extern int g_color;                 /* ui_draw.c: colours are on */
 extern int g_gutter;                /* ui_draw.c: line-number gutter, while drawing */
 extern const IdxVec *g_lnum;
 extern int g_mouse;                 /* ui_notes.c: the mouse is on */

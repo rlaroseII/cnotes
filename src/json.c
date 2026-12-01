@@ -78,6 +78,8 @@ static int parse_string(Parser *s, Buf *b)
                 buf_add(b, "", 0);  /* an empty string still gets a buffer */
             return 0;
         }
+        if ((unsigned char)c < 0x20)
+            return -1;                      /* a raw control character: not JSON */
         if (c != '\\') {
             if (b)
                 buf_add(b, s->p, 1);
@@ -397,10 +399,13 @@ static int build(Parser *s, JsonValue *v)
         s->p += 4;
         return 0;
     }
-    const char *start = s->p;
-    while (*s->p && strchr("+-0123456789.eE", *s->p))
+    const char *start = s->p, *digit = NULL;
+    while (*s->p && strchr("+-0123456789.eE", *s->p)) {
+        if (!digit && *s->p >= '0' && *s->p <= '9')
+            digit = s->p;
         s->p++;
-    if (s->p == start)
+    }
+    if (!digit)                             /* "-" or "." alone is no number */
         return -1;
     v->type = JSON_NUMBER;
     v->str = xstrndup(start, (size_t)(s->p - start));

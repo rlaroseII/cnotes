@@ -37,6 +37,29 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - Temporary files left by a write that never finished (`*.md.cnotes-tmp`)
   are removed when the vault is opened, once they are an hour old.
 
+### Added (accessibility and reach)
+- `theme = colorblind` (no red against green) and `theme = mono` (no
+  colour); `NO_COLOR` in the environment means mono unless a theme is set.
+  Both mark missing links in words, "(missing)", so nothing depends on
+  colour alone.
+- `key = FROM TO` remaps keys in the lists and the preview (`key = ^n
+  down`); a name cnotes does not know is reported.
+- macOS: builds with Homebrew's ncurses (found automatically), copies with
+  pbcopy, flushes notes with `F_FULLFSYNC` (plain fsync there leaves them
+  in the drive's cache). CI builds and tests on macOS and on Alpine (musl).
+- On musl (Alpine), whose `stdout` cannot be replaced, command output is
+  printed without the terminal filter; see SECURITY.md.
+
+### Changed (speed and memory)
+- Large vaults: memory at 100,000 notes went from 610 MB to 266 MB (notes
+  are read into buffers their own size; vectors start small), loading from
+  1.49 s to 1.25 s (titles are folded once for sorting), searching from
+  2.8 s to 2.0 s (ASCII text is compared without decoding), and the UI's
+  idle cost from 6% to 0.5% of a CPU (the live-reload check spaces itself
+  out by how long it takes). Results and order are unchanged.
+- The JSON reader (for `.obsidian` files) refuses a raw control character
+  inside a string and a number with no digits, as the JSON standard does.
+
 ### Security
 - SECURITY.md: how to report a vulnerability privately, response times,
   supported versions, and what cnotes does and does not protect against.

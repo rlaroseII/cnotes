@@ -684,6 +684,8 @@ auto_reload       = on               # reload when files change on disk
 exclude           = Archive/         # excluded files: search skips them (one per line)
 ssh_side          = right            # where cnotes ssh puts the session (or left)
 ssh_redact        = (ticket-)[0-9]+  # also hide these in recordings and captures
+theme             = colorblind       # no red against green (or mono: no colour)
+key               = ^n down          # Ctrl-N moves down, as in many editors
 ```
 
 Then check what cnotes understood:

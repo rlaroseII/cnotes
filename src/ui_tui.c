@@ -7,6 +7,8 @@
 #include "ui.h"
 #include "ui_app.h"
 
+#include <ctype.h>
+
 #include <locale.h>
 #include <stdlib.h>
 #include <string.h>
@@ -110,18 +112,91 @@ static void screen_start(const App *a)
         refresh();
         mouse_drags(1);
     }
-    if (has_colors()) {
+    const char *nc = getenv("NO_COLOR");    /* no-color.org: a choice in the */
+    g_theme = set->theme_chosen ? set->theme  /* settings wins over it */
+            : nc && *nc ? THEME_MONO : THEME_DEFAULT;
+    if (!has_colors() && g_theme == THEME_DEFAULT)
+        g_theme = THEME_MONO;               /* (say missing links in words) */
+    if (has_colors() && g_theme != THEME_MONO) {
+        int cb = g_theme == THEME_COLORBLIND;   /* no red against green */
         start_color();
         use_default_colors();
         init_pair(CP_LINK, COLOR_CYAN, -1);
-        init_pair(CP_MISSING, COLOR_RED, -1);
+        init_pair(CP_MISSING, cb ? COLOR_MAGENTA : COLOR_RED, -1);
         init_pair(CP_HEAD, COLOR_YELLOW, -1);
-        init_pair(CP_CODE, COLOR_GREEN, -1);
-        init_pair(CP_LIST, COLOR_MAGENTA, -1);
+        init_pair(CP_CODE, cb ? COLOR_BLUE : COLOR_GREEN, -1);
+        init_pair(CP_LIST, cb ? COLOR_WHITE : COLOR_MAGENTA, -1);
         init_pair(CP_HIT, COLOR_BLACK, COLOR_YELLOW);
         init_pair(CP_KEPT, COLOR_BLACK, COLOR_CYAN);
         g_hit_attr = COLOR_PAIR(CP_HIT) | A_BOLD;
+        g_color = 1;
     }
+}
+
+/* ------------------------------------------------------------ key remaps */
+
+typedef struct {
+    int from, to;
+} KeyMap;
+static KeyMap g_keys[64];
+static size_t g_nkeys;
+
+/* A key's name in the settings: one character, ^X for Ctrl-X, or a name. */
+static int key_code(const char *s)
+{
+    static const struct {
+        const char *name;
+        int code;
+    } names[] = {
+        { "space", ' ' }, { "tab", '\t' }, { "enter", '\n' }, { "esc", 27 },
+        { "backspace", KEY_BACKSPACE }, { "delete", KEY_DC }, { "insert", KEY_IC },
+        { "up", KEY_UP }, { "down", KEY_DOWN }, { "left", KEY_LEFT }, { "right", KEY_RIGHT },
+        { "pgup", KEY_PPAGE }, { "pgdn", KEY_NPAGE }, { "home", KEY_HOME }, { "end", KEY_END },
+        { "shift-tab", KEY_BTAB },
+    };
+    size_t n = strlen(s);
+    if (n == 1 && (unsigned char)s[0] > 32 && (unsigned char)s[0] < 127)
+        return s[0];
+    if (n == 2 && s[0] == '^' && isalpha((unsigned char)s[1]))
+        return CTRL(tolower((unsigned char)s[1]));
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+        if (str_ieq(s, names[i].name))
+            return names[i].code;
+    if ((s[0] == 'f' || s[0] == 'F') && atoi(s + 1) >= 1 && atoi(s + 1) <= 12)
+        return KEY_F(atoi(s + 1));
+    return -1;
+}
+
+/* Reads the key = FROM TO settings; a name not understood is reported. */
+static void load_keys(App *a)
+{
+    g_nkeys = 0;
+    for (const char *p = a->set->keys; *p; ) {
+        const char *e = strchr(p, '\n');
+        size_t len = e ? (size_t)(e - p) : strlen(p);
+        char line[128], from[64], to[64];
+        snprintf(line, sizeof line, "%.*s", (int)(len < 127 ? len : 127), p);
+        p += len + (e != NULL);
+        if (sscanf(line, "%63s %63s", from, to) != 2)
+            continue;
+        int f = key_code(from), t = key_code(to);
+        if (f < 0 || t < 0) {
+            snprintf(a->msg, sizeof a->msg, "key = %s: '%s' is not a key name (see man cnotes)",
+                     line, f < 0 ? from : to);
+            continue;
+        }
+        if (g_nkeys < sizeof g_keys / sizeof g_keys[0])
+            g_keys[g_nkeys++] = (KeyMap){ f, t };
+    }
+}
+
+/* In normal mode, a remapped key means the key it was mapped to. */
+static int remap(int ch)
+{
+    for (size_t i = 0; i < g_nkeys; i++)
+        if (g_keys[i].from == ch)
+            return g_keys[i].to;
+    return ch;
 }
 
 /* Hand a key to the current mode. Returns 0 to quit. */
@@ -170,6 +245,7 @@ int tui_run(const char *root, const Settings *set)
     if (app_open(&a, root, set) != 0)
         return 1;
     screen_start(&a);
+    load_keys(&a);
 
     for (int running = 1, dirty = 1; running; ) {
         int cy, cx;
@@ -197,6 +273,8 @@ int tui_run(const char *root, const Settings *set)
             cn_log("key %s", ch >= 32 && ch < 127 ? "(a letter)" : keyname(ch));   /* a search */
         if (ch == 3 && a.mode != MODE_NORMAL)
             ch = 27;                        /* Ctrl-C in a box or prompt: Esc */
+        if (a.mode == MODE_NORMAL)
+            ch = remap(ch);                 /* key = FROM TO (not while typing) */
         running = dispatch_key(&a, ch);
     }
 

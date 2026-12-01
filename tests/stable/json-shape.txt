@@ -86,6 +86,7 @@ config: .date_format string
 config: .delete_mode string
 config: .editor string
 config: .exclude array
+config: .key array
 config: .line_numbers string
 config: .link_style string
 config: .locked array
@@ -107,6 +108,7 @@ config: .ssh_runbooks string
 config: .ssh_side string
 config: .system_config string
 config: .template_folder string
+config: .theme string
 config: .time_format string
 config: .vault string
 ssh: . array

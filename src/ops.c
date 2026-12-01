@@ -123,7 +123,7 @@ int ops_create_note(const char *root, const char *rel, const char *content,
     }
     int ok = content ? fputs(content, f) >= 0
                      : fprintf(f, "# %s\n\n", base_of(rel)) >= 0;
-    ok = fflush(f) == 0 && fsync(fileno(f)) == 0 && ok;
+    ok = fflush(f) == 0 && cn_fsync(fileno(f)) == 0 && ok;
     ok = (fclose(f) == 0) && ok;
     if (!ok)
         seterr(err, errlen, "write failed: %s", path);

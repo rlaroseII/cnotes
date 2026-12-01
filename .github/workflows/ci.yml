@@ -25,6 +25,8 @@ jobs:
         run: make debug && python3 tests/drive_tui.py
       - name: Beginner's guide walkthrough (sanitizers on)
         run: python3 tests/test_guide.py
+      - name: Themes, NO_COLOR and key remaps (sanitizers on)
+        run: python3 tests/test_access.py
       - name: Vim completion plugin
         run: python3 tests/test_vim.py
       - name: Shell completion (bash, zsh)
@@ -57,6 +59,49 @@ jobs:
           test -f stage/usr/share/zsh/site-functions/_cnotes
           stage/usr/bin/cnotes --version
 
+  macos:
+    runs-on: macos-latest
+    # New: remove this line once the job has passed on GitHub's runners.
+    continue-on-error: true
+    env:
+      ASAN_OPTIONS: detect_leaks=0      # LeakSanitizer does not run on macOS arm64
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          brew install ncurses tmux coreutils
+          python3 -m pip install --break-system-packages pyte
+          # the tests use GNU date -d and touch -d
+          echo "$(brew --prefix coreutils)/libexec/gnubin" >> "$GITHUB_PATH"
+      - name: Build with warnings as errors
+        run: make CFLAGS="-Wall -Wextra -Wpedantic -Werror -O2 -g"
+      - name: Unit, command-line, crash-safety and policy tests (sanitizers on)
+        run: make test
+      - name: Terminal UI tests (sanitizers on)
+        run: make debug && python3 tests/drive_tui.py
+      - name: cnotes ssh in tmux (sanitizers on)
+        run: python3 tests/test_ssh.py
+      - name: Install into a staging directory
+        run: |
+          make clean && make
+          make install DESTDIR="$PWD/stage" PREFIX=/usr/local
+          stage/usr/local/bin/cnotes --version
+
+  musl:
+    runs-on: ubuntu-latest
+    container: alpine:latest
+    steps:
+      - run: apk add build-base ncurses-dev python3 bash coreutils diffutils findutils
+      - uses: actions/checkout@v4
+      - name: Build with warnings as errors (musl libc)
+        run: make CFLAGS="-Wall -Wextra -Wpedantic -Werror -O2 -g"
+      - name: Command-line, crash-safety and policy tests
+        run: |
+          make CFLAGS="-Wall -Wextra -O0 -g -DCNOTES_TEST_HOOKS"
+          CNOTES_NO_BUILD=1 sh tests/test_core.sh
+          CNOTES_NO_BUILD=1 sh tests/test_crash.sh
+          CNOTES_NO_BUILD=1 sh tests/test_policy.sh
+
   fedora:
     runs-on: ubuntu-latest
     container:
@@ -76,6 +121,8 @@ jobs:
         run: make debug && python3 tests/drive_tui.py
       - name: Beginner's guide walkthrough (sanitizers on)
         run: python3 tests/test_guide.py
+      - name: Themes, NO_COLOR and key remaps (sanitizers on)
+        run: python3 tests/test_access.py
       - name: Vim completion plugin
         run: python3 tests/test_vim.py
       - name: Shell completion (bash, zsh)

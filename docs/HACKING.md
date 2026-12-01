@@ -154,6 +154,8 @@ and from the project root, after `make debug`:
 |---|---|---|
 | `tests/unit.c` (via `make test`) | the core, function by function | |
 | `tests/test_core.sh` (via `make test`) | every command, its output and exit code | |
+| `python3 tests/test_access.py` | themes, `NO_COLOR`, missing links in words, key remaps | `pip install pyte` |
+| `sh tests/test_policy.sh` | /etc/cnotes/config and policy: layers, locks (part of `make test`) | |
 | `sh tests/test_crash.sh` | a rename stopped at every step, then reopened: never half done (part of `make test`) | |
 | `python3 tests/drive_tui.py` | the UI through a pseudo-terminal, screen read back with pyte | `pip install pyte` |
 | `python3 tests/test_guide.py` | that every example in docs/GUIDE.md works as written | pyte |
@@ -303,14 +305,25 @@ the GitHub webhook COPR offers so each tag builds. Users then run `sudo dnf copr
 
 ## Performance
 
-Measured on 10,000 notes (98 MB of text):
+Measured on 15,000 notes (98 MB of text) and 100,000 notes (82 MB):
 
-| What | Time |
-|---|---|
-| loading the vault | about 0.25 s |
-| moving to a note in the UI | under 3 ms |
-| finding that note's unlinked mentions | about 110 ms |
-| `vault_fingerprint` | about 15 ms |
+| What | 15,000 notes | 100,000 notes |
+|---|---|---|
+| loading the vault (`cnotes list`) | 0.21 s, 95 MB | 1.25 s, 266 MB |
+| a search (`cnotes search "kernel audit"`) | | 2.0 s |
+| moving to a note in the UI | under 3 ms | about 3 ms |
+| finding that note's unlinked mentions | about 110 ms | |
+| `vault_fingerprint` (live reload's check) | about 15 ms | about 120 ms |
+| the UI while idle | 0.8% of a CPU | 0.5% |
+
+Live reload checks at least 100 times as long apart as a check takes
+(never more often than every 2 s), so idle cost stays near 1% at any size.
+Notes are read into buffers the size of the file, and vectors start small
+(most notes have few properties and links): memory is about 2 KB per
+note plus the text. Sorting by title folds each title once
+(`str_fold_key`), and `str_ifind` compares ASCII bytes without decoding
+them; keep both when touching those paths (unit tests check they agree
+with the slow way).
 
 Loading is mostly scanning text. Both scanners (`links_scan_next` and the
 tag scanner in meta.c) jump to the next interesting character with
@@ -321,6 +334,29 @@ expensive part of selecting a note, which is why `recompute` leaves them to
     make CFLAGS="-std=c11 -O2 -g"
     valgrind --tool=callgrind ./cnotes -V ~/big-vault list > /dev/null
     callgrind_annotate callgrind.out.*
+
+## Terminals to check before a release
+
+The tests run in pyte and tmux; real terminals differ in mouse encodings,
+which keys send what, colours and the clipboard. Before a release, open a
+vault with wide characters (the test vault in `tests/drive_tui.py` has
+them) in each terminal you can reach and check: the screen draws cleanly
+(also after resizing), Home/End/PgUp/PgDn/Shift-Tab work, Esc is quick, the
+mouse selects (drag, double-click), the wheel scrolls, Ctrl-C and right-click
+copy and the text arrives in the clipboard, `theme = colorblind` and
+`NO_COLOR=1` look right.
+
+| Terminal | Notes |
+|---|---|
+| GNOME Terminal, MATE Terminal (VTE) | ignore OSC 52: copying needs xclip or wl-copy |
+| Konsole | |
+| xterm | `TERM=xterm-256color` |
+| kitty, Alacritty, WezTerm | |
+| Windows Terminal with WSL | |
+| macOS Terminal, iTerm2 | clipboard through pbcopy |
+| inside tmux and screen | `TERM=screen-256color`; mouse with `set -g mouse on` |
+| the Linux console | `TERM=linux`: 8 colours, no mouse without gpm |
+| over SSH | copying falls back to OSC 52 |
 
 ## Where bugs have hidden
 

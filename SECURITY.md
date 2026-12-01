@@ -41,7 +41,9 @@ searching it and opening notes must never:
 - write outside the vault (paths in notes, templates, daily-note settings
   and journals are kept inside it);
 - send escape sequences to your terminal (control characters from notes
-  are shown as `?`, on screen and in command output);
+  are shown as `?`, on screen and in command output; for command output
+  this needs a C library that lets cnotes filter it, as glibc, macOS and
+  the BSDs do; with musl, as on Alpine, use `--json` or a pipe in scripts);
 - take unbounded time or memory (bounded nesting, file sizes, and regular
   expressions without back-references).
 

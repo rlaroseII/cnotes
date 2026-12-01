@@ -181,6 +181,25 @@ static int set_key(Settings *s, const char *k, const char *v)
         add_line(s->exclude, sizeof s->exclude, v);
         return 0;
     }
+    if (!strcmp(k, "theme")) {
+        if (!strcmp(v, "default"))
+            s->theme = THEME_DEFAULT;
+        else if (!strcmp(v, "colorblind"))
+            s->theme = THEME_COLORBLIND;
+        else if (!strcmp(v, "mono"))
+            s->theme = THEME_MONO;
+        else
+            return -10;
+        s->theme_chosen = 1;
+        return 0;
+    }
+    if (!strcmp(k, "key")) {                /* "FROM TO", may be given more than once */
+        const char *sp = strpbrk(v, " \t");
+        const char *to = sp ? sp + strspn(sp, " \t") : NULL;
+        if (!sp || sp == v || !*to || strpbrk(to, " \t"))
+            return -11;
+        return add_line(s->keys, sizeof s->keys, v);
+    }
     if (!strcmp(k, "ssh_redact"))           /* may be given more than once */
         return add_line(s->ssh_redact, sizeof s->ssh_redact, v);
     if (!strcmp(k, "ssh_runbooks"))
@@ -372,6 +391,13 @@ static int read_settings_file(Settings *s, const char *path, int must, char *key
             rc = -1;
         } else if (r == -4) {
             snprintf(err, errlen, "%s:%d: %s must be trash or permanent", path, line, k);
+            rc = -1;
+        } else if (r == -10) {
+            snprintf(err, errlen, "%s:%d: %s must be default, colorblind or mono", path, line, k);
+            rc = -1;
+        } else if (r == -11) {
+            snprintf(err, errlen, "%s:%d: key needs two key names: the one you press, then "
+                     "the cnotes key it means (key = J j)", path, line);
             rc = -1;
         } else if (r == -2) {
             snprintf(err, errlen, "%s:%d: %s must be root, folder or current",

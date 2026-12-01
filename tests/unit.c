@@ -544,6 +544,54 @@ static void test_props(void)
     json_value_free(&j);
     CHECK(json_parse("{\"a\": 1} extra", &j) != 0 && json_parse("[1,", &j) != 0, "json_parse rejects junk");
 
+    /* every escape; a surrogate pair; a lone surrogate becomes U+FFFD */
+    CHECK(json_parse("\"\\b\\f\\r\\t\\u0041\\u00C9\\ud83c\\udf89\\ud800x\"", &j) == 0 &&
+          j.type == JSON_STRING &&
+          !strcmp(j.str, "\b\f\r\tA\xC3\x89\xF0\x9F\x8E\x89\xEF\xBF\xBDx"),
+          "json_parse: escapes and surrogates");
+    json_value_free(&j);
+    CHECK(json_parse("{\"e\": [], \"o\": {}, \"n\": [[], {}]}", &j) == 0 &&
+          json_object_get(&j, "e")->type == JSON_ARRAY && json_object_get(&j, "e")->len == 0 &&
+          json_object_get(&j, "o")->type == JSON_OBJECT && json_object_get(&j, "n")->len == 2,
+          "json_parse: empty arrays and objects");
+    json_value_free(&j);
+    {
+        char deep[200] = "", ok_depth[200] = "";
+        for (int k = 0; k < 65; k++) strcat(deep, "[");
+        for (int k = 0; k < 65; k++) strcat(deep, "]");
+        for (int k = 0; k < 64; k++) strcat(ok_depth, "[");
+        for (int k = 0; k < 64; k++) strcat(ok_depth, "]");
+        CHECK(json_parse(deep, &j) != 0, "json_parse: nesting deeper than 64 is refused");
+        CHECK(json_parse(ok_depth, &j) == 0, "json_parse: 64 deep is fine");
+        json_value_free(&j);
+    }
+    static const char *const junk[] = { "{\"a\" 1}", "{\"a\": 1,}", "\"abc", "\"a\\", "\"\\x\"",
+        "\"\\u12\"", "{1: 2}", "[1 2]", "tru", "nul", "-", "\"\x01\"", "", "{\"a\": }" };
+    size_t bad_ok = 0;
+    for (size_t k = 0; k < sizeof junk / sizeof junk[0]; k++)
+        if (json_parse(junk[k], &j) == 0) {
+            bad_ok++;
+            json_value_free(&j);
+        }
+    CHECK(bad_ok == 0, "json_parse refuses %zu kinds of malformed input (%zu accepted)",
+          sizeof junk / sizeof junk[0], bad_ok);
+
+    /* json_put_str: escapes, valid UTF-8 kept, every invalid byte U+FFFD */
+    {
+        FILE *f = tmpfile();
+        json_put_str(f, "q\"b\\ \x01\t\n\r A\xC3\xA9\xE2\x82\xAC\xF0\x9F\x8E\x89 "
+                        "\xC0\xAF|\xED\xA0\x80|\xF4\x90\x80\x80|\xFF");
+        rewind(f);
+        char got[256] = "";
+        size_t n = fread(got, 1, sizeof got - 1, f);
+        got[n] = '\0';
+        fclose(f);
+        const char *want = "\"q\\\"b\\\\ \\u0001\\t\\n\\r A\xC3\xA9\xE2\x82\xAC\xF0\x9F\x8E\x89 "
+                           "\xEF\xBF\xBD\xEF\xBF\xBD|\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD|"
+                           "\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD|\xEF\xBF\xBD\"";
+        CHECK(!strcmp(got, want), "json_put_str: escapes, UTF-8 kept, invalid bytes replaced: %s", got);
+    }
+
     /* through a vault: types.json, tags and aliases, date links */
     char dir[] = "/tmp/cnotes-unit-XXXXXX", p[600];
     if (!mkdtemp(dir)) {
@@ -848,6 +896,59 @@ static void test_hosts(void)
     CHECK(out.s && !strcmp(out.s, "Welcome\nConnecting to x... (Ctrl-C gives up)\n"),
           "only the first connecting line is dropped: [%s]", out.s ? out.s : "");
     buf_free(&out);
+
+    /* sort keys order exactly as str_icmp, invalid bytes included */
+    {
+        static const char *const parts[] = { "a", "A", "z", "\xC3\xA9", "\xC3\x89", "e",
+            "\xCE\xA3", "\xCF\x83", "\xCF\x82", "\xFF", "\x80", "\xE2\x82\xAC", "1", " ",
+            "\xF0\x9F\x8E\x89", "\xC3", "ss", "\xC3\x9F", "_", "~" };
+        size_t np = sizeof parts / sizeof parts[0], bad = 0;
+        unsigned seed = 12345;
+        for (int t = 0; t < 20000; t++) {
+            char a1[64] = "", b1[64] = "";
+            for (int k = 0, n = (int)((seed = seed * 1103515245 + 12345) >> 16) % 5; k < n; k++)
+                strcat(a1, parts[((seed = seed * 1103515245 + 12345) >> 16) % np]);
+            for (int k = 0, n = (int)((seed = seed * 1103515245 + 12345) >> 16) % 5; k < n; k++)
+                strcat(b1, parts[((seed = seed * 1103515245 + 12345) >> 16) % np]);
+            char *ka = str_fold_key(a1), *kb = str_fold_key(b1);
+            int x = str_icmp(a1, b1), y = strcmp(ka, kb);
+            bad += (x < 0) != (y < 0) || (x > 0) != (y > 0);
+            free(ka);
+            free(kb);
+        }
+        CHECK(bad == 0, "str_fold_key orders as str_icmp (%zu of 20000 pairs differ)", bad);
+    }
+
+    /* str_ifind's ASCII fast path finds what a character-by-character search
+     * does, including characters that fold to ASCII (Kelvin sign, long s) */
+    {
+        static const char *const parts[] = { "k", "K", "\xE2\x84\xAA", "s", "S", "\xC5\xBF",
+            "e", "\xC3\xA9", "r", "n", "l", " ", "\xFF", "\xC3" };
+        static const char *const qs[] = { "ker", "KS", "s", "\xE2\x84\xAA" "e", "\xC3\x89", "rn l",
+                                          "\xC5\xBF" "k" };
+        size_t np = sizeof parts / sizeof parts[0], bad = 0;
+        unsigned seed = 777;
+        for (int t = 0; t < 20000; t++) {
+            char h[128] = "";
+            for (int k = 0, n = (int)((seed = seed * 1103515245 + 12345) >> 16) % 12; k < n; k++)
+                strcat(h, parts[((seed = seed * 1103515245 + 12345) >> 16) % np]);
+            const char *q = qs[t % (sizeof qs / sizeof qs[0])];
+            size_t got_len = 0, want_len = 0;
+            const char *got = str_ifind(h, q, &got_len), *want = NULL;
+            for (const char *p = h; *p && !want; ) {      /* the slow way */
+                if (str_istarts(p, q, &want_len))
+                    want = p;
+                unsigned cp;
+                size_t n = utf8_decode(p, &cp);
+                p += n ? n : 1;
+            }
+            bad += got != want || (got && got_len != want_len);
+        }
+        CHECK(bad == 0, "str_ifind's fast path agrees with the slow way (%zu of 20000 differ)", bad);
+        size_t ml;
+        CHECK(str_ifind("x \xE2\x84\xAA" "ernel", "kernel", &ml) != NULL && ml == 8,
+              "a Kelvin sign still matches k");
+    }
 
     /* redaction: secrets hidden, the rest kept */
     Redactor rd;

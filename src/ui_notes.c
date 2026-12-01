@@ -482,7 +482,7 @@ static void base64(const char *s, size_t n, Buf *out)
 }
 
 /* Puts text on the system clipboard: the clipboard setting, else wl-copy
- * (Wayland), xclip or xsel (X11), else the terminal's OSC 52. Sets *via to
+ * (Wayland), xclip or xsel (X11), pbcopy (macOS), else the terminal's OSC 52. Sets *via to
  * what was used; returns 0 if a program took it. */
 int copy_text(const App *a, const char *s, const char **via)
 {
@@ -495,6 +495,8 @@ int copy_text(const App *a, const char *s, const char **via)
         cmd = "xclip -selection clipboard", *via = "xclip";
     else if (getenv("DISPLAY") && on_path("xsel"))
         cmd = "xsel --clipboard --input", *via = "xsel";
+    else if (on_path("pbcopy") && !getenv("SSH_CONNECTION"))
+        cmd = "pbcopy", *via = "pbcopy";    /* macOS, sitting at it */
     if (cmd) {
         Buf c = {0};                        /* grouped: its own > still works */
         buf_adds(&c, "{ ");

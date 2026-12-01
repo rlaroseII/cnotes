@@ -7,6 +7,10 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <time.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>                    /* _NSGetExecutablePath() */
+#include <stdint.h>
+#endif
 
 #include "config.h"
 #include "datefmt.h"
@@ -1364,6 +1368,9 @@ static int cmd_config(const Ctx *c)
         { "ssh_runbooks", s->ssh_runbooks ? "on" : "off" },
         { "ssh_capture", s->ssh_capture ? "on" : "off" },
         { "ssh_redact_builtin", s->ssh_redact_builtin ? "on" : "off" },
+        { "theme", s->theme == THEME_MONO ? "mono" : s->theme == THEME_COLORBLIND ? "colorblind"
+                   : s->theme_chosen || !getenv("NO_COLOR") || !*getenv("NO_COLOR")
+                   ? "default" : "mono (NO_COLOR is set)" },
         { "properties", s->props_mode == PROPS_HIDDEN ? "hidden"
                         : s->props_mode == PROPS_SOURCE ? "source" : "visible" },
         { "system_config", s->system_path[0] ? s->system_path : "(none)" },
@@ -1381,10 +1388,10 @@ static int cmd_config(const Ctx *c)
                    settings_locked(s, rows[i].k) ? "   (set by the policy)" : "");
         }
     }
-    static const char *const multi[] = { "exclude", "ssh_redact" };
-    for (size_t m = 0; m < 2; m++) {        /* one per line */
+    static const char *const multi[] = { "exclude", "ssh_redact", "key" };
+    for (size_t m = 0; m < 3; m++) {        /* one per line */
         StrVec ex = {0};
-        for (const char *p = m ? s->ssh_redact : s->exclude; *p; ) {
+        for (const char *p = m == 2 ? s->keys : m ? s->ssh_redact : s->exclude; *p; ) {
             const char *e = strchr(p, '\n');
             size_t len = e ? (size_t)(e - p) : strlen(p);
             sv_push(&ex, xstrndup(p, len));
@@ -1434,14 +1441,23 @@ typedef int (*CmdFn)(const Ctx *c, const Vault *v);
 
 /* ------------------------------------------------------------------- ssh */
 
+/* This program's own path, so cnotes ssh can start it beside the session. */
 static char *self_exe(void)
 {
     char buf[4096];
+#ifdef __APPLE__
+    uint32_t size = sizeof buf;
+    if (_NSGetExecutablePath(buf, &size) != 0)
+        return xstrdup("cnotes");
+    char *real = realpath(buf, NULL);
+    return real ? real : xstrdup(buf);
+#else
     ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
     if (n <= 0)
         return xstrdup("cnotes");
     buf[n] = '\0';
     return xstrdup(buf);
+#endif
 }
 
 /* Runs tmux with `args` (or, with --dry-run, prints the command). */
@@ -1942,12 +1958,23 @@ static long find_command(const char *name)
  * drive the terminal with escape sequences (`ls` does the same with file
  * names). Pipes and files get the bytes as they are, and --json escapes
  * them itself. */
+/* The filter replaces stdout and stderr with a stream of our own, which
+ * glibc (fopencookie) and the BSDs and macOS (funopen) allow; C libraries
+ * whose stdout cannot be replaced (musl) print without it. */
+#if defined(__GLIBC__) || defined(__APPLE__) || defined(__FreeBSD__) || \
+    defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__)
+#define SAFE_OUT 1
+#else
+#define SAFE_OUT 0
+#endif
+
 typedef struct {
     FILE *real;
     int pending;
 } SafeOut;
 static SafeOut g_safe[2];                   /* stdout, stderr */
 
+#if SAFE_OUT
 static ssize_t safe_write(void *cookie, const char *buf, size_t n)
 {
     SafeOut *o = cookie;
@@ -1972,6 +1999,13 @@ static int safe_close(void *cookie)
     return fflush(o->real);
 }
 
+#if SAFE_OUT && !defined(__GLIBC__)
+static int safe_write_bsd(void *cookie, const char *buf, int n)
+{
+    return n < 0 ? -1 : (int)safe_write(cookie, buf, (size_t)n);
+}
+#endif
+
 /* Puts the filter in front of fd 1 or 2, if it is a terminal. */
 static FILE *safe_stream(int fd, FILE *was)
 {
@@ -1980,8 +2014,14 @@ static FILE *safe_stream(int fd, FILE *was)
     o->real = dup_fd >= 0 ? fdopen(dup_fd, "w") : NULL;
     if (!o->real)
         return was;
+#if !SAFE_OUT
+    FILE *f = NULL;
+#elif defined(__GLIBC__)
     cookie_io_functions_t io = { NULL, safe_write, NULL, safe_close };
     FILE *f = fopencookie(o, "w", io);
+#else                                       /* the BSD way to the same */
+    FILE *f = funopen(o, NULL, safe_write_bsd, NULL, safe_close);
+#endif
     if (!f) {
         fclose(o->real);
         o->real = NULL;
@@ -1990,6 +2030,7 @@ static FILE *safe_stream(int fd, FILE *was)
     setvbuf(f, NULL, fd == 2 ? _IONBF : _IOLBF, 0);
     return f;
 }
+#endif
 
 static void safe_close_all(void)
 {
@@ -2142,9 +2183,11 @@ int main(int argc, char **argv)
         rc = cmd_config(&c);
     } else {
         Vault v;
+#if SAFE_OUT
         if (!json)
             stdout = safe_stream(1, stdout);
         stderr = safe_stream(2, stderr);
+#endif
         if (open_vault(&v, root, &set) != 0) {
             rc = 1;
         } else {
