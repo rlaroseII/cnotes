@@ -38,11 +38,21 @@ int hosts_code_block(const char *text, size_t line, size_t *first, size_t *last)
  * skipping blank lines and # comments, and any fence lines. */
 void hosts_commands(const char *text, size_t first, size_t last, StrVec *out);
 
+/* What cnotes ssh shows while ssh connects: HOSTS_CONNECTING host
+ * HOSTS_CONNECTING_END. */
+#define HOSTS_CONNECTING "Connecting to "
+#define HOSTS_CONNECTING_END "... (Ctrl-C gives up)"
+/* Is s (n bytes, one line) that message? It is cnotes's, not the session's,
+ * so the log and c leave it out. */
+int hosts_is_connecting(const char *s, size_t n);
+
 /* Turns a terminal's output into plain text: escape sequences dropped,
- * backspaces and carriage returns applied as the screen would show them. */
+ * backspaces and carriage returns applied as the screen would show them.
+ * A first line that is cnotes ssh's own "Connecting to ..." is dropped. */
 typedef struct {
     Buf line;
     int state, cr;
+    size_t lines;           /* lines written so far */
 } LogClean;
 void logclean_feed(LogClean *c, const char *s, size_t n, Buf *out);  /* whole lines */
 void logclean_end(LogClean *c, Buf *out);                            /* the rest */

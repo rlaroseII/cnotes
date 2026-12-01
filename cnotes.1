@@ -195,7 +195,14 @@ the session's output is kept, as plain text, in a note under
 linked from the visit.
 .B \-\-dry\-run
 prints the note and the tmux commands without running them.
+While ssh connects its side says so; plain
+.B ssh
+gives up after 15 seconds unless ~/.ssh/config or the command line sets
+.BR ConnectTimeout ,
+and Ctrl-C gives up sooner.
 If ssh fails, its side stays open with the error until Enter is pressed.
+When the session ends the tmux window's name says so: closed, failed or
+stopped.
 With no
 .IR host ,
 lists the hosts in

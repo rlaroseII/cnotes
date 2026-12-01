@@ -840,6 +840,14 @@ static void test_hosts(void)
     CHECK(out.s && !strcmp(out.s, "ann@web01:~$ uptime\n 14:05 up 3 days\n100%\nlast\n"),
           "terminal output cleaned: [%s]", out.s ? out.s : "");
     buf_free(&out);
+    LogClean lc2 = {0};                     /* cnotes ssh's own first line is not logged */
+    raw = "Connecting to ann@web01... (Ctrl-C gives up)\r\nWelcome\r\n"
+          "Connecting to x... (Ctrl-C gives up)\r\n";
+    logclean_feed(&lc2, raw, strlen(raw), &out);
+    logclean_end(&lc2, &out);
+    CHECK(out.s && !strcmp(out.s, "Welcome\nConnecting to x... (Ctrl-C gives up)\n"),
+          "only the first connecting line is dropped: [%s]", out.s ? out.s : "");
+    buf_free(&out);
 
     Buf q = {0};
     hosts_shell_quote(&q, "it's");

@@ -121,6 +121,8 @@ void capture_screen(App *a)
         size_t n = e ? (size_t)(e - p) : strlen(p);
         while (n && (p[n - 1] == ' ' || p[n - 1] == '\r'))
             n--;
+        if (p == out.s && hosts_is_connecting(p, n))
+            n = 0;                          /* cnotes's line, not the host's */
         if (n || clean.len) {
             buf_add(&clean, p, n);
             buf_adds(&clean, "\n");

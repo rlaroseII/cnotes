@@ -86,6 +86,21 @@ side = os.path.join(tmp, "left.conf")
 open(side, "w").write("ssh_command = %s\nssh_side = left\n" % fake)
 r2 = cli("ssh", "--dry-run", "web01", CNOTES_CONFIG=side)
 check("ssh_side = left puts it on the left", "'-h' '-l'" in r2.stdout and "'-b'" not in r2.stdout, r2.stdout)
+bindir = os.path.join(tmp, "bin")           # an "ssh" whose -G reports the config
+os.makedirs(bindir)
+plain = os.path.join(bindir, "ssh")
+open(plain, "w").write('#!/bin/sh\n[ "$1" = -G ] && { echo "user ann"; echo "connecttimeout $SSH_CT"; }\n')
+os.chmod(plain, 0o755)
+pc = os.path.join(tmp, "plain.conf")
+open(pc, "w").write("ssh_command = %s\n" % plain)
+r2 = cli("ssh", "--dry-run", "web01", CNOTES_CONFIG=pc, SSH_CT="none")
+check("plain ssh gets a connect timeout", "'%s' '-o' 'ConnectTimeout=15' 'web01'" % plain in r2.stdout, r2.stdout)
+r2 = cli("ssh", "--dry-run", "web01", CNOTES_CONFIG=pc, SSH_CT="40")
+check("unless ~/.ssh/config sets one", "ConnectTimeout" not in r2.stdout
+      and "'%s' 'web01'" % plain in r2.stdout, r2.stdout)
+r2 = cli("ssh", "--dry-run", "web01", "-o", "ConnectTimeout=3", CNOTES_CONFIG=pc, SSH_CT="none")
+check("or the command line does", "ConnectTimeout=15" not in r2.stdout, r2.stdout)
+check("another command is left alone", "ConnectTimeout" not in r.stdout, r.stdout)
 check("dry run writes nothing", not os.path.exists(os.path.join(vault, "hosts")))
 r = cli("ssh", "--dry-run", "--record", "web01", TMUX="/x,1,0")
 check("inside tmux: a new window", "'new-window'" in r.stdout and "'new-session'" not in r.stdout, r.stdout)
@@ -181,6 +196,8 @@ check("the recording has the whole session, as plain text",
                      "Welcome to web01\nweb01$ echo hello from web01\n") and "\nabd\nweb01$ exit\n" in log
       and log.endswith("\n~~~~~\n")
       and "\x1b" not in log, log)
+check("after logout the window says closed", window_panes("web01 (closed)") != [],
+      tm("list-windows", "-a", "-F", "#{window_name}"))
 keys(notes, "c", wait=0.5)
 check("c after the session ends says so", "the SSH session to web01 has ended" in status(notes),
       status(notes))
@@ -197,14 +214,17 @@ check("not recorded unless asked", "Session log" not in text.split("## 2026-11-3
 # ssh fails: its side stays, with the error, until Enter
 tm("send-keys", "-t", "main", "%s --vault %s ssh nohost" % (cnotes, vault), "Enter")
 time.sleep(2)
-panes = window_panes("nohost")
+panes = window_panes("nohost (failed)")
+check("a failed ssh renames the window", len(panes) == 2,
+      tm("list-windows", "-a", "-F", "#{window_name}"))
 failed = [p for p in panes if "--vault" not in p[2]]
 s = screen(failed[0][0]) if failed else ""
 check("a failed ssh leaves its error on screen", "Connection refused" in s
       and "ssh ended with status 255: press Enter to close this side" in s, (panes, s))
+check("it said it was connecting first", s.startswith("Connecting to nohost... (Ctrl-C gives up)"), s)
 if failed:
     keys(failed[0][0], "Enter", wait=0.8)
-check("Enter closes that side", len(window_panes("nohost")) == 1, window_panes("nohost"))
+check("Enter closes that side", len(window_panes("nohost (failed)")) == 1, window_panes("nohost (failed)"))
 
 # cnotes on its own: c and ! say what they need
 tm("kill-server")

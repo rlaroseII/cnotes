@@ -1573,10 +1573,73 @@ static int ssh_note_visit(const Vault *v, const Visit *w)
     return 0;
 }
 
-/* ssh in a new tmux window (inside tmux) or a detached session. If ssh
- * fails (no server, wrong name, refused), its side stays open with the
- * error instead of vanishing; a normal logout closes it. When recording,
- * ssh first waits on `chan` for the recorder. Fills sess and pane. */
+/* How long ssh may try to connect, unless ~/.ssh/config says otherwise.
+ * Without it a dropped connection (a firewall that answers nothing) leaves
+ * the session's side blank for about two minutes. */
+#define SSH_CONNECT_TIMEOUT "15"
+
+/* The session's command: ssh_command split into words, then the arguments
+ * given. Plain ssh gets -o ConnectTimeout when neither those arguments nor
+ * the user's ssh config (as `ssh -G` reports it) set one. */
+static void ssh_argv(const Ctx *c, StrVec *cmd)
+{
+    char *words = xstrdup(c->set->ssh_command);
+    for (char *t = strtok(words, " \t"); t; t = strtok(NULL, " \t"))
+        sv_push(cmd, xstrdup(t));
+    free(words);
+    size_t given = cmd->len;
+    for (int i = 0; i < c->argc; i++)
+        sv_push(cmd, xstrdup(c->argv[i]));
+    if (given == 0)
+        return;
+    const char *prog = strrchr(cmd->items[0], '/');
+    prog = prog ? prog + 1 : cmd->items[0];
+    if (strcmp(prog, "ssh") != 0)
+        return;                             /* mosh, a wrapper: leave it alone */
+    size_t ml;
+    for (size_t i = 1; i < cmd->len; i++)
+        if (str_ifind(cmd->items[i], "ConnectTimeout", &ml))
+            return;
+    StrVec g = {0};                         /* ssh -G: the settings it would use */
+    sv_push(&g, xstrdup(cmd->items[0]));
+    sv_push(&g, xstrdup("-G"));
+    for (size_t i = 1; i < cmd->len; i++)
+        sv_push(&g, xstrdup(cmd->items[i]));
+    sv_push(&g, NULL);
+    Buf out = {0};
+    int none = hosts_run(g.items, &out) == 0 && out.s &&
+               (strncmp(out.s, "connecttimeout none\n", 20) == 0 ||
+                strstr(out.s, "\nconnecttimeout none\n"));
+    g.len--;
+    sv_free(&g);
+    buf_free(&out);
+    if (!none)
+        return;
+    sv_push(cmd, NULL);                     /* room for two more */
+    sv_push(cmd, NULL);
+    memmove(cmd->items + 3, cmd->items + 1, (cmd->len - 3) * sizeof *cmd->items);
+    cmd->items[1] = xstrdup("-o");
+    cmd->items[2] = xstrdup("ConnectTimeout=" SSH_CONNECT_TIMEOUT);
+}
+
+/* What runs in the session's pane. It says it is connecting at once (ssh
+ * prints nothing while it tries), waits for the recorder if there is one,
+ * runs ssh, then renames the tmux window so it no longer looks connected.
+ * If ssh fails (no server, wrong name, refused, timed out, Ctrl-C) its side
+ * stays open with the error until Enter; a normal logout closes it.
+ * $0: the recorder's channel or -; $1: window name; $2: as typed; then ssh. */
+static const char SSH_WRAPPER[] =
+    "n=$1; printf '" HOSTS_CONNECTING "%s" HOSTS_CONNECTING_END "\\n' \"$2\"; shift 2; "
+    "[ \"$0\" = - ] || tmux wait-for \"$0\"; "
+    "trap : INT; \"$@\"; s=$?; trap - INT; "
+    "case $s in 0) w=closed ;; 130) w=stopped ;; 255) w=failed ;; *) w=ended ;; esac; "
+    "tmux rename-window -t \"$TMUX_PANE\" \"$n ($w)\" 2>/dev/null; "
+    "if [ $s -ne 0 ]; then printf '\\n[ssh ended with status %s: "
+    "press Enter to close this side]' $s; read r; fi";
+
+/* ssh in a new tmux window (inside tmux) or a detached session, inside
+ * SSH_WRAPPER. When recording, ssh first waits on `chan` for the recorder.
+ * Fills sess and pane. */
 static int ssh_start(const Ctx *c, const Visit *w, int inside, const char *chan,
                      char sess[64], char pane[64])
 {
@@ -1593,16 +1656,15 @@ static int ssh_start(const Ctx *c, const Visit *w, int inside, const char *chan,
     }
     push2(&a, "-n", w->name);
     sv_push(&a, xstrdup("sh"));
-    push2(&a, "-c", "[ \"$0\" = - ] || tmux wait-for \"$0\"; \"$@\"; s=$?; "
-                    "if [ $s -ne 0 ]; then printf '\\n[ssh ended with status %s: "
-                    "press Enter to close this side]' $s; read r; fi");
+    push2(&a, "-c", SSH_WRAPPER);
     sv_push(&a, xstrdup(w->record ? chan : "-"));
-    char *cmd = xstrdup(c->set->ssh_command);
-    for (char *t = strtok(cmd, " \t"); t; t = strtok(NULL, " \t"))
-        sv_push(&a, xstrdup(t));
-    free(cmd);
-    for (int i = 0; i < c->argc; i++)
-        sv_push(&a, xstrdup(c->argv[i]));
+    sv_push(&a, xstrdup(w->name));
+    sv_push(&a, xstrdup(w->dest));
+    StrVec cmd = {0};
+    ssh_argv(c, &cmd);
+    for (size_t i = 0; i < cmd.len; i++)
+        sv_push(&a, xstrdup(cmd.items[i]));
+    sv_free(&cmd);
     Buf out = {0};
     int rc = tmux_do(c, &a, &out, inside ? "%1" : "$1 %1");
     sv_free(&a);

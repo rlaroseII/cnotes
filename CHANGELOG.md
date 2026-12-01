@@ -15,6 +15,14 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   (plain ASCII text skips the Unicode width check).
 
 ### Fixed
+- cnotes ssh: a host that never answers (often a firewall dropping the
+  connection, as with loopback on WSL) left the SSH side blank for about two
+  minutes, looking connected. It now says "Connecting to HOST..." at once,
+  plain `ssh` gives up after 15 seconds unless `~/.ssh/config` or the
+  command line sets `ConnectTimeout`, and Ctrl-C shows the error instead of
+  closing the side. When the session ends the tmux window is renamed
+  `HOST (closed)`, `(failed)` or `(stopped)` instead of still showing the
+  host as if connected. The message is left out of session logs and `c`.
 - Security: error messages, like normal output, print control characters
   from note names as `?` on a terminal; reminders pass `--` before the task
   text to notify-send, so a task starting with `-` isn't read as an option;

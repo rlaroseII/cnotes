@@ -254,6 +254,13 @@ void hosts_commands(const char *text, size_t first, size_t last, StrVec *out)
     }
 }
 
+int hosts_is_connecting(const char *s, size_t n)
+{
+    size_t a = strlen(HOSTS_CONNECTING), z = strlen(HOSTS_CONNECTING_END);
+    return s && n > a + z && memcmp(s, HOSTS_CONNECTING, a) == 0 &&
+           memcmp(s + n - z, HOSTS_CONNECTING_END, z) == 0;
+}
+
 void logclean_feed(LogClean *c, const char *s, size_t n, Buf *out)
 {
     for (size_t i = 0; i < n; i++) {
@@ -282,6 +289,11 @@ void logclean_feed(LogClean *c, const char *s, size_t n, Buf *out)
         if (ch == 0x1b) {
             c->state = 1;
         } else if (ch == '\n') {
+            if (!c->lines++ && hosts_is_connecting(c->line.s, c->line.len)) {
+                c->line.len = 0;
+                c->cr = 0;
+                continue;
+            }
             buf_add(out, c->line.s ? c->line.s : "", c->line.len);
             buf_adds(out, "\n");
             c->line.len = 0;
@@ -313,6 +325,7 @@ void logclean_end(LogClean *c, Buf *out)
     }
     buf_free(&c->line);
     c->state = c->cr = 0;
+    c->lines = 0;
 }
 
 int hosts_run(char *const argv[], Buf *out)

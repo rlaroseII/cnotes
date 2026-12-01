@@ -787,9 +787,14 @@ mouse, put `set -g mouse on` in `~/.tmux.conf`: then a click moves between the
 sides, the wheel scrolls back through the SSH output, and dragging in cnotes
 selects and copies as usual. Without it, move to the cnotes side first
 (`Ctrl-b` and an arrow) before using the mouse there. When you
-log out, the SSH side closes and your notes stay; `q` closes them. If ssh
-can't connect (a wrong name, a server that isn't running), its side stays
-open with the error until you press Enter.
+log out, the SSH side closes and your notes stay; `q` closes them. While
+ssh connects, its side says "Connecting to web01..."; a server that doesn't
+answer at all (often a firewall) makes ssh give up after 15 seconds, unless
+you set `ConnectTimeout` in `~/.ssh/config`, and `Ctrl-C` gives up sooner.
+If ssh can't connect (a wrong name, a server that isn't running, no
+answer), its side stays open with the error until you press Enter. Either
+way the tmux window's name changes to `web01 (closed)`, `(failed)` or
+`(stopped)`, so the bar at the bottom doesn't look connected any more.
 
 **Keep what the server showed you.** Press `c` in cnotes and the session's
 screen is added to the host's note, at the end, as a code block. Use it after
