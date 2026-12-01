@@ -43,7 +43,10 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   note to show it, double-click to open it; the wheel scrolls the pane under
   the pointer. Shift+drag still gives the terminal's own selection, and
   `mouse = off` leaves the mouse to the terminal. Drags work in terminals that report
-  only where the button went down and came up, too.
+  only where the button went down and came up, too. `Ctrl-C` or a
+  right-click copies the selection again (`Ctrl-C` with nothing selected
+  still quits), and when only the terminal could be asked to copy, the
+  message names the tool to install: wl-clipboard on Wayland, xclip on X11.
 - `cnotes trash [--json]` lists deleted notes; `cnotes restore NOTE [AS]
   [--dry-run]` puts one back. Both are in the shell completion.
 

@@ -69,6 +69,7 @@ program (needs pyte and Pillow).
     c / !         beside cnotes ssh: capture the session's screen / run the code block
     mouse         drag in the text copies exactly that; double-click: a word or open
                   a note; wheel scrolls; Shift+drag is the terminal's own selection
+    Ctrl-C        copy what is selected (right-click too); nothing selected: quit
     :20, :5-15    jump to a line; select lines (then y)     #   line numbers (and Vim's)
     +             keep a chunk; y copies all kept chunks    :5-15 20-25 40  keep several
     p             all properties (counts, types); Enter: notes with it, R: rename it

@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
 #include <wchar.h>
@@ -1435,6 +1436,7 @@ static const char *const HELP[] = {
     "  mouse            click: select; double-click: open; wheel: scroll; in the",
     "                   text, drag copies exactly what it covers, double-click a word",
     "                   (Shift+drag: your terminal's own selection)",
+    "  Ctrl-C           copy what is selected (right-click too); nothing: quit",
     "  o, Ctrl-P        quick switcher: type to fuzzy-find a note",
     "  Enter            notes: edit   backlinks: jump   links: follow",
     "Find",
@@ -2480,6 +2482,17 @@ static int copy_text(const App *a, const char *s, const char **via)
     return 1;
 }
 
+/* What to install when the clipboard could only be reached through the
+ * terminal, which some terminals (GNOME's, MATE's) ignore. */
+static const char *clip_hint(void)
+{
+    if (getenv("WAYLAND_DISPLAY"))
+        return "install wl-clipboard";
+    if (getenv("DISPLAY"))
+        return "install xclip";
+    return "set clipboard in the settings";
+}
+
 /* The text of preview lines lo..hi, taken from the file: the frontmatter
  * as written, not the properties table. Only embedded text is taken as
  * shown. Describes it in `what`. */
@@ -2579,8 +2592,8 @@ static void copy_preview(App *a)
     if (rc < 0)
         snprintf(a->msg, sizeof a->msg, "copy failed: '%s' did not work", a->set->clipboard);
     else if (rc > 0)
-        snprintf(a->msg, sizeof a->msg, "copied %s via %s; if pasting gives nothing, "
-                 "install wl-clipboard", what, via);
+        snprintf(a->msg, sizeof a->msg, "copied %s via %s; if pasting gives nothing, %s",
+                 what, via, clip_hint());
     else
         snprintf(a->msg, sizeof a->msg, "copied %s (%s)", what, via);
     free(text);
@@ -3103,8 +3116,8 @@ static void mouse_copy(App *a)
     if (rc < 0)
         snprintf(a->msg, sizeof a->msg, "copy failed: '%s' did not work", a->set->clipboard);
     else if (rc > 0)
-        snprintf(a->msg, sizeof a->msg, "copied %s via %s; if pasting gives nothing, "
-                 "install wl-clipboard", what, via);
+        snprintf(a->msg, sizeof a->msg, "copied %s via %s; if pasting gives nothing, %s",
+                 what, via, clip_hint());
     else
         snprintf(a->msg, sizeof a->msg, "copied %s (%s)", what, via);
     free(text);
@@ -3222,6 +3235,14 @@ static void mouse_event(App *a)
         }
         return;
     }
+    if (b & (BUTTON3_PRESSED | BUTTON3_CLICKED)) {     /* right-click: copy again */
+        if (a->msel)
+            mouse_copy(a);
+        else if (in_pv)
+            snprintf(a->msg, sizeof a->msg, "drag over text to copy it (Shift+right-click: "
+                     "the terminal's menu)");
+        return;
+    }
     if (b & REPORT_MOUSE_POSITION) {        /* dragging */
         if (a->mdrag) {
             a->mlo = off < a->manchor ? off : a->manchor;
@@ -3309,6 +3330,15 @@ static int key_normal(App *a, int ch)
         return 1;
     }
     a->msg[0] = '\0';
+    if (ch == 3) {                          /* Ctrl-C: copy what is selected */
+        if (a->msel)
+            mouse_copy(a);                  /* (the mouse selection stays) */
+        else if (a->selecting || a->kept.len)
+            copy_preview(a);
+        else
+            return 0;                       /* nothing selected: quit, as before */
+        return 1;
+    }
     a->msel = 0;
     if ((a->focus == FOCUS_PREVIEW || a->zoom) && key_preview(a, ch))
         return 1;
@@ -3544,6 +3574,11 @@ int tui_run(const char *root, const Settings *set)
     initscr();
     cbreak();
     noecho();
+    struct termios tio;                     /* Ctrl-C copies, so it is a key, not */
+    if (tcgetattr(0, &tio) == 0) {          /* a signal (the editor still gets it) */
+        tio.c_cc[VINTR] = _POSIX_VDISABLE;
+        tcsetattr(0, TCSANOW, &tio);
+    }
     keypad(stdscr, TRUE);
     set_escdelay(25);
     if (set->mouse) {                       /* clicks, drags (Shift: the terminal's) */
@@ -3580,6 +3615,8 @@ int tui_run(const char *root, const Settings *set)
         int ch = getch();
         if (ch == KEY_RESIZE || ch == ERR)
             continue;
+        if (ch == 3 && a.mode != MODE_NORMAL)
+            ch = 27;                        /* Ctrl-C in a box or prompt: Esc */
         switch (a.mode) {
         case MODE_HELP:                     /* Space: the rest, if it did not fit */
             if ((ch == ' ' || ch == KEY_NPAGE || ch == KEY_DOWN || ch == 'j') && a.help_next)

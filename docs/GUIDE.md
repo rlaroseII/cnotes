@@ -182,12 +182,15 @@ a bar marks the line you are on, and the bottom line lists the keys. There:
 
 **With the mouse.** Drag over any part of the note's text, even half a line or
 a single IP address, and it is highlighted and copied as soon as you let go;
-the bottom line shows what was copied. Double-click a word to copy just that
+the bottom line shows what was copied. `Ctrl-C` or a right-click copies the
+highlighted text again, and `Ctrl-C` copies a `v` selection too; with nothing
+selected, `Ctrl-C` still quits. Double-click a word to copy just that
 word (a path like `/etc/nginx/nginx.conf` counts as one word). Property rows
 copy as `name: value`. Elsewhere, click a note to show it, double-click to
 open it, and use the wheel to scroll whatever is under the pointer.
 
-Your terminal's own selection is still there: hold **Shift** while you drag.
+Your terminal's own selection is still there: hold **Shift** while you drag,
+and Shift+right-click opens the terminal's menu.
 If you prefer the terminal to have the mouse all the time, set `mouse = off`
 ([section 12](#12-settings)).
 
@@ -202,11 +205,13 @@ numbers exactly when the preview does (with the Vim plugin installed,
 To start with numbers on, set `line_numbers = on` ([section 12](#12-settings));
 Obsidian's *Show line number* setting does the same.
 
-Copying uses your desktop's clipboard tool: `wl-copy` on Fedora's usual
-desktop, or `xclip`. If neither is installed, cnotes asks the terminal to do
-it, which many terminals (but not all) support; `sudo dnf install
-wl-clipboard` makes it work everywhere on Fedora. Another tool can be set with
-`clipboard = …` in the settings ([section 12](#12-settings)).
+Copying uses your desktop's clipboard tool: `wl-copy` on a Wayland desktop
+(Fedora's usual GNOME or KDE), `xclip` or `xsel` on an X11 one (MATE, Xfce,
+Cinnamon). If none is installed, cnotes asks the terminal to do it, which
+many terminals support but GNOME Terminal and MATE Terminal don't. Not sure
+which you have? `echo $XDG_SESSION_TYPE` prints `wayland` or `x11`; then
+`sudo dnf install wl-clipboard` or `sudo dnf install xclip`. Another tool can
+be set with `clipboard = …` in the settings ([section 12](#12-settings)).
 
 ## 5. Link two notes
 
@@ -829,9 +834,11 @@ NOTE` shows how each property was read, and `cnotes check` points out the old
 `tag:` and `alias:` names.
 
 **`y` says "copied", but pasting gives nothing**
-Your terminal doesn't accept cnotes's request to copy. Install the
-clipboard tool: `sudo dnf install wl-clipboard` (or `xclip` on older X11
-desktops), and try again. Or press `z` and select the text with the mouse.
+Your terminal doesn't accept cnotes's request to copy (GNOME Terminal and
+MATE Terminal don't). Install your desktop's clipboard tool, which the
+message names: `sudo dnf install wl-clipboard` on Wayland, `sudo dnf install
+xclip` on X11 (`echo $XDG_SESSION_TYPE` says which), and try again. Or
+select with Shift+drag and copy with the terminal's own menu.
 
 **I deleted a note by mistake**
 Press `u` in cnotes right away, or `T` later to find it in the trash and
@@ -852,6 +859,7 @@ what you expected, and what happened.
 | in the note's text | `↑` `↓` move, `PgUp` `PgDn` page, `Home` `End`, `y` copy, `v` select lines, `Enter` edit |
 | `:20`, `:5-15` | jump to line 20; select lines 5 to 15 (then `y`) |
 | drag, double-click | in the text: copy exactly what you dragged over, or a word (Shift+drag: the terminal's) |
+| `Ctrl-C`, right-click | copy the highlighted text again; `Ctrl-C` with nothing selected quits |
 | `+`, `:5-15 20-25` | keep chunks; `y` copies them all, a blank line between |
 | `#` | line numbers on or off, in the preview and in Vim |
 | `cnotes ssh HOST` | SSH beside the host's note; `c` captures the screen, `!` runs a code block |

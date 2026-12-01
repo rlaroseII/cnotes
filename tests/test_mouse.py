@@ -153,6 +153,15 @@ for enc in ("x10", "sgr"):
     time.sleep(0.3)
     check(enc + ": a drag reported only as press and release", clipboard() == "10.0",
           (clipboard(), status()))
+    os.remove(clip)
+    key("C-c")
+    check(enc + ": Ctrl-C copies the selection again, and cnotes stays",
+          clipboard() == "10.0" and reversed_text(y) == "10.0", (clipboard(), status()))
+    os.remove(clip)
+    mouse(2, x, y)                             # right button
+    mouse(2, x, y, release=True)
+    time.sleep(0.3)
+    check(enc + ": so does a right-click", clipboard() == "10.0", clipboard())
     key("j")
     check(enc + ": a key clears the selection", reversed_text(y) == "", reversed_text(y))
 
@@ -180,6 +189,10 @@ for enc in ("x10", "sgr"):
     key("v", 0.1)
     key("y")
     check(enc + ": so v and y work from where you clicked", clipboard() == "Second line here\n", clipboard())
+    key("v", 0.1)
+    key("C-c")
+    check(enc + ": Ctrl-C copies a v selection too", clipboard() == "Second line here\n"
+          and "copied line" in status(), status())
 
     x, y = find("row 01")
     top = lines()[1][37:].strip()
@@ -218,6 +231,10 @@ for enc in ("x10", "sgr"):
     check(enc + ": a double-click on a note opens it", edited.strip().endswith("Third.md"), edited)
     if os.path.exists(os.path.join(tmp, "edited")):
         os.remove(os.path.join(tmp, "edited"))
+    key("Escape", 0.2)
+    key("C-c", 0.6)
+    gone = "m:" not in tm("list-sessions")
+    check(enc + ": Ctrl-C with nothing selected quits, as before", gone, tm("list-sessions"))
     tm("kill-server")
 
 # off: the terminal keeps the mouse
