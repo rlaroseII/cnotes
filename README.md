@@ -279,6 +279,17 @@ keys are an error, so typos are caught.
     tools/         gen_casefold.py (regenerates src/casefold.h), release helpers
     tests/         unit.c, test_core.sh (CLI), drive_tui.py (TUI via a pty)
 
+## Privacy
+cnotes never connects to the network on its own: no telemetry, no update
+checks, no accounts. Your notes stay plain files in your folder. The
+programs it runs are the ones you use it for: your editor, the clipboard
+tool, `notify-send` for reminders, and `tmux` and `ssh` for `cnotes ssh`.
+
+## Contributing
+Bug reports and changes are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md),
+[ROADMAP.md](ROADMAP.md) for what is planned and left out, and
+[docs/HACKING.md](docs/HACKING.md) for a map of the code.
+
 ## For organisations
 `/etc/cnotes/config` sets defaults for everyone on a machine;
 `/etc/cnotes/policy` fixes settings no user or vault can change (for

@@ -1,0 +1,45 @@
+name: Bug report
+description: Something cnotes does wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. A security problem? Please don't file it here: see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+      placeholder: "I renamed Ideas to Big Ideas in the UI and a link in Home.md still said [[Ideas]]."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: The smallest vault and the keys or command that show it. Paste note text if it matters.
+      placeholder: |
+        1. mkdir v && printf '[[Ideas]]\n' > v/Home.md && echo '# Ideas' > v/Ideas.md
+        2. cnotes rename Ideas "Big Ideas" --vault v
+        3. cat v/Home.md
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: cnotes --version
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and terminal
+      placeholder: "Fedora 41, GNOME Terminal, TERM=xterm-256color, inside tmux"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log (optional)
+      description: Run with CNOTES_LOG=/tmp/cnotes.log, reproduce it, quit, and paste or attach the file. It names the vault and note files, and the programs cnotes ran (including commands sent with !), but not your notes' text; look it over before sharing.
+      render: text

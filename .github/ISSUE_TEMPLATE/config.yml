@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/rlaroseII/cnotes/security/advisories/new
+    about: Please don't file security problems as public issues (SECURITY.md).
+  - name: Read the guide
+    url: https://github.com/rlaroseII/cnotes/blob/main/docs/GUIDE.md
+    about: Step-by-step help for using cnotes, with troubleshooting.

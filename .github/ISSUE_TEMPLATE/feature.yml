@@ -1,0 +1,23 @@
+name: Feature idea
+description: Something cnotes could do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to do
+      description: The task, not the solution. What gets in your way today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How cnotes could help
+      description: How it might look or work. How does Obsidian do it, if it does?
+  - type: checkboxes
+    id: check
+    attributes:
+      label: Before sending
+      options:
+        - label: I looked at ROADMAP.md (it may be planned, or deliberately left out)
+          required: true

@@ -37,6 +37,12 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - Temporary files left by a write that never finished (`*.md.cnotes-tmp`)
   are removed when the vault is opened, once they are an hour old.
 
+### Added (for contributors)
+- CONTRIBUTING.md, ROADMAP.md (what is planned and what is left out on
+  purpose), issue forms for bugs and ideas, a pull request checklist, and
+  a privacy statement in the README: cnotes never uses the network on its
+  own.
+
 ### Added (accessibility and reach)
 - `theme = colorblind` (no red against green) and `theme = mono` (no
   colour); `NO_COLOR` in the environment means mono unless a theme is set.
