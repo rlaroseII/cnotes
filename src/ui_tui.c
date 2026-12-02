@@ -278,12 +278,7 @@ static int remap(int ch)
 static int dispatch_key(App *a, int ch)
 {
     switch (a->mode) {
-    case MODE_HELP:                         /* Space: the rest, if it did not fit */
-        if ((ch == ' ' || ch == KEY_NPAGE || ch == KEY_DOWN || ch == 'j') && a->help_next)
-            a->help_top = a->help_next;
-        else
-            a->mode = MODE_NORMAL;
-        break;
+    case MODE_HELP:   key_help(a, ch); break;
     case MODE_AGENDA: key_agenda(a, ch); break;
     case MODE_DELETE:
         a->mode = MODE_NORMAL;

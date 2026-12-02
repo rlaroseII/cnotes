@@ -114,7 +114,8 @@ typedef struct {
     int quit_armed;         /* q with connections open: a second q closes them */
     int kill_home;          /* on quitting: close the home session's windows too */
     StrVec run;             /* !: commands waiting for a yes */
-    int help_top, help_next;  /* ?: first line shown, and of the next page (0: none) */
+    int help_top;           /* ?: the first row shown */
+    int help_rows, help_page; /*  how many rows it has (wrapped), and fit on screen */
     int ment_due;             /* unlinked mentions not yet found for this note */
     long long disk_checked;   /* auto_reload: when the files were last looked at, */
     unsigned long long disk_seen; /* and what vault_fingerprint said then */
@@ -267,6 +268,7 @@ const Session *session_cur(const App *a);
 const Note *session_note(const App *a);
 void connect_session(App *a);
 void sftp_session(App *a);
+void key_help(App *a, int ch);
 void open_shell(App *a);
 int home_quit(App *a, int armed);
 int watch_session(App *a);

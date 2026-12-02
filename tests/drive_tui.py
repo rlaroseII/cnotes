@@ -93,13 +93,36 @@ drain(0.8)
 check("twin titles show folder", "archive/Ideas" in text())
 
 # help overlay
+import re
+def help_range():
+    m = re.search(r"Keys (\d+)\u2013(\d+) of (\d+)", text())
+    return tuple(int(g) for g in m.groups()) if m else None
 send("?")
-check("help opens", "Keys  (" in text() and "quick switcher" in text())
-check("too tall for the window: Space for more", "Space: more" in text() and "run the command block" not in text())
+check("help opens", "Keys 1\u2013" in text() and "quick switcher" in text(), text()[:300])
+r = help_range()
+check("too tall for the window: it says how far, and scrolls", r and r[0] == 1 and r[1] < r[2] and
+      "\u2191\u2193 PgDn scroll" in text() and "run the command block" not in text(), str(r))
+send("j")
+check("  j: a line down", help_range() == (2, r[1] + 1, r[2]), str(help_range()))
+send("k")
+check("  k: back up (it used to close)", help_range() == r and "Keys" in text(), str(help_range()))
 send(" ")
-check("Space shows the rest", "Keys, continued" in text() and "run the command block" in text())
+page = r[1] - r[0] + 1
+check("  Space: a page down (or to the end)", help_range()[1] == min(r[1] + page, r[2]) and
+      help_range()[0] > r[0], str(help_range()))
+send("\x1b[5~")
+check("  PgUp: a page back", help_range() == r, str(help_range()))
+send("G")
+check("  G: the end", help_range()[1] == r[2] and "run the command block" in text(), str(help_range()))
+send(DOWN)
+check("  \u2193 at the end stays (it used to close)", "Keys" in text() and help_range()[1] == r[2])
+send("g")
+check("  g: the top", help_range() == r, str(help_range()))
+send("q")
+check("help closes with q", "Keys" not in text())
+send("?")
 send("x")
-check("help closes on any key", "Keys" not in text())
+check("and on any other key", "Keys" not in text())
 
 # quick switcher
 send("o")

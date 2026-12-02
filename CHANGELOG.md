@@ -24,6 +24,13 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   notes), Read, Edit, Rename, Delete, each showing its key. Right-click in
   the note's text still copies.
 
+### Fixed (help)
+- The `?` key list scrolls: arrows, `j`/`k`, PgUp/PgDn, Space, `g`/`G` and
+  the mouse wheel, with "Keys 12–40 of 58" in its frame. Before, only
+  Space went forward, a page at a time; ↑ or `k` closed it, and ↓ on the
+  last page did too. Long lines wrap in a narrow window instead of being
+  cut off. It now lists `?` and `z` as well.
+
 ### Changed (sessions outside tmux)
 - `C` in a cnotes running outside tmux no longer hands the terminal to the
   session and waits behind it: cnotes moves into a tmux session of its

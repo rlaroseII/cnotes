@@ -515,3 +515,46 @@ int key_normal(App *a, int ch)
     }
     return 1;
 }
+
+/* ?: the keys. Arrows, j/k, PgUp/PgDn, Space, g/G and the wheel scroll it;
+ * q, Esc, ?, Enter, or any other key, close it. */
+void key_help(App *a, int ch)
+{
+    int page = a->help_page > 0 ? a->help_page : 1;
+    if (ch == KEY_MOUSE) {
+        MEVENT ev;
+        if (getmouse(&ev) != OK)
+            return;
+        if (ev.bstate & BUTTON4_PRESSED)
+            a->help_top -= 3;
+        else if (ev.bstate & BUTTON5_PRESSED)
+            a->help_top += 3;
+        return;                             /* (clicks: nothing; q closes) */
+    }
+    switch (ch) {
+    case KEY_DOWN: case 'j': case 14:       /* Ctrl-N */
+        a->help_top++;
+        break;
+    case KEY_UP: case 'k': case 16:         /* Ctrl-P */
+        a->help_top--;
+        break;
+    case ' ': case KEY_NPAGE: case 'f': case 6: case 4:   /* Ctrl-F, Ctrl-D */
+        a->help_top += page;
+        break;
+    case KEY_PPAGE: case 'b': case 2: case 21:            /* Ctrl-B, Ctrl-U */
+        a->help_top -= page;
+        break;
+    case 'g': case KEY_HOME:
+        a->help_top = 0;
+        break;
+    case 'G': case KEY_END:
+        a->help_top = a->help_rows;         /* (drawing keeps it in range) */
+        break;
+    case KEY_RESIZE:
+        break;
+    default:                                /* q, Esc, ?, Enter, anything else */
+        a->mode = MODE_NORMAL;
+    }
+    if (a->help_top < 0)
+        a->help_top = 0;
+}

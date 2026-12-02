@@ -20,6 +20,7 @@ typedef const char *(*LabelFn)(const App *a, size_t i, int *style);
 
 static const char *const HELP[] = {
     "Move",
+    "  ?                these keys (\xE2\x86\x91\xE2\x86\x93 PgUp PgDn g G or the wheel scroll them)",
     "  j/k, arrows      move in the focused pane",
     "  Tab, Shift-Tab   switch pane: notes, backlinks, links",
     "  L                backlinks: link the selected unlinked mention",
@@ -32,6 +33,7 @@ static const char *const HELP[] = {
     "  p                all properties, with counts and types (Enter: notes with it,",
     "                   R: rename it in every note)",
     "  PgUp, PgDn       scroll the preview",
+    "  z                the note full screen (again: back)",
     "  mouse            click: select; double-click: open; wheel: scroll; in the",
     "                   text, drag copies exactly what it covers, double-click a word",
     "                   (Shift+drag: your terminal's own selection); right-click",
@@ -851,33 +853,92 @@ static void draw_input(const App *a, int rows, int cols, int *cy, int *cx)
 }
 
 /* The key list; when the window is too short for it, Space shows the rest. */
+typedef struct {
+    const char *s;          /* where the row's text starts, in its HELP line */
+    int n;                  /* its bytes */
+    int indent;             /* columns before it (a continuation) */
+    int bold;               /* a section's name */
+} HelpRow;
+
+/* HELP wrapped to `width` columns: a line too long goes on under its
+ * description (or under its text), broken at a space if it can be. */
+static int help_wrap(int width, HelpRow *rows, int max)
+{
+    int r = 0;
+    for (int i = 0; HELP[i] && r < max; i++) {
+        const char *s = HELP[i];
+        int indent = 0;
+        while (r < max) {
+            int avail = width - indent, chars = 0;
+            if (avail < 1)
+                avail = 1;
+            const char *p = s, *cut = NULL;
+            while (*p && chars < avail) {
+                if (*p == ' ' && p > s)
+                    cut = p;
+                p++;
+                while ((*p & 0xC0) == 0x80)  /* (one character, however many bytes) */
+                    p++;
+                chars++;
+            }
+            int bold = indent == 0 && HELP[i][0] != ' ';
+            if (!*p) {
+                rows[r++] = (HelpRow){ s, (int)strlen(s), indent, bold };
+                break;
+            }
+            const char *end = cut ? cut : p;
+            rows[r++] = (HelpRow){ s, (int)(end - s), indent, bold };
+            s = end;
+            while (*s == ' ')
+                s++;
+            if (!*s)
+                break;
+            indent = HELP[i][0] == ' ' ? 19 : 2;
+            if (indent > width / 2)
+                indent = 2;
+        }
+    }
+    return r;
+}
+
+/* ?: the keys, in a box that scrolls (key_help) when they do not fit. */
 static void draw_help(App *a, int rows, int cols)
 {
-    int n = 0;
-    while (HELP[n])
-        n++;
-    int w = 4;
-    for (int i = 0; i < n; i++)             /* widest line, plus the frame */
+    int w = 24;
+    for (int i = 0; HELP[i]; i++)           /* widest line, plus the frame */
         if (ulen(HELP[i]) + 4 > w)
             w = ulen(HELP[i]) + 4;
-    if (w > cols - 4)
-        w = cols - 4;
+    if (w > cols - 2)
+        w = cols - 2;
+    static HelpRow hr[600];
+    int n = help_wrap(w - 4, hr, 600);
     int h = n + 2 < rows - 2 ? n + 2 : rows - 2;
     if (h < 3)
         h = 3;
-    if (a->help_top >= n)
+    int page = h - 2, last = n > page ? n - page : 0;
+    if (a->help_top > last)
+        a->help_top = last;
+    if (a->help_top < 0)
         a->help_top = 0;
+    a->help_rows = n;
+    a->help_page = page;
     int top = a->help_top;
-    a->help_next = top + (h - 2) < n ? top + (h - 2) : 0;
+    char title[160];
+    if (n > page)
+        snprintf(title, sizeof title, " Keys %d\xE2\x80\x93%d of %d  \xE2\x86\x91\xE2\x86\x93 PgDn scroll, q closes ",
+                 top + 1, top + page < n ? top + page : n, n);
+    else
+        snprintf(title, sizeof title, " Keys  (q closes) ");
     int y = (rows - h) / 2, x = (cols - w) / 2;
-    draw_box(y, x, h, w, a->help_next ? " Keys  (Space: more, any other key closes) "
-                         : top ? " Keys, continued  (any key closes) " : " Keys  (any key closes) ");
-    for (int i = top; i < n && i - top < h - 2; i++) {
-        int sect = HELP[i][0] != ' ';
-        if (sect)
+    draw_box(y, x, h, w, title);
+    char line[700];
+    for (int i = top; i < n && i - top < page; i++) {
+        int k = snprintf(line, sizeof line, "%*s", hr[i].indent, "");
+        snprintf(line + k, sizeof line - (size_t)k, "%.*s", hr[i].n, hr[i].s);
+        if (hr[i].bold)
             attron(A_BOLD);
-        put(y + 1 + i - top, x + 2, w - 4, HELP[i]);
-        if (sect)
+        put(y + 1 + i - top, x + 2, w - 4, line);
+        if (hr[i].bold)
             attroff(A_BOLD);
     }
 }
