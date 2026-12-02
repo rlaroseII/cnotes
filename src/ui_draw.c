@@ -1185,11 +1185,24 @@ static void draw_overlay(App *a, const char *bar, int rows, int cols, int *cy, i
     }
 }
 
+int g_tut_rows;
+
+int tut_box_rows(int rows)
+{
+    return !g_tut_rows ? 0 : rows >= 18 ? 5 : 3;
+}
+
+void screen_size(int *rows, int *cols)
+{
+    getmaxyx(stdscr, *rows, *cols);
+    *rows -= tut_box_rows(*rows);
+}
+
 /* Draws the screen and reports the cursor spot (cy, cx), or -1 to hide it. */
 void draw(App *a, int *cy, int *cx)
 {
     int rows, cols;
-    getmaxyx(stdscr, rows, cols);
+    screen_size(&rows, &cols);
     erase();
     *cy = *cx = -1;
 

@@ -72,6 +72,7 @@ static int app_open(App *a, const char *root, const Settings *set)
                 a->sesssel = i;
         show_session(a);
     }
+    tut_begin(a);                           /* cnotes tutorial, cnotes guide */
     char due[96];
     due_summary(a, due, sizeof due);
     if (a->vault.recovered)
@@ -339,6 +340,7 @@ int tui_run(const char *root, const Settings *set)
         int cy, cx;
         if (dirty) {                        /* idle wake-ups draw nothing */
             draw(&a, &cy, &cx);
+            tut_draw(&a, &cy, &cx);         /* (cnotes tutorial: its box) */
             if (cy >= 0) {
                 curs_set(1);
                 move(cy, cx);
@@ -370,7 +372,12 @@ int tui_run(const char *root, const Settings *set)
             ch = 27;                        /* Ctrl-C in a box or prompt: Esc */
         if (a.mode == MODE_NORMAL)
             ch = remap(ch);                 /* key = FROM TO (not while typing) */
+        if (tut_key(&a, ch))
+            continue;                       /* the tutorial's: Ctrl-T, Enter to go on */
+        tut_before(&a, ch);
         running = dispatch_key(&a, ch);
+        if (running)
+            tut_after(&a, ch);
     }
 
     leaving_message(&a);                    /* (beside a session: what happened) */

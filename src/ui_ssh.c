@@ -244,7 +244,7 @@ void ask_run(App *a)
                 return;
             }
     int rows, cols;
-    getmaxyx(stdscr, rows, cols);
+    screen_size(&rows, &cols);
     int w = run_box_w(a, cols);
     if (run_rows(a, w - 8 > 1 ? w - 8 : 1) + 5 > rows) {
         snprintf(a->msg, sizeof a->msg, "too long to show in full here: select part of "
@@ -337,16 +337,25 @@ static void move_into_tmux(App *a, const char *name)
     char said[300] = "";
     if (hosts_run(has, NULL) != 0) {        /* the home: cnotes, on this note */
         const Note *n = current(a);
-        Buf start = {0}, homev = {0};
+        Buf start = {0}, homev = {0}, conf = {0};
         buf_adds(&start, "CNOTES_START_NOTE=");
         buf_adds(&start, n ? n->rel : "");
         buf_adds(&homev, "CNOTES_HOME=" HOME_SESSION);
+        const char *cf = getenv("CNOTES_CONFIG");   /* (tmux's own server may not have it) */
+        buf_adds(&conf, "CNOTES_CONFIG=");
+        buf_adds(&conf, cf ? cf : "");
+        const char *tut = tut_env();        /* the tutorial goes on in there */
+        Buf tutv = {0};
+        buf_adds(&tutv, tut ? tut : homev.s);
         char *argv[] = { "tmux", "new-session", "-d", "-s", HOME_SESSION, "-n", "notes",
-                         "-c", a->root, "--", "env", homev.s, start.s, exe, "--vault", a->root,
-                         NULL };
+                         "-c", a->root, "--", "env", homev.s, start.s,
+                         cf && *cf ? conf.s : homev.s, tutv.s,
+                         exe, "--vault", a->root, NULL };
         int rc = hosts_run_all(argv, &out);
         buf_free(&start);
         buf_free(&homev);
+        buf_free(&conf);
+        buf_free(&tutv);
         if (rc != 0) {
             first_line(&out, said, sizeof said);
             snprintf(a->msg, sizeof a->msg, "tmux: %s", said[0] ? said : "could not start");

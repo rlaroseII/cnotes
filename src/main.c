@@ -17,6 +17,7 @@
 #include "ops.h"
 #include "search.h"
 #include "tasks.h"
+#include "tutorial.h"
 #include "setup.h"
 #include "ui.h"
 #include "vault.h"
@@ -72,6 +73,10 @@ static void usage(FILE *f)
           "  config                    show the settings in effect\n"
           "  setup [--check]           first-time setup (runs by itself the first time);\n"
           "                            --check: the programs each feature needs\n"
+          "  tutorial [--lesson N] [--restart]\n"
+          "                            15 short lessons, in a vault of practice notes;\n"
+          "                            it remembers where you stopped\n"
+          "  guide                     the beginner's guide, a note per chapter\n"
           "  dump                      everything, for debugging\n"
           "\n"
           "options:\n"
@@ -2291,6 +2296,7 @@ static const struct {
     { "done", cmd_done },
     { "config", NULL },
     { "setup", NULL },
+    { "tutorial", NULL },         { "guide", NULL },
 };
 
 static long find_command(const char *name)
@@ -2490,6 +2496,104 @@ static int setup_check(const Settings *set)
     return 1;
 }
 
+/* The tutorial's pretend computer (ssh_command in its settings): a prompt
+ * that knows a few commands, so a session can be tried without a network. */
+static int practice_host(void)
+{
+    printf("Connected to practice, a pretend computer for the cnotes tutorial.\n"
+           "Try: hostname, whoami, date, ls, uptime. exit leaves.\n\n");
+    char line[512];
+    for (;;) {
+        printf("you@practice:~$ ");
+        fflush(stdout);
+        if (!fgets(line, sizeof line, stdin))
+            return 0;
+        line[strcspn(line, "\r\n")] = '\0';
+        char *w = line + strspn(line, " \t");
+        w[strcspn(w, " \t")] = '\0';
+        if (!*w)
+            continue;
+        if (!strcmp(w, "exit") || !strcmp(w, "logout"))
+            return 0;
+        if (!strcmp(w, "hostname"))
+            puts("practice");
+        else if (!strcmp(w, "whoami"))
+            puts("you");
+        else if (!strcmp(w, "date")) {
+            time_t t = cn_now();
+            fputs(ctime(&t), stdout);
+        } else if (!strcmp(w, "ls"))
+            puts("notes.txt  plans.txt  recipes");
+        else if (!strcmp(w, "uptime"))
+            puts(" up 42 days,  1 user,  load average: 0.00, 0.01, 0.05");
+        else
+            printf("%s: not on this pretend computer (try hostname, ls, date, exit)\n", w);
+    }
+}
+
+/* cnotes tutorial and cnotes guide: the practice vault (written out if it
+ * is not there, or again with --restart), and settings for it: the user's
+ * own, with the vault, the folders the lessons use, and the pretend
+ * computer for ssh, in a file of the tutorial's ($CNOTES_CONFIG, so what
+ * it starts reads them too). `lesson`: start there (1...), or 0. Sets
+ * *root; 0, or -1 with a message. */
+static int tutorial_ready(int guide, int lesson, int restart, const char **root)
+{
+    static char dir[1024];
+    char *d = tutorial_vault_path(), *conf = setup_state_file("tutorial-config");
+    char user[1024];
+    int ok = d && conf && strlen(d) < sizeof dir;
+    if (ok) {
+        snprintf(dir, sizeof dir, "%s", d);
+        if (restart && !guide)
+            tutorial_forget();
+        ok = tutorial_write_vault(dir, restart) == 0;
+        if (!ok)
+            fprintf(stderr, "cnotes: could not write the practice notes in %s\n", dir);
+    } else {
+        fprintf(stderr, "cnotes: there is nowhere to keep the tutorial: HOME is not set\n");
+    }
+    if (ok && lesson > 0 && !guide) {
+        TutorialProgress p;
+        tutorial_load(&p);
+        p.lesson = lesson - 1;
+        p.step = 0;
+        tutorial_save(&p);
+    }
+    Buf text = {0};
+    if (ok) {
+        char *mine = settings_user_path(user, sizeof user) ? read_file(user) : NULL;
+        buf_adds(&text, mine ? mine : "");
+        free(mine);
+        char *exe = cn_self_exe();
+        Buf host = {0};
+        buf_adds(&host, exe && !strpbrk(exe, " \t") ? exe : "cnotes");
+        buf_adds(&host, " _practice-host");
+        free(exe);
+        ok = setup_config_set(&text, "vault", dir) == 0 &&
+             setup_config_set(&text, "ssh_command", host.s) == 0 &&
+             setup_config_set(&text, "ssh_folder", "hosts") == 0 &&
+             setup_config_set(&text, "template_folder", "templates") == 0 &&
+             setup_config_set(&text, "daily_folder", "daily") == 0 &&
+             setup_config_set(&text, "new_note_location", "root") == 0;
+        buf_free(&host);
+        cn_mkdir_parents(conf);
+        if (ok && write_file_atomic(conf, text.s, text.len) != 0) {
+            fprintf(stderr, "cnotes: could not write %s\n", conf);
+            ok = 0;
+        }
+    }
+    buf_free(&text);
+    if (ok) {
+        setenv("CNOTES_CONFIG", conf, 1);
+        setenv("CNOTES_TUTORIAL", guide ? "guide" : "1", 1);
+        *root = dir;
+    }
+    free(d);
+    free(conf);
+    return ok ? 0 : -1;
+}
+
 int main(int argc, char **argv)
 {
     const char *vault_opt = NULL, *tpl = NULL, *pane = NULL;
@@ -2503,6 +2607,11 @@ int main(int argc, char **argv)
         free(pos);
         return ssh_log(argv[2]);
     }
+    if (argc >= 2 && !strcmp(argv[1], "_practice-host")) {
+        free(pos);
+        return practice_host();
+    }
+    int lesson = 0, restart = 0;
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -2540,6 +2649,19 @@ int main(int argc, char **argv)
             pane = argv[++i];
         } else if (!strcmp(a, "--check")) {
             check = 1;
+        } else if (!strcmp(a, "--restart")) {
+            restart = 1;
+        } else if (!strcmp(a, "--lesson")) {
+            char *end = NULL;
+            long n = i + 1 < argc ? strtol(argv[i + 1], &end, 10) : 0;
+            if (n < 1 || n > tutorial_lessons() || !end || *end) {
+                fprintf(stderr, "cnotes: --lesson needs a number from 1 to %d\n",
+                        tutorial_lessons());
+                free(pos);
+                return 2;
+            }
+            lesson = (int)n;
+            i++;
         } else if (!strcmp(a, "--all")) {
             all = 1;
         } else if (!strcmp(a, "--dry-run")) {
@@ -2606,7 +2728,7 @@ int main(int argc, char **argv)
         free(pos);
         return 2;
     }
-    int is_setup = cmd >= 0 && !strcmp(COMMANDS[cmd].name, "setup");
+    int is_setup = cmd >= 0 && !strcmp(COMMANDS[cmd].name, "setup"), tut = 0;
     if (is_setup && check) {                /* cnotes setup --check: no screens */
         free(pos);
         return setup_check(&set);
@@ -2634,6 +2756,26 @@ int main(int argc, char **argv)
         }
         if (is_setup)
             cmd = -1;                       /* then the notes */
+    }
+    int is_tut = cmd >= 0 && (!strcmp(COMMANDS[cmd].name, "tutorial") ||
+                              !strcmp(COMMANDS[cmd].name, "guide"));
+    if (is_tut || sr.tutorial) {
+        int guide = is_tut && !strcmp(COMMANDS[cmd].name, "guide");
+        if (!isatty(0) || !isatty(1)) {
+            fprintf(stderr, "cnotes %s runs in a terminal\n", guide ? "guide" : "tutorial");
+            free(pos);
+            return 2;
+        }
+        if (tutorial_ready(guide, lesson, restart, &root) != 0 ||
+            settings_load(&set, err, sizeof err) != 0 ||
+            settings_apply_policy(&set, err, sizeof err) != 0) {
+            if (err[0])
+                fprintf(stderr, "cnotes: %s\n", err);
+            free(pos);
+            return 2;
+        }
+        cmd = -1;
+        tut = !guide;
     }
     if (!root)
         root = getenv("CNOTES_VAULT");
@@ -2667,6 +2809,13 @@ int main(int argc, char **argv)
            root ? root : "(none)");
     if (cmd < 0) {
         rc = tui_run(root, &set);
+        if (tut) {                          /* where it stopped, for next time */
+            TutorialProgress p;
+            tutorial_load(&p);
+            if (p.lesson < tutorial_lessons())
+                printf("cnotes: the tutorial stopped at lesson %d of %d; cnotes tutorial "
+                       "picks it up there.\n", p.lesson + 1, tutorial_lessons());
+        }
     } else if (!COMMANDS[cmd].fn) {
         rc = cmd_config(&c);
     } else {

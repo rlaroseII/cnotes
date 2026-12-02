@@ -190,6 +190,11 @@ static inline size_t char_cells(const char *s, int *cells)
 
 /* ui_state.c */
 void layout(int rows, int cols, Layout *l);
+/* The screen's size, less the rows the tutorial's box takes at the bottom
+ * (g_tut_rows: it is showing; tut_box_rows: how many it takes of `rows`). */
+extern int g_tut_rows;
+int tut_box_rows(int rows);
+void screen_size(int *rows, int *cols);
 const Note *current(const App *a);
 void refilter(App *a);
 void recompute(App *a);
@@ -285,6 +290,18 @@ int home_quit(App *a, int armed);
 int watch_session(App *a);
 void leaving_message(const App *a);
 void session_create(App *a, const char *typed);
+
+/* ui_setup.c: runs `argv` with the terminal (sudo may ask for a password),
+ * then waits for Enter to go back to `back`. Its exit status, or -1. */
+int setup_run_here(StrVec *argv, const char *back);
+
+/* The tutorial (ui_tutorial.c): its box under the screen and the lessons. */
+void tut_begin(App *a);                 /* at the start: $CNOTES_TUTORIAL */
+int tut_key(App *a, int ch);            /* 1: the key was the tutorial's */
+void tut_before(App *a, int ch);        /* the key, before it is handled */
+void tut_after(App *a, int ch);         /* and after */
+void tut_draw(App *a, int *cy, int *cx);
+const char *tut_env(void);              /* CNOTES_TUTORIAL=... for a new cnotes, or NULL */
 
 /* The right-click menu (ui_mouse.c, ui_draw.c) */
 void menu_open(App *a, int y, int x);

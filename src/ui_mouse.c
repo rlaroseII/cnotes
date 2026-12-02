@@ -144,7 +144,7 @@ typedef struct {
 static void mouse_spot(App *a, const MEVENT *ev, Spot *s)
 {
     int cols;
-    getmaxyx(stdscr, s->rows, cols);
+    screen_size(&s->rows, &cols);
     layout(s->rows, cols, &s->L);
     int py = 1, px = a->zoom ? 0 : s->L.rx + 1, pw = a->zoom ? cols : s->L.pv_w;
     s->ph = a->zoom ? s->rows - 2 : s->L.pv_h;
@@ -401,7 +401,7 @@ void key_menu(App *a, int ch)
         if (getmouse(&ev) != OK)
             return;
         int rows, cols, top, left, w;
-        getmaxyx(stdscr, rows, cols);
+        screen_size(&rows, &cols);
         menu_box(a, rows, cols, &top, &left, &w);
         int i = ev.y - top - 1;
         int inside = ev.x > left && ev.x < left + w - 1 && i >= 0 && i < a->nmenu;

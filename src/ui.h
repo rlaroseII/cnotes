@@ -16,4 +16,7 @@ typedef struct {
 } SetupResult;
 int setup_run(const Settings *set, int first, SetupResult *res);
 
+/* How many lessons cnotes tutorial has. */
+int tutorial_lessons(void);
+
 #endif

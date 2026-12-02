@@ -40,6 +40,17 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - The policy setting `install_offers = off`: setup shows install commands
   and leaves running them to the administrators.
 
+### Added (the tutorial)
+- `cnotes tutorial`: fifteen lessons that follow the guide's chapters, each
+  step done for real in a practice vault and checked as you go (a box under
+  the screen says what to press). Ctrl-T lists them: jump, skip, again,
+  close. Where you stopped is kept (`--lesson N`, `--restart`), and it goes
+  on when cnotes moves into tmux. The sessions lesson connects to a pretend
+  computer; lessons that need tmux offer to install it. Setup's last screen
+  starts it.
+- `cnotes guide`: the guide as linked notes, a chapter each, generated from
+  docs/GUIDE.md (`tools/tutorial_vault.py`).
+
 ### Added (everyday)
 - Backspace or `[` goes back to the note you jumped from (following a link
   or a backlink, the quick switcher, the task list); `]` goes forward.

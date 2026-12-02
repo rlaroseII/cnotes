@@ -33,7 +33,7 @@ int gutter_width(const App *a)
 void preview_size(const App *a, int *w, int *h)
 {
     int rows, cols;
-    getmaxyx(stdscr, rows, cols);
+    screen_size(&rows, &cols);
     if (a->zoom) {
         *w = cols;
         *h = rows - 2;              /* a title row and the status bar */

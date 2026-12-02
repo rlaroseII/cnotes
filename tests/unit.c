@@ -12,6 +12,7 @@
 #include "links.h"
 #include "ops.h"
 #include "setup.h"
+#include "tutorial.h"
 #include "props.h"
 #include "recur.h"
 #include "search.h"
@@ -1612,6 +1613,108 @@ static void test_setup(void)
     CHECK(system(cmd) == 0, "clean up");
 }
 
+/* The tutorial's practice vault and where you are in it (tutorial.c). */
+static void test_tutorial(void)
+{
+    char dir[] = "/tmp/cnotes-tut-XXXXXX";
+    if (!mkdtemp(dir)) {
+        CHECK(0, "mkdtemp");
+        return;
+    }
+    const char *was = getenv("XDG_STATE_HOME");
+    char *keep = was ? xstrdup(was) : NULL;
+    setenv("XDG_STATE_HOME", dir, 1);
+    char *vp = tutorial_vault_path();
+    CHECK(vp && strstr(vp, "/cnotes/tutorial-vault"), "the practice vault: in the state folder");
+    char vault[600], path[700];
+    snprintf(vault, sizeof vault, "%s/v", dir);
+    CHECK(tutorial_write_vault(vault, 0) == 0, "tutorial_write_vault");
+    size_t nfiles = 0;
+    int all = 1;
+    for (const TutorialFile *f = TUTORIAL_FILES; f->path; f++, nfiles++) {
+        snprintf(path, sizeof path, "%s/%s", vault, f->path);
+        struct stat st;
+        all &= stat(path, &st) == 0 && st.st_size > 0;
+    }
+    CHECK(all && nfiles > 20, "every practice note written (%zu)", nfiles);
+    snprintf(path, sizeof path, "%s/Groceries.md", vault);
+    FILE *f = fopen(path, "w");
+    if (f) {
+        fputs("changed\n", f);
+        fclose(f);
+    }
+    snprintf(path, sizeof path, "%s/My notes.md", vault);
+    f = fopen(path, "w");
+    if (f) {
+        fputs("made in a lesson\n", f);
+        fclose(f);
+    }
+    snprintf(path, sizeof path, "%s/Mine.md", vault);
+    f = fopen(path, "w");
+    if (f) {
+        fputs("mine\n", f);
+        fclose(f);
+    }
+    tutorial_write_vault(vault, 0);
+    snprintf(path, sizeof path, "%s/Groceries.md", vault);
+    char *t = read_file(path);
+    CHECK(t && !strcmp(t, "changed\n"), "again: notes that are there are left alone");
+    free(t);
+    tutorial_reset(vault, "Groceries.md");
+    t = read_file(path);
+    CHECK(t && strstr(t, "- [ ] garlic"), "tutorial_reset: a practice note as it was");
+    free(t);
+    tutorial_reset(vault, "My notes.md");
+    snprintf(path, sizeof path, "%s/My notes.md", vault);
+    struct stat st;
+    CHECK(stat(path, &st) != 0, "tutorial_reset: a note a lesson made is removed");
+    snprintf(path, sizeof path, "%s/My first note.md", vault);
+    f = fopen(path, "w");
+    if (f)
+        fclose(f);
+    tutorial_write_vault(vault, 1);
+    CHECK(stat(path, &st) != 0, "fresh: the lessons' notes are removed");
+    snprintf(path, sizeof path, "%s/Mine.md", vault);
+    t = read_file(path);
+    CHECK(t && !strcmp(t, "mine\n"), "fresh: your own notes are kept");
+    free(t);
+
+    TutorialProgress p;
+    tutorial_load(&p);
+    CHECK(p.lesson == 0 && p.step == 0 && p.done == 0, "no progress yet: the start");
+    p.lesson = 4;
+    p.step = 2;
+    p.done = 0x1f;
+    tutorial_save(&p);
+    TutorialProgress q;
+    tutorial_load(&q);
+    CHECK(q.lesson == 4 && q.step == 2 && q.done == 0x1f, "progress: saved and read back");
+    snprintf(path, sizeof path, "%s/cnotes/tutorial", dir);
+    f = fopen(path, "w");
+    if (f) {
+        fputs("lesson 999 step -3 done zz\n", f);
+        fclose(f);
+    }
+    tutorial_load(&q);
+    CHECK(q.lesson == 0 && q.step == 0, "progress: a bad file is the start");
+    tutorial_forget();
+    CHECK(stat(path, &st) != 0, "tutorial_forget");
+
+    for (const char *const *m = TUTORIAL_MADE; *m; m++) {
+        snprintf(path, sizeof path, "%s/%s", vault, *m);
+        unlink(path);
+    }
+    if (keep)
+        setenv("XDG_STATE_HOME", keep, 1);
+    else
+        unsetenv("XDG_STATE_HOME");
+    free(keep);
+    free(vp);
+    char cmd[800];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+    CHECK(system(cmd) == 0, "clean up");
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -1633,6 +1736,7 @@ int main(void)
     test_excluded();
     test_qol();
     test_setup();
+    test_tutorial();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

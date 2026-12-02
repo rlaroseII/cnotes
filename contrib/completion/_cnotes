@@ -86,6 +86,8 @@ _cnotes() {
     'sftp:sftp with the settings in a host note'
     'config:settings in effect'
     'setup:first-time setup, or --check the programs each feature needs'
+    'tutorial:15 short lessons in a practice vault'
+    'guide:the beginner'"'"'s guide, a note per chapter'
     'dump:everything, for debugging'
   )
   common=(

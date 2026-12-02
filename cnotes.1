@@ -349,6 +349,35 @@ status is 1 if something is missing. The policy's
 leaves installing to the administrators: setup then shows the command and
 does not offer to run it.
 .TP
+.B tutorial \fR[\fP\-\-lesson \fIN\fP\fR] [\fP\-\-restart\fR]\fP
+Fifteen short lessons in the terminal interface, each step done for real
+in a practice vault ($XDG_STATE_HOME/cnotes/tutorial-vault): moving
+around, reading, notes, links, finding, tags and properties, daily notes,
+tasks, templates, folders and the trash, settings, a terminal beside the
+notes, scripts and Obsidian, sessions (with a pretend computer, so nothing
+leaves this one), and the guide. A box under the screen says what to
+press, and moves on once it is done.
+.B Ctrl\-T
+lists the lessons: Enter jumps to one,
+.B s
+skips,
+.B r
+starts the lesson again,
+.B x
+closes the box. Where you stopped is kept, so
+.B cnotes tutorial
+picks up there;
+.B \-\-lesson
+starts at lesson N, and
+.B \-\-restart
+starts again with the practice notes as new (notes of your own there are
+kept). Lessons that need tmux check for it and offer to install it, as
+setup does. Setup's last screen offers the tutorial.
+.TP
+.B guide
+Opens the practice vault, which holds docs/GUIDE.md as a note per chapter
+linked in order, at its table of contents, Start here.
+.TP
 .B dump
 Prints everything known about every note, for debugging: its links and
 whether they lead anywhere, backlinks, tags, aliases, each property with its

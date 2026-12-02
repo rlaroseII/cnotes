@@ -43,6 +43,10 @@ jobs:
         run: python3 tests/test_qol.py
       - name: First-time setup and the software check (sanitizers on)
         run: python3 tests/test_setup.py
+      - name: The tutorial, every lesson (sanitizers on)
+        run: python3 tests/test_tutorial.py
+      - name: The practice vault matches the guide
+        run: python3 tools/tutorial_vault.py --check
       - name: Fuzz the parsers (sanitizers on)
         run: make fuzz ROUNDS=5000 SEED=${{ github.run_number }}
       - name: Every file names the same version
@@ -148,6 +152,10 @@ jobs:
         run: python3 tests/test_qol.py
       - name: First-time setup and the software check (sanitizers on)
         run: python3 tests/test_setup.py
+      - name: The tutorial, every lesson (sanitizers on)
+        run: python3 tests/test_tutorial.py
+      - name: The practice vault matches the guide
+        run: python3 tools/tutorial_vault.py --check
       - name: Fuzz the parsers (sanitizers on)
         run: make fuzz ROUNDS=5000 SEED=${{ github.run_number }}
       - name: RPM builds, installs and runs
