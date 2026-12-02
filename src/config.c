@@ -46,6 +46,7 @@ void settings_defaults(Settings *s)
     s->ssh_runbooks = 1;
     s->ssh_capture = 1;
     s->ssh_redact_builtin = 1;
+    s->install_offers = 1;
 }
 
 void settings_norm_folder(char *f)
@@ -234,6 +235,8 @@ static int set_key(Settings *s, const char *k, const char *v)
         return set_bool(&s->ssh_capture, v);
     if (!strcmp(k, "ssh_redact_builtin"))
         return set_bool(&s->ssh_redact_builtin, v);
+    if (!strcmp(k, "install_offers"))
+        return set_bool(&s->install_offers, v);
     if (!strcmp(k, "link_style")) {
         if (!strcmp(v, "markdown"))
             s->markdown_links = 1;
@@ -437,6 +440,12 @@ static int read_settings_file(Settings *s, const char *path, int must, char *key
     }
     free(text);
     return rc;
+}
+
+int settings_user_path(char *out, size_t n)
+{
+    int named;
+    return config_path(out, n, &named);
 }
 
 int settings_read_config(Settings *s, char *err, size_t errlen)

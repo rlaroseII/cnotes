@@ -59,6 +59,7 @@ typedef struct {
     int  ssh_runbooks;           /* ! sends a note's commands to the session */
     int  ssh_capture;            /* c copies the session's screen into the note */
     int  ssh_redact_builtin;    /* hide passwords, keys, tokens in recordings, c */
+    int  install_offers;        /* setup may offer to install missing programs */
     char ssh_redact[2048];       /* more patterns to hide, one per line */
     char config_path[1024];      /* config file that was read, "" if none */
     char system_path[1024];      /* the system config file that was read, or "" */
@@ -80,6 +81,9 @@ void settings_defaults(Settings *s);
 /* Reads the config file. A missing file is fine unless it was named by
  * $CNOTES_CONFIG. Returns -1 with a message on a bad line. */
 int settings_read_config(Settings *s, char *err, size_t errlen);
+/* Where the user's config file is ($CNOTES_CONFIG, else XDG_CONFIG_HOME or
+ * ~/.config, /cnotes/config): 1, or 0 if there is nowhere (no HOME). */
+int settings_user_path(char *out, size_t n);
 
 /* Reads /etc/cnotes/config (the system's defaults; missing is fine).
  * Returns -1 with a message on a bad line. */

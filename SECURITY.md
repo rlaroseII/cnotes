@@ -93,6 +93,15 @@ be parsed stops cnotes rather than being skipped. For example:
     ssh_runbooks = off          # no sending commands from notes
     ssh_record = off            # sessions are never recorded
     ssh_redact_builtin = on     # hide secrets in captures
+    install_offers = off        # setup shows install commands, never runs them
+
+**Installing software.** `cnotes setup` (and the first start) checks the
+programs the chosen features need and can install the missing ones. It
+always shows the exact command first, runs it only when asked, and then
+only through `sudo` in the open terminal (so sudo asks for the password,
+and the system's sudo rules apply), or `brew` on macOS. With
+`install_offers = off` it shows the command and leaves it to the
+administrators.
     ssh_redact = (ticket-)[0-9]+
     protocols = ssh, serial, rdp   # no telnet, no VNC
 

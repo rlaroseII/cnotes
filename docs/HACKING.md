@@ -25,6 +25,7 @@ The builds use `-Werror=implicit-function-declaration`, so a missing
 | `search.c` | The search language (Obsidian's operators), hit positions, the quick switcher's fuzzy score, completion |
 | `ops.c` | Everything that changes files: new, daily, rename, delete, trash and restore, property rename |
 | `tasks.c`, `recur.c` | Checkbox tasks, due dates, reminders, repeat rules |
+| `setup.c` | First-time setup without a screen: package managers, what each feature needs and its package on each system, install commands, editing one line of the config file, Obsidian's vault list |
 | `hosts.c` | `cnotes ssh`: host notes and their checks (every protocol), each program's arguments (ssh, sftp, telnet, serial, RDP, VNC), visits, code blocks for runbooks, cleaning recorded sessions, running programs |
 | `config.c` | Settings: defaults, then the config file, then the vault's `.obsidian` files |
 | `json.c`, `datefmt.c`, `util.c` | Small helpers: a JSON reader, moment.js date formats, strings and files |
@@ -49,6 +50,7 @@ for the current `a.mode` handles it. Nothing is drawn anywhere else, so
 | `ui_keys.c` | Prompts with Tab completion, the switcher, the template picker, the task list, and `key_normal` with one small function per bigger key |
 | `ui_mouse.c` | Mouse reports: where one landed (`mouse_spot`), the wheel, selecting text, clicks in panes, the right-click menu (`MODE_MENU`: each item presses a key through `key_normal`) |
 | `ui_notes.c` | Actions on notes: open in the editor, create, follow links, rename, delete and undo, daily notes, tasks, the clipboard |
+| `ui_setup.c` | First-time setup's screens (cnotes setup) and the software check with its install offer |
 | `ui_ssh.c` | Beside a `cnotes ssh` session: `c` captures, `!` runs a block after showing it; connecting from the UI (`C`, the Sessions view `S`) by running `cnotes connect NAME`, `F` by running `cnotes sftp`, and `n` there |
 
 `ui_app.h` declares only what one of these files calls in another; the
@@ -169,6 +171,7 @@ and from the project root, after `make debug`:
 | `python3 tests/test_sessions.py` | Saved sessions (`S`, `C`, `n`, `F`) and every protocol, with stand-ins for ssh, sftp, telnet, picocom and xfreerdp | tmux |
 | `python3 tests/test_terminal.py` | The terminal handed to the editor or a session and back (through resizes), taken back from line mode, and left clean when cnotes is killed or crashes | tmux, stty |
 | `python3 tests/test_qol.py` | Back and forward, opening attachments and web links, `Y`, `g`/`G`, the Sessions filter, starting where it was left | tmux |
+| `python3 tests/test_setup.py` | First-time setup: when it shows, not now / never, every screen, the install offer (with a stand-in dnf and sudo), the policy, a rerun keeping your settings, `setup --check` | tmux |
 | `python3 tests/test_mouse.py` | the mouse, as tmux reports it, in both encodings | tmux |
 | `make fuzz` | random notes through every parser, sanitizers on | |
 | `make coverage` | which lines the tests run (summary per file) | gcov |

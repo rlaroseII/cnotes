@@ -85,6 +85,7 @@ _cnotes() {
     'connect:connect to a host (ssh, telnet, serial, RDP, VNC)'
     'sftp:sftp with the settings in a host note'
     'config:settings in effect'
+    'setup:first-time setup, or --check the programs each feature needs'
     'dump:everything, for debugging'
   )
   common=(

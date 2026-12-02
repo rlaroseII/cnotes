@@ -34,6 +34,13 @@ See [the guide](docs/GUIDE.md#15-notes-while-you-ssh).
 **New to cnotes?** The [beginner's guide](docs/GUIDE.md) goes from install to a
 set of linked notes in about fifteen minutes.
 
+## Getting started
+
+Run `cnotes`. The first time, it sets itself up in a minute: where your notes
+live, your editor, and the features you want, checking the programs they need
+and offering to install the missing ones (`cnotes setup` runs it again, and
+`cnotes setup --check` just checks).
+
 ## Install
 
 **From a package.** Each [release](https://github.com/rlaroseII/cnotes/releases)

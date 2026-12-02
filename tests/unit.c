@@ -11,6 +11,7 @@
 #include "json.h"
 #include "links.h"
 #include "ops.h"
+#include "setup.h"
 #include "props.h"
 #include "recur.h"
 #include "search.h"
@@ -1498,6 +1499,119 @@ static void test_qol(void)
     CHECK(system(cmd) == 0, "clean up");
 }
 
+/* First-time setup's core: the config file's lines, install commands,
+ * Obsidian's vault list, saving. */
+static void test_setup(void)
+{
+    Buf t = {0};
+    buf_adds(&t, "# editor = emacs (a comment)\n  editor   = vim\neditor_x = 1\nclipboard = xsel\n");
+    CHECK(setup_config_set(&t, "editor", "nano") == 0 &&
+          !strcmp(t.s, "# editor = emacs (a comment)\neditor = nano\neditor_x = 1\nclipboard = xsel\n"),
+          "setup_config_set: the line that sets it, not the comment or a longer key (%s)", t.s);
+    CHECK(setup_config_set(&t, "mouse", "off") == 0 && strstr(t.s, "xsel\nmouse = off\n"),
+          "setup_config_set: a new setting goes at the end");
+    buf_free(&t);
+    buf_adds(&t, "theme = mono");           /* (no line break at the end) */
+    CHECK(setup_config_set(&t, "vault", "/v") == 0 && !strcmp(t.s, "theme = mono\nvault = /v\n"),
+          "setup_config_set: after a last line with no line break (%s)", t.s);
+    CHECK(setup_config_set(&t, "vault", "a\nb") == -1 && setup_config_set(&t, "a b", "x") == -1 &&
+          setup_config_set(&t, "", "x") == -1, "setup_config_set: one line, one word");
+    buf_free(&t);
+
+    StrVec a = {0};
+    CHECK(setup_install_argv(PM_DNF, "tmux picocom", 0, &a) == 0 && a.len == 6 &&
+          !strcmp(a.items[0], "sudo") && !strcmp(a.items[1], "dnf") && !strcmp(a.items[3], "-y") &&
+          !strcmp(a.items[5], "picocom"), "install: sudo dnf install -y ...");
+    sv_free(&a);
+    CHECK(setup_install_argv(PM_APT, "telnet", 1, &a) == 0 && !strcmp(a.items[0], "apt-get"),
+          "install: as root, no sudo");
+    sv_free(&a);
+    CHECK(setup_install_argv(PM_BREW, "--cask tigervnc-viewer", 0, &a) == 0 && a.len == 4 &&
+          !strcmp(a.items[0], "brew") && !strcmp(a.items[2], "--cask"),
+          "install: Homebrew never with sudo, casks too");
+    sv_free(&a);
+    CHECK(setup_install_argv(PM_PACMAN, "tmux", 1, &a) == 0 && !strcmp(a.items[2], "--needed"),
+          "install: pacman -S --needed --noconfirm");
+    sv_free(&a);
+    CHECK(setup_install_argv(PM_NONE, "tmux", 0, &a) == -1 && a.len == 0,
+          "install: nothing without a package manager");
+
+    const SetupNeed *nd[4];
+    size_t n = setup_needs(FEAT_SESSIONS, nd, 4);
+    CHECK(n == 2 && !strcmp(nd[0]->progs, "tmux") && nd[1]->pkg[PM_APT] &&
+          !strcmp(nd[1]->pkg[PM_APT], "openssh-client") && !strcmp(nd[1]->pkg[PM_DNF], "openssh-clients"),
+          "sessions need tmux and ssh, as each system names them");
+    n = setup_needs(FEAT_TELNET, nd, 4);
+    CHECK(n == 1 && !strcmp(nd[0]->pkg[PM_PACMAN], "inetutils") &&
+          !strcmp(nd[0]->pkg[PM_APK], "busybox-extras"), "telnet's packages differ by system");
+    CHECK(setup_have_any("sh no-such-program-here") && !setup_have_any("no-such-program-here"),
+          "setup_have_any: any one of them");
+    for (int f = 0; f < FEAT_COUNT; f++)
+        CHECK(setup_feature_name(f)[0] && setup_feature_why(f)[0], "feature %d has a name", f);
+
+    char dir[] = "/tmp/cnotes-unit-XXXXXX";
+    if (!mkdtemp(dir)) {
+        CHECK(0, "mkdtemp");
+        return;
+    }
+    char path[700], v1[700], body[2000];
+    const char *was_home = getenv("HOME"), *was_x = getenv("XDG_CONFIG_HOME");
+    char *keep_home = was_home ? xstrdup(was_home) : NULL, *keep_x = was_x ? xstrdup(was_x) : NULL;
+    setenv("HOME", dir, 1);
+    unsetenv("XDG_CONFIG_HOME");
+    unsetenv("CNOTES_CONFIG");
+    snprintf(v1, sizeof v1, "%s/Vault One", dir);
+    mkdir(v1, 0700);
+#ifdef __APPLE__
+    snprintf(path, sizeof path, "%s/Library/Application Support/obsidian/obsidian.json", dir);
+#else
+    snprintf(path, sizeof path, "%s/.config/obsidian/obsidian.json", dir);
+#endif
+    cn_mkdir_parents(path);
+    snprintf(body, sizeof body, "{\"vaults\":{\"a1\":{\"path\":\"%s\",\"ts\":1,\"open\":true},"
+             "\"b2\":{\"path\":\"%s/gone\",\"ts\":2}}}", v1, dir);
+    write_file_atomic(path, body, strlen(body));
+    StrVec vs = {0};
+    setup_obsidian_vaults(&vs);
+    CHECK(vs.len == 1 && !strcmp(vs.items[0], v1), "Obsidian's vaults: those that are there (%zu)",
+          vs.len);
+    sv_free(&vs);
+
+    char err[300] = "", nv[800];
+    snprintf(nv, sizeof nv, "%s/new/Notes", dir);
+    CHECK(setup_save(nv, "nano", 0, 1, 1, "journal", "07:30", err, sizeof err) == 0,
+          "setup_save (%s)", err);
+    snprintf(path, sizeof path, "%s/.config/cnotes/config", dir);
+    char *cfg = read_file(path);
+    struct stat st;
+    CHECK(cfg && strstr(cfg, "\nvault = ") && strstr(cfg, "\neditor = nano\n") &&
+          strstr(cfg, "\nmouse = off\n") && strstr(cfg, "\ntheme = colorblind\n") &&
+          strstr(cfg, "\nlink_style = markdown\n") && strstr(cfg, "\ndaily_folder = journal\n") &&
+          strstr(cfg, "\nremind_at = 07:30\n") && cfg[0] == '#',
+          "setup_save: the settings, under a word on what the file is");
+    CHECK(stat(nv, &st) == 0 && S_ISDIR(st.st_mode), "setup_save: a new vault's folder is made");
+    free(cfg);
+    Settings sset;
+    char serr[300] = "";
+    CHECK(settings_load(&sset, serr, sizeof serr) == 0 && !strcmp(sset.editor, "nano") &&
+          sset.theme == THEME_COLORBLIND && sset.markdown_links && sset.remind_at == 7 * 60 + 30,
+          "what setup writes, cnotes reads back (%s)", serr);
+    snprintf(nv, sizeof nv, "%s/new/Notes/afile", dir);
+    write_file_atomic(nv, "x", 1);
+    CHECK(setup_save(nv, "", 1, 0, 0, "", "", err, sizeof err) == -1 && strstr(err, "not a folder"),
+          "setup_save: a file is not a vault");
+
+    if (keep_home)
+        setenv("HOME", keep_home, 1);
+    if (keep_x)
+        setenv("XDG_CONFIG_HOME", keep_x, 1);
+    free(keep_home);
+    free(keep_x);
+    char cmd[800];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+    CHECK(system(cmd) == 0, "clean up");
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -1518,6 +1632,7 @@ int main(void)
     test_rename_all_or_nothing();
     test_excluded();
     test_qol();
+    test_setup();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

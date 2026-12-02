@@ -21,7 +21,9 @@ and Markdown links
 and showing backlinks, tags, frontmatter aliases, daily notes and templates.
 It reads an Obsidian vault's own
 .I .obsidian
-settings. Notes are edited in your editor; everything else happens in a
+settings. The first start offers a short setup
+.RB ( "cnotes setup" ).
+Notes are edited in your editor; everything else happens in a
 terminal interface or through the commands below.
 .PP
 With no command,
@@ -323,6 +325,29 @@ RDP and VNC sessions, and when a policy asks for recordings.
 .TP
 .B config
 Shows the settings in effect.
+.TP
+.B setup \fR[\fP\-\-check\fR]\fP
+First-time setup: a few screens asking where the notes are (Obsidian's
+vaults are found), which editor to use, mouse, colours and link style,
+the daily notes folder and the morning summary's time, and which features
+will be used; then it checks that the programs those features need are
+installed (tmux and ssh for sessions, picocom for serial consoles, telnet,
+an RDP or VNC viewer, xclip or wl-clipboard, xdg-open, notify-send) and
+offers to install what is missing with the system's package manager (dnf,
+yum, apt, zypper, pacman, apk or Homebrew), showing the command first; sudo
+asks for the password. Each question has its answer chosen already (the
+setting in effect, on a second run): Enter takes it, Left goes back, Esc
+keeps the rest. It writes the user's config file, changing only these
+settings. It runs by itself the first time the terminal interface starts
+with no config file and no vault named, at a terminal; there it can be put
+off, or turned down for good.
+.B \-\-check
+lists each feature, what it needs and whether it is here, and the command
+that installs what is missing; at a terminal it offers to run it. Its
+status is 1 if something is missing. The policy's
+.B "install_offers = off"
+leaves installing to the administrators: setup then shows the command and
+does not offer to run it.
 .TP
 .B dump
 Prints everything known about every note, for debugging: its links and

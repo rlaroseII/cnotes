@@ -2,7 +2,7 @@
 # ~/.bashrc:  . /path/to/cnotes/contrib/completion/cnotes.bash
 # Completes commands, options, note names, tags and the vault directory.
 
-_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind ssh connect sftp config dump"
+_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind ssh connect sftp config setup dump"
 
 # The --vault given so far on the line, as arguments for cnotes.
 _cnotes_vault_args() {
@@ -67,6 +67,7 @@ _cnotes() {
             rename|delete|rename-property|restore) opts+=" --dry-run" ;;
             ssh|connect) ((nargs == 0)) && opts+=" --record --no-record --dry-run" ;;
             sftp) ((nargs == 0)) && opts+=" --pane --dry-run" ;;
+            setup) opts+=" --check" ;;
             tasks) opts+=" --all" ;;
             new) opts+=" --template" ;;
             remind) opts+=" --scheduled --at" ;;

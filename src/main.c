@@ -17,6 +17,7 @@
 #include "ops.h"
 #include "search.h"
 #include "tasks.h"
+#include "setup.h"
 #include "ui.h"
 #include "vault.h"
 
@@ -69,6 +70,8 @@ static void usage(FILE *f)
           "  connect [HOST]            the same as ssh\n"
           "  sftp [--pane %N] HOST     sftp to HOST with its note's settings\n"
           "  config                    show the settings in effect\n"
+          "  setup [--check]           first-time setup (runs by itself the first time);\n"
+          "                            --check: the programs each feature needs\n"
           "  dump                      everything, for debugging\n"
           "\n"
           "options:\n"
@@ -1341,6 +1344,7 @@ static int cmd_config(const Ctx *c)
         { "ssh_runbooks", s->ssh_runbooks ? "on" : "off" },
         { "ssh_capture", s->ssh_capture ? "on" : "off" },
         { "ssh_redact_builtin", s->ssh_redact_builtin ? "on" : "off" },
+        { "install_offers", s->install_offers ? "on" : "off" },
         { "protocols", protocols },
         { "opener", s->opener[0] ? s->opener : "(xdg-open, or open on macOS)" },
         { "telnet_command", s->telnet_command[0] ? s->telnet_command : "(telnet if found)" },
@@ -2286,6 +2290,7 @@ static const struct {
     { "tasks", cmd_tasks },       { "remind", cmd_remind },
     { "done", cmd_done },
     { "config", NULL },
+    { "setup", NULL },
 };
 
 static long find_command(const char *name)
@@ -2385,11 +2390,111 @@ static void safe_close_all(void)
         }
 }
 
+/* The first start: the terminal UI, at a terminal, with no settings file
+ * of the user's, no vault named anywhere, and setup not turned down. */
+static int first_run_due(const Settings *set)
+{
+    char path[1024];
+    struct stat st;
+    const char *v = getenv("CNOTES_VAULT"), *c = getenv("CNOTES_CONFIG");
+    if ((v && *v) || (c && *c) || set->vault[0] || !isatty(0) || !isatty(1))
+        return 0;
+    if (!settings_user_path(path, sizeof path) || stat(path, &st) == 0)
+        return 0;
+    char *m = setup_state_file("setup-skipped");
+    int skipped = m && stat(m, &st) == 0;
+    free(m);
+    return !skipped;
+}
+
+/* cnotes setup --check: what each feature needs, whether it is here, and
+ * (at a terminal, if the policy allows) an offer to install what is not. */
+static int setup_check(const Settings *set)
+{
+    int pm = setup_pkg_manager(), root = geteuid() == 0;
+    Buf pkgs = {0};
+    int missing = 0;
+    printf("What cnotes's features need, on this computer (%s):\n\n",
+           pm ? setup_pm_name(pm) : "no package manager found");
+    for (int f = 0; f < FEAT_COUNT; f++) {
+        const SetupNeed *needs[4] = { NULL };
+        size_t n = setup_needs(f, needs, 4);
+        Buf line = {0};
+        for (size_t i = 0; i < n; i++) {
+            if (setup_have_any(needs[i]->progs))
+                continue;
+            buf_adds(&line, line.len ? ", " : "");
+            buf_add(&line, needs[i]->progs, strcspn(needs[i]->progs, " "));
+            const char *pkg = needs[i]->pkg[pm];
+            if (pkg && !strstr(pkgs.s ? pkgs.s : "", pkg)) {
+                buf_adds(&pkgs, pkgs.len ? " " : "");
+                buf_adds(&pkgs, pkg);
+            }
+        }
+        printf("  %s  %-30s %s%s\n", line.len ? "\xE2\x9C\x97" : "\xE2\x9C\x93",
+               setup_feature_name(f), line.len ? "needs " : setup_feature_why(f),
+               line.len ? line.s : "");
+        missing += line.len > 0;
+        buf_free(&line);
+    }
+    if (!missing) {
+        printf("\nEverything is here.\n");
+        buf_free(&pkgs);
+        return 0;
+    }
+    StrVec argv = {0};
+    if (!pkgs.len || setup_install_argv(pm, pkgs.s, root, &argv) != 0) {
+        printf("\nInstall them the way this system does (no package for them is known "
+               "here).\n");
+        buf_free(&pkgs);
+        return 1;
+    }
+    printf("\nTo install what is missing (only the features you use need theirs):\n   ");
+    for (size_t i = 0; i < argv.len; i++)
+        printf(" %s", argv.items[i]);
+    printf("\n");
+    int can = root || pm == PM_BREW || setup_have_any("sudo");
+    if (!set->install_offers) {
+        printf("This computer's policy leaves installing to your administrators: give "
+               "them that command.\n");
+    } else if (!can) {
+        printf("You are not an administrator here (no sudo): ask whoever looks after this "
+               "computer to run it.\n");
+    } else if (isatty(0) && isatty(1)) {
+        printf("Install them now? [y/N] ");
+        fflush(stdout);
+        char ans[16] = "";
+        if (fgets(ans, sizeof ans, stdin) && (ans[0] == 'y' || ans[0] == 'Y')) {
+            sv_push(&argv, NULL);
+            pid_t pid = fork();
+            if (pid == 0) {
+                execvp(argv.items[0], argv.items);
+                fprintf(stderr, "cnotes: could not run %s: %s\n", argv.items[0],
+                        strerror(errno));
+                _exit(127);
+            }
+            argv.len--;
+            int st = 0;
+            if (pid > 0)
+                cn_waitpid(pid, &st);
+            int ok = pid > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0;
+            printf(ok ? "\nInstalled. cnotes setup --check looks again.\n"
+                      : "\nThat did not work: the messages above say why.\n");
+            sv_free(&argv);
+            buf_free(&pkgs);
+            return ok ? 0 : 1;
+        }
+    }
+    sv_free(&argv);
+    buf_free(&pkgs);
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     const char *vault_opt = NULL, *tpl = NULL, *pane = NULL;
     int scheduled = 0, at = -1;
-    int json = 0, dry = 0, all = 0, opts_done = 0, record = -1;
+    int json = 0, dry = 0, all = 0, opts_done = 0, record = -1, check = 0;
     char **pos = calloc((size_t)argc + 1, sizeof *pos);
     int npos = 0;
     if (!pos)
@@ -2433,6 +2538,8 @@ int main(int argc, char **argv)
                 return 2;
             }
             pane = argv[++i];
+        } else if (!strcmp(a, "--check")) {
+            check = 1;
         } else if (!strcmp(a, "--all")) {
             all = 1;
         } else if (!strcmp(a, "--dry-run")) {
@@ -2498,6 +2605,35 @@ int main(int argc, char **argv)
         fprintf(stderr, "cnotes: %s\n", err);
         free(pos);
         return 2;
+    }
+    int is_setup = cmd >= 0 && !strcmp(COMMANDS[cmd].name, "setup");
+    if (is_setup && check) {                /* cnotes setup --check: no screens */
+        free(pos);
+        return setup_check(&set);
+    }
+    SetupResult sr;
+    memset(&sr, 0, sizeof sr);
+    if (is_setup || (cmd < 0 && !root && first_run_due(&set))) {
+        if (!isatty(0) || !isatty(1)) {
+            fprintf(stderr, "cnotes setup asks questions: run it in a terminal "
+                            "(cnotes setup --check works anywhere)\n");
+            free(pos);
+            return 2;
+        }
+        setup_run(&set, !is_setup, &sr);
+        if (sr.quit || (is_setup && sr.skipped)) {
+            free(pos);
+            return 0;
+        }
+        if (!sr.skipped &&                  /* read the settings it wrote */
+            (settings_load(&set, err, sizeof err) != 0 ||
+             settings_apply_policy(&set, err, sizeof err) != 0)) {
+            fprintf(stderr, "cnotes: %s\n", err);
+            free(pos);
+            return 2;
+        }
+        if (is_setup)
+            cmd = -1;                       /* then the notes */
     }
     if (!root)
         root = getenv("CNOTES_VAULT");

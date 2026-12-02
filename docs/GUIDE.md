@@ -65,7 +65,15 @@ cnotes --version
 
 ## 2. Create your vault
 
-Make a folder for your notes and open it:
+The first time you run plain `cnotes`, it offers a short **setup**: where
+your notes should live (it finds your Obsidian vaults), which editor to use,
+a few choices about how it looks, and which features you want. It then
+checks that the programs those features need are installed and offers to
+install what's missing, showing the command first. Each question has its
+answer chosen already, so Enter all the way through is fine; `cnotes setup`
+runs it again any time, and `cnotes setup --check` just checks the programs.
+
+To do it by hand instead, make a folder for your notes and open it:
 
 ```sh
 mkdir -p ~/notes

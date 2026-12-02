@@ -36,9 +36,9 @@ REMIND_AT ?=
 
 CORE = src/util.c src/vault.c src/links.c src/search.c src/meta.c src/ops.c \
        src/json.c src/datefmt.c src/config.c src/tasks.c src/recur.c src/props.c \
-       src/hosts.c
+       src/hosts.c src/setup.c
 UI   = src/ui_tui.c src/ui_state.c src/ui_draw.c src/ui_preview.c src/ui_keys.c \
-       src/ui_mouse.c src/ui_notes.c src/ui_ssh.c
+       src/ui_mouse.c src/ui_notes.c src/ui_ssh.c src/ui_setup.c
 SRC  = src/main.c $(CORE) $(UI)
 OBJ  = $(SRC:.c=.o)
 

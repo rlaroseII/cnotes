@@ -24,6 +24,22 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   notes), Read, Edit, Rename, Delete, each showing its key. Right-click in
   the note's text still copies.
 
+### Added (first-time setup)
+- `cnotes setup`: where the notes are (Obsidian's vaults found), the
+  editor (those installed, described), mouse, colours, link style, daily
+  notes folder and the morning summary time, and the features to be used.
+  It checks the programs they need and offers to install the missing ones
+  with dnf, yum, apt, zypper, pacman, apk or Homebrew, showing the command
+  first and running it through sudo in the terminal. Each answer is chosen
+  already (Enter takes it, Left goes back, Esc keeps the rest); it writes
+  the config file, changing only those settings.
+- It runs by itself the first time cnotes starts with no config file and no
+  vault named; "Not now" and "Never ask again" put it off.
+- `cnotes setup --check`: each feature, what it needs, whether it is here,
+  and the install command (status 1 if something is missing).
+- The policy setting `install_offers = off`: setup shows install commands
+  and leaves running them to the administrators.
+
 ### Added (everyday)
 - Backspace or `[` goes back to the note you jumped from (following a link
   or a backlink, the quick switcher, the task list); `]` goes forward.

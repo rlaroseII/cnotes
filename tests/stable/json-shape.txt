@@ -86,6 +86,7 @@ config: .date_format string
 config: .delete_mode string
 config: .editor string
 config: .exclude array
+config: .install_offers string
 config: .key array
 config: .line_numbers string
 config: .link_style string
