@@ -37,6 +37,8 @@ jobs:
         run: python3 tests/test_sessions.py
       - name: The mouse, through tmux (sanitizers on)
         run: python3 tests/test_mouse.py
+      - name: The terminal handed over and back, resized, killed (sanitizers on)
+        run: python3 tests/test_terminal.py
       - name: Fuzz the parsers (sanitizers on)
         run: make fuzz ROUNDS=5000 SEED=${{ github.run_number }}
       - name: Every file names the same version
@@ -136,6 +138,8 @@ jobs:
         run: python3 tests/test_sessions.py
       - name: The mouse, through tmux (sanitizers on)
         run: python3 tests/test_mouse.py
+      - name: The terminal handed over and back, resized, killed (sanitizers on)
+        run: python3 tests/test_terminal.py
       - name: Fuzz the parsers (sanitizers on)
         run: make fuzz ROUNDS=5000 SEED=${{ github.run_number }}
       - name: RPM builds, installs and runs

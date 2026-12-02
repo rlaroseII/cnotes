@@ -167,6 +167,7 @@ and from the project root, after `make debug`:
 | `python3 tests/test_completion.py` | Tab completion in real bash and zsh | bash, zsh |
 | `python3 tests/test_ssh.py` | `cnotes ssh` in a private tmux, with a stand-in for ssh | tmux |
 | `python3 tests/test_sessions.py` | Saved sessions (`S`, `C`, `n`, `F`) and every protocol, with stand-ins for ssh, sftp, telnet, picocom and xfreerdp | tmux |
+| `python3 tests/test_terminal.py` | The terminal handed to the editor or a session and back (through resizes), taken back from line mode, and left clean when cnotes is killed or crashes | tmux, stty |
 | `python3 tests/test_mouse.py` | the mouse, as tmux reports it, in both encodings | tmux |
 | `make fuzz` | random notes through every parser, sanitizers on | |
 | `make coverage` | which lines the tests run (summary per file) | gcov |

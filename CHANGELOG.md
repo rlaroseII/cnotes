@@ -24,6 +24,21 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   notes), Read, Edit, Rename, Delete, each showing its key. Right-click in
   the note's text still copies.
 
+### Fixed (the terminal)
+- Resizing the terminal while the editor or a session (`C`, `F` outside
+  tmux) had it made cnotes take it back too early: when the other program
+  finished, the terminal was left in line mode under cnotes, so it seemed
+  stuck, clicks showed up as `^[[<0;5;3M`, and Ctrl-C killed it. cnotes
+  now waits through resizes, and if anything else puts the terminal in
+  line mode it takes it back within a second.
+- Killed (Ctrl-C, `kill`, a closed window) or crashing, cnotes left mouse
+  reporting on, so scrolling typed characters into the shell: it now turns
+  every mouse mode off and gives the shell its screen back.
+- RDP and VNC from the UI outside tmux no longer hand over the terminal:
+  the result is on the status line, as inside tmux.
+- Reading a program's output, and waiting for it, carry on through
+  signals instead of stopping short.
+
 ### Added (more kinds of session)
 - A host note's `protocol` property: `ssh` (the default), `telnet`,
   `serial`, `rdp` or `vnc`. Telnet (`host`, `port`, a `user@`) and serial

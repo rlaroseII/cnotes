@@ -96,6 +96,9 @@ int cn_fsync(int fd);
 /* This program's own path (to start it again: cnotes ssh beside a session,
  * the UI connecting to one); "cnotes" if it cannot tell. Caller frees. */
 char *cn_self_exe(void);
+/* waitpid() for one child, waiting on through signals such as a terminal
+ * resize (SIGWINCH), which would otherwise end the wait early. */
+int cn_waitpid(int pid, int *status);
 
 /* Flushes the folder that holds `path` to disk, so a file just created,
  * renamed or removed there stays that way after a power cut (the file's own

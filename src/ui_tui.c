@@ -10,6 +10,7 @@
 #include <ctype.h>
 
 #include <locale.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <termios.h>
@@ -86,10 +87,71 @@ static void app_free(App *a)
     free(a->root);
 }
 
+/* What a signal handler needs to give the terminal back: the shell's
+ * terminal modes, and the escape sequences that undo ours. */
+static struct termios g_shell_tio;
+static int g_have_shell_tio;
+static char g_undo[160];
+static size_t g_undo_len;
+
+/* Ctrl-C (when the terminal is not ours), kill, a closed window, or a
+ * crash: turn every mouse mode off (ncurses does not know about 1002),
+ * leave the full-screen view, give the shell its modes, then die as the
+ * signal would have. Only async-signal-safe calls. */
+static void on_fatal(int sig)
+{
+    if (g_undo_len && write(1, g_undo, g_undo_len) < 0) {
+        /* nothing to do: we are going anyway */
+    }
+    if (g_have_shell_tio)
+        tcsetattr(0, TCSANOW, &g_shell_tio);
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+static void catch_fatal(void)
+{
+    const char *rmcup = tigetstr("rmcup"), *cnorm = tigetstr("cnorm");
+    snprintf(g_undo, sizeof g_undo, "\033[?1002l\033[?1003l\033[?1000l\033[?1006l%s%s\r\n",
+             rmcup && rmcup != (char *)-1 && strlen(rmcup) < 40 ? rmcup : "",
+             cnorm && cnorm != (char *)-1 && strlen(cnorm) < 40 ? cnorm : "");
+    g_undo_len = strlen(g_undo);
+    static const int sigs[] = { SIGINT, SIGTERM, SIGHUP, SIGQUIT,
+                                SIGSEGV, SIGBUS, SIGABRT, SIGFPE, SIGILL };
+    for (size_t i = 0; i < sizeof sigs / sizeof sigs[0]; i++) {
+        struct sigaction sa;
+        memset(&sa, 0, sizeof sa);
+        sa.sa_handler = on_fatal;
+        sigemptyset(&sa.sa_mask);
+        sigaction(sigs[i], &sa, NULL);
+    }
+}
+
+/* Something else on this terminal (a program that outlived its turn,
+ * say) put it back to line mode: then keys only arrive after Enter and
+ * clicks are echoed. Take it back, and say if it was taken. */
+static int reclaim_terminal(void)
+{
+    struct termios t;
+    if (tcgetattr(0, &t) != 0 || !(t.c_lflag & (ICANON | ECHO)))
+        return 0;
+    reset_prog_mode();
+    if (tcgetattr(0, &t) == 0 && t.c_cc[VINTR] != _POSIX_VDISABLE) {
+        t.c_cc[VINTR] = _POSIX_VDISABLE;    /* (Ctrl-C a key again) */
+        tcsetattr(0, TCSANOW, &t);
+    }
+    flushinp();                             /* (half-typed echoes: not keys) */
+    clearok(stdscr, TRUE);
+    mouse_drags(1);
+    cn_log("the terminal was put back to line mode by something else: taken back");
+    return 1;
+}
+
 /* ncurses: raw keys, Ctrl-C as a key, the mouse if asked for, colours. */
 static void screen_start(const App *a)
 {
     const Settings *set = a->set;
+    g_have_shell_tio = tcgetattr(0, &g_shell_tio) == 0;
     initscr();
     cbreak();
     noecho();
@@ -248,6 +310,7 @@ int tui_run(const char *root, const Settings *set)
         return 1;
     screen_start(&a);
     load_keys(&a);
+    catch_fatal();
 
     for (int running = 1, dirty = 1; running; ) {
         int cy, cx;
@@ -263,8 +326,10 @@ int tui_run(const char *root, const Settings *set)
         }
         dirty = 1;
 
-        timeout(a.ment_due ? 120 : set->auto_reload ? 1000 : -1);
+        timeout(a.ment_due ? 120 : 1000);    /* (1 s: see reclaim_terminal) */
         int ch = getch();
+        if (ch == ERR && reclaim_terminal())
+            continue;
         if (ch == ERR && a.ment_due)
             ensure_mentions(&a);            /* the keys paused */
         else if (ch == ERR)

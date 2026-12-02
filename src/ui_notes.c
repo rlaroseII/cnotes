@@ -52,11 +52,12 @@ void edit_note(App *a, const Note *n)
         _exit(127);
     }
     if (pid > 0) {
-        int status;
-        waitpid(pid, &status, 0);
+        int status = 0;
+        cn_waitpid(pid, &status);
         cn_log("editor on %s -> %d", path, WIFEXITED(status) ? WEXITSTATUS(status) : -1);
     }
     reset_prog_mode();
+    flushinp();                             /* (what was typed meanwhile: not ours) */
     clearok(stdscr, TRUE);
     refresh();
     mouse_drags(1);

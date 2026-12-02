@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -850,4 +851,13 @@ time_t cn_now(void)
 {
     const char *fake = getenv("CNOTES_NOW");
     return fake && *fake ? (time_t)strtoll(fake, NULL, 10) : time(NULL);
+}
+
+int cn_waitpid(int pid, int *status)
+{
+    int r;
+    do
+        r = (int)waitpid((pid_t)pid, status, 0);
+    while (r < 0 && errno == EINTR);
+    return r;
 }

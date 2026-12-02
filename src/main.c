@@ -944,7 +944,7 @@ static int notify(const char *title, const char *body)
         _exit(127);
     }
     int st;
-    if (waitpid(pid, &st, 0) < 0)
+    if (cn_waitpid(pid, &st) < 0)
         return -1;
     return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
 }
@@ -1872,7 +1872,9 @@ static int launch_viewer(const Ctx *c, const Visit *w, const StrVec *cmd)
     }
     close(fd[1]);
     int e = 0;
-    ssize_t got = pid > 0 ? read(fd[0], &e, sizeof e) : -1;
+    ssize_t got = -1;
+    while (pid > 0 && (got = read(fd[0], &e, sizeof e)) < 0 && errno == EINTR)
+        ;
     close(fd[0]);
     if (pid < 0 || got > 0) {
         fprintf(stderr, "cnotes: could not start %s: %s\n", cmd->items[0],

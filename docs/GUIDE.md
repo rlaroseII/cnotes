@@ -947,6 +947,17 @@ creates it.
 **"Terminal too small"**
 cnotes needs at least 50 columns and 14 rows. Make the window bigger.
 
+**Clicking prints things like `^[[<0;5;3M`, or scrolling types into the shell**
+The terminal is still sending mouse clicks to a program that isn't
+listening. cnotes takes the terminal back on its own within a second; if
+your shell is left like this (after an older cnotes was killed), type
+`reset` and press Enter.
+
+**`make test` fails with `cannot find .../libasan.so`**
+The tests use the compiler's AddressSanitizer, which comes in its own
+package: `sudo dnf install libasan libubsan` (Fedora), or the matching
+gcc version's `libasan` on Debian/Ubuntu.
+
 **I'm stuck in an editor and can't get out**
 In vi or vim: press `Esc`, type `:q!` and press `Enter` to quit without saving
 (`:wq` saves and quits). Then set an editor you like: [section 3](#3-pick-an-editor).

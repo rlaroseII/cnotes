@@ -291,13 +291,13 @@ const Note *session_note(const App *a)
 }
 
 /* Runs cnotes itself (argv[0], from cn_self_exe) for C and F. Inside
- * tmux it opens what it opens in a new window or pane, and its first line
- * becomes the message; outside, it takes the terminal (as the editor
- * does) and cnotes comes back when it ends. */
-static void run_self(App *a, char **argv, const char *fallback)
+ * tmux (or when `quiet`: what it opens needs no terminal) it runs apart,
+ * and its first line becomes the message; outside, it takes the terminal
+ * (as the editor does) and cnotes comes back when it ends. */
+static void run_self(App *a, char **argv, const char *fallback, int quiet)
 {
     const char *tmux = getenv("TMUX");
-    if (tmux && *tmux) {
+    if (quiet || (tmux && *tmux)) {        /* quiet: it needs no terminal (RDP, VNC) */
         Buf out = {0};
         int rc = hosts_run_all(argv, &out);
         char *line = out.s ? out.s : "";
@@ -325,8 +325,8 @@ static void run_self(App *a, char **argv, const char *fallback)
         _exit(127);
     }
     int status = 0;
-    if (pid > 0)
-        waitpid(pid, &status, 0);
+    if (pid > 0 && cn_waitpid(pid, &status) < 0)
+        status = 1 << 8;                    /* (as if it failed: say so) */
     if (pid < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
         fputs("\n[press Enter to go back to cnotes]", stdout);
         fflush(stdout);
@@ -335,6 +335,7 @@ static void run_self(App *a, char **argv, const char *fallback)
             ;
     }
     reset_prog_mode();
+    flushinp();                             /* (what was typed meanwhile: not ours) */
     clearok(stdscr, TRUE);
     refresh();
     mouse_drags(1);
@@ -373,7 +374,7 @@ void connect_session(App *a)
     char err[400];
     int viewer = n && hosts_session(n, name, &hs, err, sizeof err) == 0 &&
                  (hs.proto == PROTO_RDP || hs.proto == PROTO_VNC);
-    run_self(a, argv, viewer ? "" : ok);
+    run_self(a, argv, viewer ? "" : ok, viewer);
     free(exe);
     char rel[600];
     snprintf(rel, sizeof rel, "%s", current(a) ? current(a)->rel : "");
@@ -400,7 +401,7 @@ void sftp_session(App *a)
     char *exe = cn_self_exe();
     char *with[] = { exe, "--vault", a->root, "sftp", "--pane", a->ssh_pane, "--", name, NULL };
     char *alone[] = { exe, "--vault", a->root, "sftp", "--", name, NULL };
-    run_self(a, beside ? with : alone, "");
+    run_self(a, beside ? with : alone, "", 0);
     free(exe);
 }
 

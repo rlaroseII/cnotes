@@ -2,6 +2,7 @@
 #include "props.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -850,12 +851,12 @@ static int run(char *const argv[], Buf *out, int with_err)
     close(fd[1]);
     char tmp[4096];
     ssize_t r;
-    while ((r = read(fd[0], tmp, sizeof tmp)) > 0)
-        if (out)
+    while ((r = read(fd[0], tmp, sizeof tmp)) > 0 || (r < 0 && errno == EINTR))
+        if (out && r > 0)
             buf_add(out, tmp, (size_t)r);
     close(fd[0]);
     int st;
-    if (waitpid(pid, &st, 0) < 0)
+    if (cn_waitpid(pid, &st) < 0)
         return -1;
     if (out && !out->s)
         buf_add(out, "", 0);
