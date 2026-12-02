@@ -42,7 +42,7 @@ jobs:
       - name: Back and forward, opening links, Y, g/G, Sessions filter, remembered place
         run: python3 tests/test_qol.py
       - name: First-time setup and the software check (sanitizers on)
-        run: python3 tests/test_setup.py
+        run: make debug && python3 tests/test_setup.py   # (its policy check needs the test build)
       - name: The tutorial, every lesson (sanitizers on)
         run: python3 tests/test_tutorial.py
       - name: The practice vault matches the guide
@@ -151,7 +151,7 @@ jobs:
       - name: Back and forward, opening links, Y, g/G, Sessions filter, remembered place
         run: python3 tests/test_qol.py
       - name: First-time setup and the software check (sanitizers on)
-        run: python3 tests/test_setup.py
+        run: make debug && python3 tests/test_setup.py   # (its policy check needs the test build)
       - name: The tutorial, every lesson (sanitizers on)
         run: python3 tests/test_tutorial.py
       - name: The practice vault matches the guide
