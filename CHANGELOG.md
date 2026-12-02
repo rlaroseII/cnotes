@@ -81,6 +81,13 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   now opens with no note selected too. Commands run as cnotes with the
   words typed, never through a shell.
 
+### Fixed (the mouse with ncurses 6.6)
+- With ncurses 6.6 (Ubuntu 26.04, current Fedora), a click could do
+  nothing, and the next click do the last one's work: ncurses can read a
+  press and its release together and say so once, and cnotes took only the
+  press. Every report waiting is now handled, in order, everywhere the mouse
+  is read (the notes, the right-click menu, the key list).
+
 ### Changed (reading)
 - The preview wraps by word: a word that does not fit goes to the next
   row whole, and a row no longer starts with the space it wrapped at (a

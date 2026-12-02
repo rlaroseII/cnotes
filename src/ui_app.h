@@ -308,6 +308,13 @@ void run_commands(App *a);
 /* ui_mouse.c */
 void mouse_copy(App *a);
 void mouse_event(App *a);
+/* ncurses (6.6 and later) may read a press and its release together and
+ * return KEY_MOUSE once: the main loop takes every report waiting
+ * (mouse_reports) and hands each on as a KEY_MOUSE of its own (mouse_set);
+ * whatever handles KEY_MOUSE reads it with mouse_take, not getmouse. */
+int mouse_reports(MEVENT *out, int max);
+void mouse_set(const MEVENT *ev);
+int mouse_take(MEVENT *ev);
 
 /* ui_keys.c */
 void key_agenda(App *a, int ch);

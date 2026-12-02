@@ -373,10 +373,25 @@ int tui_run(const char *root, const Settings *set)
             ch = 27;                        /* Ctrl-C in a box or prompt: Esc */
         if (a.mode == MODE_NORMAL)
             ch = remap(ch);                 /* key = FROM TO (not while typing) */
-        if (tut_key(&a, ch))
-            continue;                       /* the tutorial's: Ctrl-T, Enter to go on */
+        if (tut_key(&a, ch)) {              /* the tutorial's: Ctrl-T, Enter to go on */
+            MEVENT gone[32];
+            if (ch == KEY_MOUSE)
+                mouse_reports(gone, 32);    /* (its menu has no mouse: not left waiting) */
+            continue;
+        }
         tut_before(&a, ch);
-        running = dispatch_key(&a, ch) && !a.quit_now;
+        if (ch == KEY_MOUSE) {              /* each report waiting, in order */
+            MEVENT evs[32];
+            int n = mouse_reports(evs, 32);
+            running = 1;
+            for (int i = 0; i < n && running; i++) {
+                mouse_set(&evs[i]);
+                running = dispatch_key(&a, ch);
+            }
+            running = running && !a.quit_now;
+        } else {
+            running = dispatch_key(&a, ch) && !a.quit_now;
+        }
         if (running)
             tut_after(&a, ch);
     }

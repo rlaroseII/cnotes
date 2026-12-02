@@ -572,7 +572,7 @@ void key_help(App *a, int ch)
     int page = a->help_page > 0 ? a->help_page : 1;
     if (ch == KEY_MOUSE) {
         MEVENT ev;
-        if (getmouse(&ev) != OK)
+        if (mouse_take(&ev) != OK)
             return;
         if (ev.bstate & BUTTON4_PRESSED)
             a->help_top -= 3;

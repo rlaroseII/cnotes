@@ -252,13 +252,8 @@ static void pane_click(App *a, const Spot *s, int dbl)
 /* Clicks, drags and the wheel. In the note's text a drag selects exactly
  * the characters it passes over and copies them on release; a double-click
  * selects a word. Elsewhere a click selects, a double-click opens. */
-void mouse_event(App *a)
+static void one_mouse_event(App *a, MEVENT ev)
 {
-    MEVENT ev;
-    if (getmouse(&ev) != OK) {
-        cn_log("mouse: unreadable report");
-        return;
-    }
     cn_log("mouse: x %d y %d buttons %#lx", ev.x, ev.y, (unsigned long)ev.bstate);
     Spot s;
     mouse_spot(a, &ev, &s);
@@ -320,6 +315,44 @@ void mouse_event(App *a)
         preview_release(a, &s, dbl);
     else
         pane_click(a, &s, dbl);
+}
+
+/* The mouse report being handled: the main loop reads every report that
+ * is waiting (mouse_reports) and hands each to the keys as KEY_MOUSE. */
+static MEVENT g_mev;
+static int g_mev_ok;
+
+int mouse_reports(MEVENT *out, int max)
+{
+    int n = 0;
+    while (n < max && getmouse(&out[n]) == OK)
+        n++;
+    return n;
+}
+
+void mouse_set(const MEVENT *ev)
+{
+    g_mev = *ev;
+    g_mev_ok = 1;
+}
+
+int mouse_take(MEVENT *ev)
+{
+    if (!g_mev_ok)
+        return getmouse(ev);                /* (not from the main loop) */
+    *ev = g_mev;
+    g_mev_ok = 0;
+    return OK;
+}
+
+void mouse_event(App *a)
+{
+    MEVENT ev;
+    if (mouse_take(&ev) != OK) {
+        cn_log("mouse: unreadable report");
+        return;
+    }
+    one_mouse_event(a, ev);
 }
 
 /* ------------------------------------------------------- right-click menu */
@@ -399,7 +432,7 @@ void key_menu(App *a, int ch)
 {
     if (ch == KEY_MOUSE) {
         MEVENT ev;
-        if (getmouse(&ev) != OK)
+        if (mouse_take(&ev) != OK)
             return;
         int rows, cols, top, left, w;
         screen_size(&rows, &cols);
