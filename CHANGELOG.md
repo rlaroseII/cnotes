@@ -50,6 +50,9 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   starts it.
 - `cnotes guide`: the guide as linked notes, a chapter each, generated from
   docs/GUIDE.md (`tools/tutorial_vault.py`).
+- The guide: a chapter on the tutorial (its keys and which lesson
+  practises which chapter), and each chapter ends with its lesson
+  ("Practice it: cnotes tutorial --lesson N").
 
 ### Added (everyday)
 - Backspace or `[` goes back to the note you jumped from (following a link

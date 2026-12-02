@@ -13,7 +13,15 @@ static const char *const F0[] = {
     "about fifteen minutes. You only need to know how to open a terminal and type a\n",
     "command. For the complete reference, see `man cnotes`.\n",
     "\n",
+    "**Rather learn by doing?** `cnotes tutorial` teaches the same things in\n",
+    "fifteen short lessons, inside cnotes, on a vault of practice notes: a box\n",
+    "at the bottom of the screen says what to press and moves on once you have.\n",
+    "Each chapter below ends with the lesson that practises it. When you are done,\n",
+    "this guide is in the practice vault too, a note per chapter: `cnotes guide`.\n",
+    "See [[Guide/00 Learning with the tutorial|Learning with the tutorial]].\n",
+    "\n",
     "- [[Guide/00 Welcome|The idea in one minute]]\n",
+    "- [[Guide/00 Learning with the tutorial|Learning with the tutorial]]\n",
     "- [[Guide/01 Install|1. Install]]\n",
     "- [[Guide/02 Create your vault|2. Create your vault]]\n",
     "- [[Guide/03 Pick an editor|3. Pick an editor]]\n",
@@ -46,10 +54,63 @@ static const char *const F0[] = {
     "back in cnotes.\n",
     "\n",
     "---\n",
-    "Next: [[Guide/01 Install]] \302\267 All chapters: [[Start here]]\n",
+    "Next: [[Guide/00 Learning with the tutorial]] \302\267 All chapters: [[Start here]]\n",
     0
 };
 static const char *const F1[] = {
+    "---\n",
+    "tags: [guide]\n",
+    "---\n",
+    "\n",
+    "# Learning with the tutorial\n",
+    "\n",
+    "```sh\n",
+    "cnotes tutorial\n",
+    "```\n",
+    "\n",
+    "The tutorial runs in its own vault of practice notes (your notes are not\n",
+    "touched), so try anything. Each lesson is a few steps; a box under the\n",
+    "screen says what to press, and ticks the step off once it sees it done.\n",
+    "Steps that only explain wait for `Enter`.\n",
+    "\n",
+    "| Key | In the tutorial |\n",
+    "|---|---|\n",
+    "| `Ctrl-T` | the lessons, ticked when done: `Enter` jumps to one, `s` skips this one, `r` starts it again, `x` closes the box, `Esc` goes back |\n",
+    "| `q` | leaves cnotes, as always; `cnotes tutorial` picks up at the same step |\n",
+    "\n",
+    "| Lesson | Practises | Chapter |\n",
+    "|---|---|---|\n",
+    "| 1. Moving around | `j` `k` `g` `G`, `Tab`, `?` | [[Guide/00 Welcome|The idea in one minute]] |\n",
+    "| 2. Reading a note | `\342\206\222`, `v`, `y`, `z`, `\342\206\220` | [[Guide/04 Your first note|4. Your first note]] |\n",
+    "| 3. Your first note | `n`, `e`, `R`, `D`, `u` | [[Guide/04 Your first note|4. Your first note]] |\n",
+    "| 4. Links | the Links and Backlinks panes, `Backspace`, `]`, `Y` | [[Guide/05 Link two notes|5. Link two notes]] |\n",
+    "| 5. Finding things | `o`, `/`, `#tag`, `t` | [[Guide/07 Finding things|7. Finding things]] |\n",
+    "| 6. Tags and properties | `p`, tags in properties | [[Guide/06 Tags and properties|6. Tags and properties]] |\n",
+    "| 7. Daily notes | `d` | [[Guide/08 Daily notes|8. Daily notes]] |\n",
+    "| 8. Tasks | `a`, `x` | [[Guide/09 Tasks and reminders|9. Tasks and reminders]] |\n",
+    "| 9. Templates | `N` | [[Guide/10 Templates|10. Templates]] |\n",
+    "| 10. Folders and the trash | folders, `D`, `T` | [[Guide/11 Folders, renaming and deleting|11. Folders, renaming and deleting]] |\n",
+    "| 11. Settings | the config file, `#` | [[Guide/12 Settings|12. Settings]] |\n",
+    "| 12. A terminal beside your notes | `$` (needs tmux) | [[Guide/15 Notes while you SSH|15. Notes while you SSH]] |\n",
+    "| 13. Scripts and Obsidian | the commands, the cheat sheet | [[Guide/13 Using cnotes from scripts|13. Using cnotes from scripts]] |\n",
+    "| 14. Sessions | `S`, `n`, `C`, on a pretend computer (needs tmux) | [[Guide/15 Notes while you SSH|15. Notes while you SSH]] |\n",
+    "| 15. The guide is yours | Start here | this guide |\n",
+    "\n",
+    "`cnotes tutorial --lesson 8` starts at lesson 8; `--restart` starts again\n",
+    "from lesson 1 with the practice notes as new (notes you added there stay).\n",
+    "Lessons 12 and 14 need tmux: if it is missing, the lesson says so and\n",
+    "offers to install it, as setup does (`i`; it shows the command, and sudo\n",
+    "asks for your password).\n",
+    "\n",
+    "When you finish, the practice vault stays: its `Guide` folder is this guide,\n",
+    "a note per chapter, linked in order from `Start here`. `cnotes guide` opens\n",
+    "it there whenever you want to look something up.\n",
+    "\n",
+    "---\n",
+    "Previous: [[Guide/00 Welcome]] \302\267 Next: [[Guide/01 Install]] \302\267 All chapters: [[Start here]]\n",
+    0
+};
+static const char *const F2[] = {
     "---\n",
     "tags: [guide]\n",
     "---\n",
@@ -82,10 +143,10 @@ static const char *const F1[] = {
     "```\n",
     "\n",
     "---\n",
-    "Previous: [[Guide/00 Welcome]] \302\267 Next: [[Guide/02 Create your vault]] \302\267 All chapters: [[Start here]]\n",
+    "Previous: [[Guide/00 Learning with the tutorial]] \302\267 Next: [[Guide/02 Create your vault]] \302\267 All chapters: [[Start here]]\n",
     0
 };
-static const char *const F2[] = {
+static const char *const F3[] = {
     "---\n",
     "tags: [guide]\n",
     "---\n",
@@ -122,7 +183,7 @@ static const char *const F2[] = {
     "Previous: [[Guide/01 Install]] \302\267 Next: [[Guide/03 Pick an editor]] \302\267 All chapters: [[Start here]]\n",
     0
 };
-static const char *const F3[] = {
+static const char *const F4[] = {
     "---\n",
     "tags: [guide]\n",
     "---\n",
@@ -169,7 +230,7 @@ static const char *const F3[] = {
     "Previous: [[Guide/02 Create your vault]] \302\267 Next: [[Guide/04 Your first note]] \302\267 All chapters: [[Start here]]\n",
     0
 };
-static const char *const F4[] = {
+static const char *const F5[] = {
     "---\n",
     "tags: [guide]\n",
     "---\n",
@@ -268,11 +329,13 @@ static const char *const F4[] = {
     "`sudo dnf install wl-clipboard` or `sudo dnf install xclip`. Another tool can\n",
     "be set with `clipboard = \342\200\246` in the settings ([[Guide/12 Settings|section 12]]).\n",
     "\n",
+    "> **Practice it:** lessons 2 and 3 (`cnotes tutorial --lesson 2`).\n",
+    "\n",
     "---\n",
     "Previous: [[Guide/03 Pick an editor]] \302\267 Next: [[Guide/05 Link two notes]] \302\267 All chapters: [[Start here]]\n",
     0
 };
-static const char *const F5[] = {
+static const char *const F6[] = {
     "---\n",
     "tags: [guide]\n",
     "---\n",
@@ -378,11 +441,13 @@ static const char *const F5[] = {
     "If you rename a heading, links to it break: `cnotes check` lists them\n",
     "([[Guide/13 Using cnotes from scripts|section 13]]).\n",
     "\n",
+    "> **Practice it:** lesson 4 (`cnotes tutorial --lesson 4`).\n",
+    "\n",
     "---\n",
     "Previous: [[Guide/04 Your first note]] \302\267 Next: [[Guide/06 Tags and properties]] \302\267 All chapters: [[Start here]]\n",
     0
 };
-static const char *const F6[] = {
+static const char *const F7[] = {
     "---\n",
     "tags: [guide]\n",
     "---\n",
@@ -461,11 +526,13 @@ static const char *const F6[] = {
     "property name in the vault with its type and how many notes use it;\n",
     "`cnotes properties Shop` shows one note's.\n",
     "\n",
+    "> **Practice it:** lesson 6 (`cnotes tutorial --lesson 6`).\n",
+    "\n",
     "---\n",
     "Previous: [[Guide/05 Link two notes]] \302\267 Next: [[Guide/07 Finding things]] \302\267 All chapters: [[Start here]]\n",
     0
 };
-static const char *const F7[] = {
+static const char *const F8[] = {
     "---\n",
     "tags: [guide]\n",
     "---\n",
@@ -527,11 +594,13 @@ static const char *const F7[] = {
     "`cnotes search 'task-todo:call path:projects'`. If the query starts with `-`,\n",
     "put `--` before it: `cnotes search -- '-draft budget'`.\n",
     "\n",
+    "> **Practice it:** lesson 5 (`cnotes tutorial --lesson 5`).\n",
+    "\n",
     "---\n",
     "Previous: [[Guide/06 Tags and properties]] \302\267 Next: [[Guide/08 Daily notes]] \302\267 All chapters: [[Start here]]\n",
     0
 };
-static const char *const F8[] = {
+static const char *const F9[] = {
     "---\n",
     "tags: [guide]\n",
     "---\n",
@@ -545,11 +614,13 @@ static const char *const F8[] = {
     "\n",
     "To keep daily notes in their own folder, see [[Guide/12 Settings|section 12]].\n",
     "\n",
+    "> **Practice it:** lesson 7 (`cnotes tutorial --lesson 7`).\n",
+    "\n",
     "---\n",
     "Previous: [[Guide/07 Finding things]] \302\267 Next: [[Guide/09 Tasks and reminders]] \302\267 All chapters: [[Start here]]\n",
     0
 };
-static const char *const F9[] = {
+static const char *const F10[] = {
     "---\n",
     "tags: [guide]\n",
     "---\n",
@@ -672,11 +743,13 @@ static const char *const F9[] = {
     "Reminders need a Linux desktop: they don't work under WSL on Windows or on a\n",
     "machine without a desktop.\n",
     "\n",
+    "> **Practice it:** lesson 8 (`cnotes tutorial --lesson 8`).\n",
+    "\n",
     "---\n",
     "Previous: [[Guide/08 Daily notes]] \302\267 Next: [[Guide/10 Templates]] \302\267 All chapters: [[Start here]]\n",
     0
 };
-static const char *const F10[] = {
+static const char *const F11[] = {
     "---\n",
     "tags: [guide]\n",
     "---\n",
@@ -717,11 +790,13 @@ static const char *const F10[] = {
     "\n",
     "To make daily notes start from a template, see [[Guide/12 Settings|section 12]].\n",
     "\n",
+    "> **Practice it:** lesson 9 (`cnotes tutorial --lesson 9`).\n",
+    "\n",
     "---\n",
     "Previous: [[Guide/09 Tasks and reminders]] \302\267 Next: [[Guide/11 Folders, renaming and deleting]] \302\267 All chapters: [[Start here]]\n",
     0
 };
-static const char *const F11[] = {
+static const char *const F12[] = {
     "---\n",
     "tags: [guide]\n",
     "---\n",
@@ -774,11 +849,13 @@ static const char *const F11[] = {
     "**Edits made elsewhere.** If you change notes outside cnotes, for example in\n",
     "another editor or with a sync tool, press `r` to reload.\n",
     "\n",
+    "> **Practice it:** lesson 10 (`cnotes tutorial --lesson 10`).\n",
+    "\n",
     "---\n",
     "Previous: [[Guide/10 Templates]] \302\267 Next: [[Guide/12 Settings]] \302\267 All chapters: [[Start here]]\n",
     0
 };
-static const char *const F12[] = {
+static const char *const F13[] = {
     "---\n",
     "tags: [guide]\n",
     "---\n",
@@ -830,11 +907,13 @@ static const char *const F12[] = {
     "A misspelt setting is reported with its line number rather than silently\n",
     "ignored.\n",
     "\n",
+    "> **Practice it:** lesson 11 (`cnotes tutorial --lesson 11`).\n",
+    "\n",
     "---\n",
     "Previous: [[Guide/11 Folders, renaming and deleting]] \302\267 Next: [[Guide/13 Using cnotes from scripts]] \302\267 All chapters: [[Start here]]\n",
     0
 };
-static const char *const F13[] = {
+static const char *const F14[] = {
     "---\n",
     "tags: [guide]\n",
     "---\n",
@@ -873,11 +952,13 @@ static const char *const F13[] = {
     "folder and ignoring case. `sudo make install` sets it up; open a new terminal\n",
     "afterwards. (bash needs the `bash-completion` package, which Fedora has.)\n",
     "\n",
+    "> **Practice it:** lesson 13 (`cnotes tutorial --lesson 13`).\n",
+    "\n",
     "---\n",
     "Previous: [[Guide/12 Settings]] \302\267 Next: [[Guide/14 Using it with Obsidian]] \302\267 All chapters: [[Start here]]\n",
     0
 };
-static const char *const F14[] = {
+static const char *const F15[] = {
     "---\n",
     "tags: [guide]\n",
     "---\n",
@@ -917,7 +998,7 @@ static const char *const F14[] = {
     "Previous: [[Guide/13 Using cnotes from scripts]] \302\267 Next: [[Guide/15 Notes while you SSH]] \302\267 All chapters: [[Start here]]\n",
     0
 };
-static const char *const F15[] = {
+static const char *const F16[] = {
     "---\n",
     "tags: [guide]\n",
     "---\n",
@@ -1120,11 +1201,13 @@ static const char *const F15[] = {
     "Never keep passwords in notes: use SSH keys (`ssh-keygen`, then\n",
     "`ssh-copy-id web01`) and `ssh-agent` instead.\n",
     "\n",
+    "> **Practice it:** lessons 12 and 14 (`cnotes tutorial --lesson 12`).\n",
+    "\n",
     "---\n",
     "Previous: [[Guide/14 Using it with Obsidian]] \302\267 Next: [[Guide/16 Troubleshooting]] \302\267 All chapters: [[Start here]]\n",
     0
 };
-static const char *const F16[] = {
+static const char *const F17[] = {
     "---\n",
     "tags: [guide]\n",
     "---\n",
@@ -1223,7 +1306,7 @@ static const char *const F16[] = {
     "Previous: [[Guide/15 Notes while you SSH]] \302\267 Next: [[Guide/17 Cheat sheet]] \302\267 All chapters: [[Start here]]\n",
     0
 };
-static const char *const F17[] = {
+static const char *const F18[] = {
     "---\n",
     "tags: [guide]\n",
     "---\n",
@@ -1272,12 +1355,13 @@ static const char *const F17[] = {
     "Previous: [[Guide/16 Troubleshooting]] \302\267 All chapters: [[Start here]]\n",
     0
 };
-static const char *const F18[] = {
+static const char *const F19[] = {
     "# Start here\n",
     "\n",
     "This is the cnotes guide, a note per chapter, and the practice notes of the tutorial (`cnotes tutorial`). Follow a link with Enter in the Links pane (bottom right), and Backspace to come back.\n",
     "\n",
     "- [[Guide/00 Welcome]]\n",
+    "- [[Guide/00 Learning with the tutorial]]\n",
     "- [[Guide/01 Install]]\n",
     "- [[Guide/02 Create your vault]]\n",
     "- [[Guide/03 Pick an editor]]\n",
@@ -1299,7 +1383,7 @@ static const char *const F18[] = {
     "Practice notes: [[Reading practice]], [[Links practice]], [[Groceries]], [[Soup]], [[Pancakes]].\n",
     0
 };
-static const char *const F19[] = {
+static const char *const F20[] = {
     "---\n",
     "tags: [errands]\n",
     "---\n",
@@ -1315,7 +1399,7 @@ static const char *const F19[] = {
     "Linked from [[Links practice]].\n",
     0
 };
-static const char *const F20[] = {
+static const char *const F21[] = {
     "# Links practice\n",
     "\n",
     "Notes link to each other with double square brackets: this note links to\n",
@@ -1329,7 +1413,7 @@ static const char *const F20[] = {
     "open Groceries and you will see this note in its Backlinks.\n",
     0
 };
-static const char *const F21[] = {
+static const char *const F22[] = {
     "# Reading practice\n",
     "\n",
     "This note is for practising reading in cnotes. Press \342\206\222 (or l) to put the\n",
@@ -1359,7 +1443,7 @@ static const char *const F21[] = {
     "The end of the note. \342\206\220 (or h) takes you back to the list.\n",
     0
 };
-static const char *const F22[] = {
+static const char *const F23[] = {
     "---\n",
     "tags: [recipe, breakfast]\n",
     "---\n",
@@ -1370,7 +1454,7 @@ static const char *const F22[] = {
     "Whisk, rest for ten minutes, fry in a hot pan. Shopping: [[Groceries]].\n",
     0
 };
-static const char *const F23[] = {
+static const char *const F24[] = {
     "---\n",
     "tags: [recipe, dinner]\n",
     "---\n",
@@ -1385,7 +1469,7 @@ static const char *const F23[] = {
     "Shopping: [[Groceries]].\n",
     0
 };
-static const char *const F24[] = {
+static const char *const F25[] = {
     "---\n",
     "tags: [meeting]\n",
     "---\n",
@@ -1403,29 +1487,30 @@ static const char *const F24[] = {
 
 const TutorialFile TUTORIAL_FILES[] = {
     { "Guide/00 Welcome.md", F0 },
-    { "Guide/01 Install.md", F1 },
-    { "Guide/02 Create your vault.md", F2 },
-    { "Guide/03 Pick an editor.md", F3 },
-    { "Guide/04 Your first note.md", F4 },
-    { "Guide/05 Link two notes.md", F5 },
-    { "Guide/06 Tags and properties.md", F6 },
-    { "Guide/07 Finding things.md", F7 },
-    { "Guide/08 Daily notes.md", F8 },
-    { "Guide/09 Tasks and reminders.md", F9 },
-    { "Guide/10 Templates.md", F10 },
-    { "Guide/11 Folders, renaming and deleting.md", F11 },
-    { "Guide/12 Settings.md", F12 },
-    { "Guide/13 Using cnotes from scripts.md", F13 },
-    { "Guide/14 Using it with Obsidian.md", F14 },
-    { "Guide/15 Notes while you SSH.md", F15 },
-    { "Guide/16 Troubleshooting.md", F16 },
-    { "Guide/17 Cheat sheet.md", F17 },
-    { "Start here.md", F18 },
-    { "Groceries.md", F19 },
-    { "Links practice.md", F20 },
-    { "Reading practice.md", F21 },
-    { "Recipes/Pancakes.md", F22 },
-    { "Recipes/Soup.md", F23 },
-    { "templates/Meeting.md", F24 },
+    { "Guide/00 Learning with the tutorial.md", F1 },
+    { "Guide/01 Install.md", F2 },
+    { "Guide/02 Create your vault.md", F3 },
+    { "Guide/03 Pick an editor.md", F4 },
+    { "Guide/04 Your first note.md", F5 },
+    { "Guide/05 Link two notes.md", F6 },
+    { "Guide/06 Tags and properties.md", F7 },
+    { "Guide/07 Finding things.md", F8 },
+    { "Guide/08 Daily notes.md", F9 },
+    { "Guide/09 Tasks and reminders.md", F10 },
+    { "Guide/10 Templates.md", F11 },
+    { "Guide/11 Folders, renaming and deleting.md", F12 },
+    { "Guide/12 Settings.md", F13 },
+    { "Guide/13 Using cnotes from scripts.md", F14 },
+    { "Guide/14 Using it with Obsidian.md", F15 },
+    { "Guide/15 Notes while you SSH.md", F16 },
+    { "Guide/16 Troubleshooting.md", F17 },
+    { "Guide/17 Cheat sheet.md", F18 },
+    { "Start here.md", F19 },
+    { "Groceries.md", F20 },
+    { "Links practice.md", F21 },
+    { "Reading practice.md", F22 },
+    { "Recipes/Pancakes.md", F23 },
+    { "Recipes/Soup.md", F24 },
+    { "templates/Meeting.md", F25 },
     { 0, 0 }
 };

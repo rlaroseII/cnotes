@@ -4,7 +4,15 @@ This guide takes you from a fresh install to a working set of linked notes in
 about fifteen minutes. You only need to know how to open a terminal and type a
 command. For the complete reference, see `man cnotes`.
 
+**Rather learn by doing?** `cnotes tutorial` teaches the same things in
+fifteen short lessons, inside cnotes, on a vault of practice notes: a box
+at the bottom of the screen says what to press and moves on once you have.
+Each chapter below ends with the lesson that practises it. When you are done,
+this guide is in the practice vault too, a note per chapter: `cnotes guide`.
+See [Learning with the tutorial](#learning-with-the-tutorial).
+
 - [The idea in one minute](#the-idea-in-one-minute)
+- [Learning with the tutorial](#learning-with-the-tutorial)
 - [1. Install](#1-install)
 - [2. Create your vault](#2-create-your-vault)
 - [3. Pick an editor](#3-pick-an-editor)
@@ -35,6 +43,50 @@ command. For the complete reference, see `man cnotes`.
 cnotes shows you that web in the terminal. When you want to write, it opens the
 note in your usual text editor, and when you save and close the editor you are
 back in cnotes.
+
+## Learning with the tutorial
+
+```sh
+cnotes tutorial
+```
+
+The tutorial runs in its own vault of practice notes (your notes are not
+touched), so try anything. Each lesson is a few steps; a box under the
+screen says what to press, and ticks the step off once it sees it done.
+Steps that only explain wait for `Enter`.
+
+| Key | In the tutorial |
+|---|---|
+| `Ctrl-T` | the lessons, ticked when done: `Enter` jumps to one, `s` skips this one, `r` starts it again, `x` closes the box, `Esc` goes back |
+| `q` | leaves cnotes, as always; `cnotes tutorial` picks up at the same step |
+
+| Lesson | Practises | Chapter |
+|---|---|---|
+| 1. Moving around | `j` `k` `g` `G`, `Tab`, `?` | [The idea in one minute](#the-idea-in-one-minute) |
+| 2. Reading a note | `→`, `v`, `y`, `z`, `←` | [4. Your first note](#4-your-first-note) |
+| 3. Your first note | `n`, `e`, `R`, `D`, `u` | [4. Your first note](#4-your-first-note) |
+| 4. Links | the Links and Backlinks panes, `Backspace`, `]`, `Y` | [5. Link two notes](#5-link-two-notes) |
+| 5. Finding things | `o`, `/`, `#tag`, `t` | [7. Finding things](#7-finding-things) |
+| 6. Tags and properties | `p`, tags in properties | [6. Tags and properties](#6-tags-and-properties) |
+| 7. Daily notes | `d` | [8. Daily notes](#8-daily-notes) |
+| 8. Tasks | `a`, `x` | [9. Tasks and reminders](#9-tasks-and-reminders) |
+| 9. Templates | `N` | [10. Templates](#10-templates) |
+| 10. Folders and the trash | folders, `D`, `T` | [11. Folders, renaming and deleting](#11-folders-renaming-and-deleting) |
+| 11. Settings | the config file, `#` | [12. Settings](#12-settings) |
+| 12. A terminal beside your notes | `$` (needs tmux) | [15. Notes while you SSH](#15-notes-while-you-ssh) |
+| 13. Scripts and Obsidian | the commands, the cheat sheet | [13. Using cnotes from scripts](#13-using-cnotes-from-scripts) |
+| 14. Sessions | `S`, `n`, `C`, on a pretend computer (needs tmux) | [15. Notes while you SSH](#15-notes-while-you-ssh) |
+| 15. The guide is yours | Start here | this guide |
+
+`cnotes tutorial --lesson 8` starts at lesson 8; `--restart` starts again
+from lesson 1 with the practice notes as new (notes you added there stay).
+Lessons 12 and 14 need tmux: if it is missing, the lesson says so and
+offers to install it, as setup does (`i`; it shows the command, and sudo
+asks for your password).
+
+When you finish, the practice vault stays: its `Guide` folder is this guide,
+a note per chapter, linked in order from `Start here`. `cnotes guide` opens
+it there whenever you want to look something up.
 
 ## 1. Install
 
@@ -223,6 +275,8 @@ which you have? `echo $XDG_SESSION_TYPE` prints `wayland` or `x11`; then
 `sudo dnf install wl-clipboard` or `sudo dnf install xclip`. Another tool can
 be set with `clipboard = …` in the settings ([section 12](#12-settings)).
 
+> **Practice it:** lessons 2 and 3 (`cnotes tutorial --lesson 2`).
+
 ## 5. Link two notes
 
 Your note links to `[[Groceries]]`, which doesn't exist yet, so it shows **red**
@@ -324,6 +378,8 @@ changes what every note embedding it shows.
 If you rename a heading, links to it break: `cnotes check` lists them
 ([section 13](#13-using-cnotes-from-scripts)).
 
+> **Practice it:** lesson 4 (`cnotes tutorial --lesson 4`).
+
 ## 6. Tags and properties
 
 A **tag** is a word starting with `#`, like the `#home` in your first note. Tags
@@ -398,6 +454,8 @@ To find notes by property, search for `[type:place]`
 property name in the vault with its type and how many notes use it;
 `cnotes properties Shop` shows one note's.
 
+> **Practice it:** lesson 6 (`cnotes tutorial --lesson 6`).
+
 ## 7. Finding things
 
 **Jump to a note by name**: press `o` (or `Ctrl-P`). Type a few letters of its
@@ -455,6 +513,8 @@ The same queries work from the command line, in quotes:
 `cnotes search 'task-todo:call path:projects'`. If the query starts with `-`,
 put `--` before it: `cnotes search -- '-draft budget'`.
 
+> **Practice it:** lesson 5 (`cnotes tutorial --lesson 5`).
+
 ## 8. Daily notes
 
 Press `d` to open today's note, named after the date, for example
@@ -463,6 +523,8 @@ again. It is a good place for a to-do list, or a log of what you worked on, with
 links to the notes involved.
 
 To keep daily notes in their own folder, see [section 12](#12-settings).
+
+> **Practice it:** lesson 7 (`cnotes tutorial --lesson 7`).
 
 ## 9. Tasks and reminders
 
@@ -582,6 +644,8 @@ If you installed the reminder before times were supported, run
 Reminders need a Linux desktop: they don't work under WSL on Windows or on a
 machine without a desktop.
 
+> **Practice it:** lesson 8 (`cnotes tutorial --lesson 8`).
+
 ## 10. Templates
 
 A **template** is a note that new notes start from. Templates live in the
@@ -617,6 +681,8 @@ Date formats use the same letters as Obsidian: `YYYY` year, `MM` month number,
 `MMMM` month name, `DD` day, `Do` day with "th", `dddd` weekday, `HH:mm` time.
 
 To make daily notes start from a template, see [section 12](#12-settings).
+
+> **Practice it:** lesson 9 (`cnotes tutorial --lesson 9`).
 
 ## 11. Folders, renaming and deleting
 
@@ -666,6 +732,8 @@ you'd rather delete for good straight away, see [section 12](#12-settings).
 **Edits made elsewhere.** If you change notes outside cnotes, for example in
 another editor or with a sync tool, press `r` to reload.
 
+> **Practice it:** lesson 10 (`cnotes tutorial --lesson 10`).
+
 ## 12. Settings
 
 cnotes works without any settings. To change its behaviour, create the file
@@ -713,6 +781,8 @@ cnotes config
 A misspelt setting is reported with its line number rather than silently
 ignored.
 
+> **Practice it:** lesson 11 (`cnotes tutorial --lesson 11`).
+
 ## 13. Using cnotes from scripts
 
 Everything the screen does, the command line can do too, which makes cnotes
@@ -746,6 +816,8 @@ all.
 then `Tab` gives `cnotes backlinks Groceries`. Note names match without their
 folder and ignoring case. `sudo make install` sets it up; open a new terminal
 afterwards. (bash needs the `bash-completion` package, which Fedora has.)
+
+> **Practice it:** lesson 13 (`cnotes tutorial --lesson 13`).
 
 ## 14. Using it with Obsidian
 
@@ -975,6 +1047,8 @@ look before you share a recording.
 
 Never keep passwords in notes: use SSH keys (`ssh-keygen`, then
 `ssh-copy-id web01`) and `ssh-agent` instead.
+
+> **Practice it:** lessons 12 and 14 (`cnotes tutorial --lesson 12`).
 
 ## Troubleshooting
 
