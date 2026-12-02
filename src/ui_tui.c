@@ -47,6 +47,16 @@ static int app_open(App *a, const char *root, const Settings *set)
             scroll_rows(a, 1L << 30);       /* this visit, at the end */
         }
     }
+    const char *home = getenv("CNOTES_HOME");   /* the home of a cnotes tmux session */
+    if (home && *home && getenv("TMUX")) {
+        snprintf(a->home, sizeof a->home, "%s", home);
+        const char *start = getenv("CNOTES_START_NOTE");
+        long idx = start && *start ? vault_find_rel(&a->vault, start) : -1;
+        if (idx >= 0)
+            select_note(a, (size_t)idx);    /* where the cnotes that made it was */
+        unsetenv("CNOTES_HOME");            /* (not for what it starts) */
+        unsetenv("CNOTES_START_NOTE");
+    }
     char due[96];
     due_summary(a, due, sizeof due);
     if (a->vault.recovered)
@@ -330,6 +340,11 @@ int tui_run(const char *root, const Settings *set)
         int ch = getch();
         if (ch == ERR && reclaim_terminal())
             continue;
+        int watched = ch == ERR ? watch_session(&a) : 0;
+        if (watched > 0)
+            break;                          /* its session ended and was left */
+        if (watched < 0)
+            continue;                       /* (it ended just now: say so) */
         if (ch == ERR && a.ment_due)
             ensure_mentions(&a);            /* the keys paused */
         else if (ch == ERR)
@@ -347,6 +362,14 @@ int tui_run(const char *root, const Settings *set)
 
     mouse_drags(0);
     endwin();
+    char home[sizeof a.home];
+    snprintf(home, sizeof home, "%s", a.kill_home ? a.home : "");
     app_free(&a);
+    if (home[0]) {                          /* its connections close with it */
+        char target[80];
+        snprintf(target, sizeof target, "=%s", home);
+        fflush(stdout);
+        execlp("tmux", "tmux", "kill-session", "-t", target, (char *)NULL);
+    }
     return 0;
 }

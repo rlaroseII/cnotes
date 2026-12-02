@@ -577,14 +577,30 @@ leaves.
 Connects to the host note under the bar, in any list: runs
 .B cnotes ssh
 .IR host .
-Inside tmux that is a new window, and cnotes stays as it was in its own;
-otherwise the session takes the terminal and cnotes comes back when it ends.
+Inside tmux that is a new window, and cnotes stays as it was in its own.
+Outside tmux, cnotes first moves into a tmux session of its own called
+.BR cnotes :
+cnotes in its first window (the home, on the same note) and the connection
+in the next; the cnotes that was outside is gone, so nothing waits behind
+tmux. A
+.B cnotes
+session that is already there (detached, say) is used instead.
+.B q
+at home closes the session's windows too, asking first while connections
+are still open. When a connection ends, the cnotes beside it says so, and
+its window closes once it has been shown and left.
+.TP
+.B $
+A shell beside cnotes, in the vault's folder (a tmux pane; outside tmux,
+cnotes moves into tmux first, as with
+.BR C ).
 .TP
 .B F
 SFTP: in the cnotes beside a session, opens
 .B cnotes sftp
 in a pane under it, with the same settings; elsewhere, to the host note
-under the bar (a new window inside tmux; outside, it takes the terminal).
+under the bar (a new window inside tmux; outside, sftp takes the terminal
+until it ends).
 .TP
 .B right-click
 On a note in the list: a menu of what can be done to it, each with its key

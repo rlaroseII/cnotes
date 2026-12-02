@@ -290,6 +290,127 @@ const Note *session_note(const App *a)
     return n && hosts_is_session(n, a->set->ssh_folder) ? n : NULL;
 }
 
+/* The first line of a command's output, made safe for the status line. */
+static void first_line(const Buf *out, char *said, size_t n)
+{
+    const char *line = out->s ? out->s : "";
+    while (*line == '\n')
+        line++;
+    size_t ll = strcspn(line, "\n");
+    snprintf(said, n, "%.*s", (int)(ll < n - 1 ? ll : n - 1), line);
+    for (char *q = said; *q; q++)           /* no escape sequences on our screen */
+        if ((unsigned char)*q < 0x20 || *q == 0x7f)
+            *q = '?';
+}
+
+#define HOME_SESSION "cnotes"
+
+/* Is `needle` in the first n bytes of `hay`? (memmem is not POSIX.) */
+static int memmem_ok(const char *hay, size_t n, const char *needle)
+{
+    size_t k = strlen(needle);
+    for (size_t i = 0; i + k <= n; i++)
+        if (!memcmp(hay + i, needle, k))
+            return 1;
+    return 0;
+}
+
+/* Outside tmux, C and $ move cnotes into a tmux session of its own,
+ * "cnotes": cnotes in its first window (the home, on the same note), and
+ * each connection (or the shell) beside it. Then this cnotes hands the
+ * terminal to tmux attach and is gone, so nothing waits behind tmux; q in
+ * the home closes the lot. A "cnotes" session that is already there (from
+ * before, detached) is used as it is. `name`: the host to connect to, or
+ * NULL for a shell. Returns only if it could not (the message says why). */
+static void move_into_tmux(App *a, const char *name)
+{
+    char *tv[] = { "tmux", "-V", NULL };
+    if (hosts_run(tv, NULL) != 0) {
+        snprintf(a->msg, sizeof a->msg, "%s uses tmux, which is not installed: "
+                 "sudo dnf install tmux (or apt install tmux)", name ? "C" : "$");
+        return;
+    }
+    char *exe = cn_self_exe();
+    char *has[] = { "tmux", "has-session", "-t", "=" HOME_SESSION, NULL };
+    int made = 0;
+    Buf out = {0};
+    char said[300] = "";
+    if (hosts_run(has, NULL) != 0) {        /* the home: cnotes, on this note */
+        const Note *n = current(a);
+        Buf start = {0}, homev = {0};
+        buf_adds(&start, "CNOTES_START_NOTE=");
+        buf_adds(&start, n ? n->rel : "");
+        buf_adds(&homev, "CNOTES_HOME=" HOME_SESSION);
+        char *argv[] = { "tmux", "new-session", "-d", "-s", HOME_SESSION, "-n", "notes",
+                         "-c", a->root, "--", "env", homev.s, start.s, exe, "--vault", a->root,
+                         NULL };
+        int rc = hosts_run_all(argv, &out);
+        buf_free(&start);
+        buf_free(&homev);
+        if (rc != 0) {
+            first_line(&out, said, sizeof said);
+            snprintf(a->msg, sizeof a->msg, "tmux: %s", said[0] ? said : "could not start");
+            buf_free(&out);
+            free(exe);
+            return;
+        }
+        made = 1;
+        buf_free(&out);
+    }
+    /* From here, tmux commands land in that session: $TMUX and $TMUX_PANE
+     * say where, as they would inside it. */
+    char *where[] = { "tmux", "display", "-p", "-t", "=" HOME_SESSION ":^",
+                      "#{socket_path},#{pid},#{session_id} #{pane_id}", NULL };
+    char info[600] = "", pane[32] = "";
+    if (hosts_run(where, &out) == 0 && out.s) {
+        char *sp = strchr(out.s, ' ');
+        if (sp) {
+            snprintf(info, sizeof info, "%.*s", (int)(sp - out.s), out.s);
+            snprintf(pane, sizeof pane, "%.*s", (int)strcspn(sp + 1, "\n"), sp + 1);
+        }
+    }
+    buf_free(&out);
+    char *dollar = strrchr(info, '$');      /* (TMUX's last part: the number) */
+    if (dollar)
+        memmove(dollar, dollar + 1, strlen(dollar));
+    int rc = -1;
+    if (info[0] && pane[0]) {
+        setenv("TMUX", info, 1);
+        setenv("TMUX_PANE", pane, 1);
+        if (name) {                         /* "--": the name is never an option */
+            char *argv[] = { exe, "--vault", a->root, "connect", "--", (char *)name, NULL };
+            rc = hosts_run_all(argv, &out);
+        } else {
+            char *argv[] = { "tmux", "split-window", "-h", "-c", a->root, "-t", pane, NULL };
+            rc = hosts_run_all(argv, &out);
+        }
+        unsetenv("TMUX");
+        unsetenv("TMUX_PANE");
+    }
+    free(exe);
+    if (rc != 0) {
+        first_line(&out, said, sizeof said);
+        snprintf(a->msg, sizeof a->msg, "%s", said[0] ? said : "tmux could not open it");
+        buf_free(&out);
+        if (made) {                         /* (nothing in it but a home: gone) */
+            char *kill[] = { "tmux", "kill-session", "-t", "=" HOME_SESSION, NULL };
+            hosts_run(kill, NULL);
+        }
+        return;
+    }
+    buf_free(&out);
+    def_prog_mode();                        /* over to tmux, for good */
+    mouse_drags(0);
+    endwin();
+    fflush(stdout);
+    execlp("tmux", "tmux", "attach-session", "-t", "=" HOME_SESSION, (char *)NULL);
+    reset_prog_mode();                      /* (tmux would not start) */
+    refresh();
+    mouse_drags(1);
+    snprintf(a->msg, sizeof a->msg, "could not attach to tmux: tmux attach -t %s",
+             HOME_SESSION);
+}
+
 /* Runs cnotes itself (argv[0], from cn_self_exe) for C and F. Inside
  * tmux (or when `quiet`: what it opens needs no terminal) it runs apart,
  * and its first line becomes the message; outside, it takes the terminal
@@ -300,15 +421,8 @@ static void run_self(App *a, char **argv, const char *fallback, int quiet)
     if (quiet || (tmux && *tmux)) {        /* quiet: it needs no terminal (RDP, VNC) */
         Buf out = {0};
         int rc = hosts_run_all(argv, &out);
-        char *line = out.s ? out.s : "";
-        while (*line == '\n')
-            line++;
-        size_t ll = strcspn(line, "\n");    /* its first line says what happened */
-        char said[300];
-        snprintf(said, sizeof said, "%.*s", (int)(ll < 299 ? ll : 299), line);
-        for (char *q = said; *q; q++)       /* no escape sequences on our screen */
-            if ((unsigned char)*q < 0x20 || *q == 0x7f)
-                *q = '?';
+        char said[300];                     /* its first line says what happened */
+        first_line(&out, said, sizeof said);
         if (rc == 0 && fallback[0])
             snprintf(a->msg, sizeof a->msg, "%s", fallback);
         else
@@ -374,7 +488,11 @@ void connect_session(App *a)
     char err[400];
     int viewer = n && hosts_session(n, name, &hs, err, sizeof err) == 0 &&
                  (hs.proto == PROTO_RDP || hs.proto == PROTO_VNC);
-    run_self(a, argv, viewer ? "" : ok, viewer);
+    const char *tmux = getenv("TMUX");
+    if (!viewer && !(tmux && *tmux))
+        move_into_tmux(a, name);            /* (returns only if it could not) */
+    else
+        run_self(a, argv, viewer ? "" : ok, viewer);
     free(exe);
     char rel[600];
     snprintf(rel, sizeof rel, "%s", current(a) ? current(a)->rel : "");
@@ -468,4 +586,112 @@ void session_create(App *a, const char *typed)
         if (!strcmp(a->sess[i].name, ns.name))
             a->sesssel = i;
     snprintf(a->msg, sizeof a->msg, "saved %s: Enter connects, e edits its settings", ns.name);
+}
+
+/* q (or Ctrl-C) in the home cnotes of a cnotes tmux session: quitting
+ * closes the session's windows too. With connections still open, the
+ * first q asks (`armed`: it already did). Returns 1 to quit. */
+int home_quit(App *a, int armed)
+{
+    if (!a->home[0])
+        return 1;
+    char target[80];
+    snprintf(target, sizeof target, "=%s", a->home);
+    const char *me = getenv("TMUX_PANE");
+    char mine[32] = "";
+    Buf out = {0};
+    if (me && *me) {                        /* our own window: not a connection */
+        char *argv[] = { "tmux", "display", "-p", "-t", (char *)me, "#{window_id}", NULL };
+        if (hosts_run(argv, &out) == 0 && out.s)
+            snprintf(mine, sizeof mine, "%.*s", (int)strcspn(out.s, "\n"), out.s);
+        buf_free(&out);
+    }
+    char *argv[] = { "tmux", "list-windows", "-t", target, "-F", "#{window_id} #{window_name}",
+                     NULL };
+    int open = 0;
+    if (hosts_run(argv, &out) == 0 && out.s)
+        for (char *l = out.s; *l; ) {
+            size_t n = strcspn(l, "\n");
+            size_t ml = strlen(mine);
+            int ours = ml && n > ml && !strncmp(l, mine, ml) && l[ml] == ' ';
+            int ended = n > 1 && l[n - 1] == ')' &&
+                        (memmem_ok(l, n, "(closed)") || memmem_ok(l, n, "(failed)") ||
+                         memmem_ok(l, n, "(stopped)") ||
+                         memmem_ok(l, n, "(ended)"));
+            open += !ours && !ended;
+            l += n + (l[n] == '\n');
+        }
+    buf_free(&out);
+    if (open && !armed) {
+        a->quit_armed = 1;
+        snprintf(a->msg, sizeof a->msg, "%d connection%s still open: q again closes %s and "
+                 "quits, any other key stays", open, open == 1 ? " is" : "s are",
+                 open == 1 ? "it" : "them");
+        return 0;
+    }
+    a->kill_home = 1;
+    return 1;
+}
+
+/* Beside a session (cnotes ssh): once the session has ended (its pane is
+ * gone) and its window has been shown since, this cnotes quits when the
+ * window is left, so the window closes instead of staying "(closed)".
+ * Called on idle wake-ups. Returns 1 to quit, -1 to redraw (it has just
+ * ended: the status line says so), else 0. */
+int watch_session(App *a)
+{
+    if (!a->ssh_pane[0])
+        return 0;
+    Buf out = {0};
+    int fresh = 0;
+    if (!a->ssh_ended) {
+        char *argv[] = { "tmux", "display", "-p", "-t", a->ssh_pane, "#{pane_id}", NULL };
+        size_t pl = strlen(a->ssh_pane);    /* (a pane that is gone: tmux may say */
+        if (hosts_run(argv, &out) == 0 && out.s &&   /* nothing, and still succeed) */
+            !strncmp(out.s, a->ssh_pane, pl) && (out.s[pl] == '\n' || !out.s[pl])) {
+            buf_free(&out);
+            return 0;                       /* still going */
+        }
+        buf_free(&out);
+        a->ssh_ended = 1;
+        snprintf(a->msg, sizeof a->msg, "the session to %s has ended: this window closes "
+                 "when you leave it", a->ssh_host);
+        fresh = 1;
+    }
+    const char *me = getenv("TMUX_PANE");
+    if (!me || !*me)
+        return 0;
+    char *argv[] = { "tmux", "display", "-p", "-t", (char *)me, "#{window_active}", NULL };
+    int quit = 0;
+    if (hosts_run(argv, &out) == 0 && out.s && (out.s[0] == '0' || out.s[0] == '1')) {
+        int active = out.s[0] == '1';
+        if (active)
+            a->ssh_seen_end = 1;
+        quit = !active && a->ssh_seen_end;
+    }
+    buf_free(&out);
+    return quit ? 1 : fresh ? -1 : 0;
+}
+
+/* $: a shell beside cnotes, in the vault's folder: a tmux pane to the
+ * right; outside tmux, cnotes moves into tmux first, as C does. */
+void open_shell(App *a)
+{
+    const char *tmux = getenv("TMUX"), *me = getenv("TMUX_PANE");
+    if (!(tmux && *tmux)) {
+        move_into_tmux(a, NULL);
+        return;
+    }
+    char *with[] = { "tmux", "split-window", "-h", "-c", a->root, "-t", (char *)me, NULL };
+    char *without[] = { "tmux", "split-window", "-h", "-c", a->root, NULL };
+    Buf out = {0};
+    if (hosts_run_all(me && *me ? with : without, &out) == 0) {
+        snprintf(a->msg, sizeof a->msg, "a shell beside cnotes, in the vault's folder: "
+                 "exit (or Ctrl-D) closes it");
+    } else {
+        char said[300];
+        first_line(&out, said, sizeof said);
+        snprintf(a->msg, sizeof a->msg, "tmux: %s", said[0] ? said : "could not open a shell");
+    }
+    buf_free(&out);
 }

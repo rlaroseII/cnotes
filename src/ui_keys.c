@@ -430,15 +430,17 @@ int key_normal(App *a, int ch)
         return 1;
     }
     a->msg[0] = '\0';
+    int armed = a->quit_armed;
+    a->quit_armed = 0;                      /* (any other key: not quitting) */
     if (ch == 3)
-        return key_copy(a);
+        return key_copy(a) || !home_quit(a, armed);
     a->msel = 0;
     if ((a->focus == FOCUS_PREVIEW || a->zoom) && key_preview(a, ch))
         return 1;
     if (a->selecting && ch != '\n' && ch != KEY_ENTER)
         a->selecting = 0;                   /* any other key ends a selection */
     switch (ch) {
-    case 'q':                  return 0;
+    case 'q':                  return !home_quit(a, armed);
     case KEY_RIGHT: case 'l':  enter_preview(a, 0); break;     /* into the text */
     case 'z':                  enter_preview(a, 1); break;
     case '\t':                 cycle_focus(a, 1); break;
@@ -457,6 +459,7 @@ int key_normal(App *a, int ch)
     case 't': case 'p': case 'T': case 'S': toggle_view(a, ch); break;
     case 'C':                  connect_session(a); break;
     case 'F':                  sftp_session(a); break;
+    case '$':                  open_shell(a); break;
     case 'u':                  undo_delete(a); break;
     case 'd':                  open_daily(a); break;
     case 'c':                  capture_screen(a); break;

@@ -108,6 +108,11 @@ typedef struct {
     char ssh_pane[64];      /* cnotes ssh: the session's tmux pane, "" if none */
     char ssh_host[256];     /*   its host */
     char ssh_note[600];     /*   and the host's note */
+    int ssh_ended;          /*   the session has ended (its pane is gone) */
+    int ssh_seen_end;       /*   and its window has been shown since */
+    char home[64];          /* the tmux session this cnotes is the home of, or "" */
+    int quit_armed;         /* q with connections open: a second q closes them */
+    int kill_home;          /* on quitting: close the home session's windows too */
     StrVec run;             /* !: commands waiting for a yes */
     int help_top, help_next;  /* ?: first line shown, and of the next page (0: none) */
     int ment_due;             /* unlinked mentions not yet found for this note */
@@ -262,6 +267,9 @@ const Session *session_cur(const App *a);
 const Note *session_note(const App *a);
 void connect_session(App *a);
 void sftp_session(App *a);
+void open_shell(App *a);
+int home_quit(App *a, int armed);
+int watch_session(App *a);
 void session_create(App *a, const char *typed);
 
 /* The right-click menu (ui_mouse.c, ui_draw.c) */

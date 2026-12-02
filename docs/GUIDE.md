@@ -869,10 +869,24 @@ tmux window (or takes the terminal outside tmux). From the shell:
 
 ### Where sessions open
 
-If cnotes is running inside tmux (for example beside another session),
+Connections run in tmux. If cnotes is already running inside tmux,
 connecting opens a new tmux window and takes you there; your first window
-stays as it was (`Ctrl-b` and a number switches windows). Outside tmux, the
-session takes over the terminal and cnotes comes back when you log out.
+stays as it was. If it isn't, the first `C` moves cnotes into a tmux
+session of its own, called `cnotes`: cnotes in window 0 (your home, on the
+same note) and the connection in window 1. From then on:
+
+- `C` at home (or on any host note) opens the next connection in the next
+  window. `Ctrl-b 0` takes you home, `Ctrl-b` and a number to the others;
+  tmux's bar at the bottom lists them.
+- When a connection ends, the notes beside it stay for you to write up
+  the visit, and the window closes by itself once you've moved on.
+- `q` at home closes everything and you're back at your shell. With
+  connections still open, it asks first: `q` again closes them.
+- `Ctrl-b d` leaves it all running in the background; `tmux attach -t
+  cnotes` (or the next `C`) brings it back.
+
+`$` opens a shell beside cnotes, in the vault's folder: for `git commit`,
+a script you're writing up, anything. `exit` closes it.
 
 tmux keys you will want: `Ctrl-b` then an arrow moves between the two sides,
 and `Ctrl-b z` makes one side fill the window (again to go back). For the
@@ -887,7 +901,8 @@ you set `ConnectTimeout` in `~/.ssh/config`, and `Ctrl-C` gives up sooner.
 If ssh can't connect (a wrong name, a server that isn't running, no
 answer), its side stays open with the error until you press Enter. Either
 way the tmux window's name changes to `web01 (closed)`, `(failed)` or
-`(stopped)`, so the bar at the bottom doesn't look connected any more.
+`(stopped)`, so the bar at the bottom doesn't look connected any more, and
+the window closes once you've looked and moved on.
 
 **Keep what the server showed you.** Press `c` in cnotes and the session's
 screen is added to the host's note, at the end, as a code block. Use it after

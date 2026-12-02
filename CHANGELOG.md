@@ -24,6 +24,19 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   notes), Read, Edit, Rename, Delete, each showing its key. Right-click in
   the note's text still copies.
 
+### Changed (sessions outside tmux)
+- `C` in a cnotes running outside tmux no longer hands the terminal to the
+  session and waits behind it: cnotes moves into a tmux session of its
+  own, `cnotes`, with cnotes at home in window 0 and each connection in a
+  window beside it, so several connections can be open at once. An
+  existing `cnotes` session is reused. `q` at home closes everything,
+  asking first while connections are open.
+- A connection's window closes by itself once the connection has ended and
+  you have looked and moved on, instead of staying as `(closed)`.
+
+### Added
+- `$`: a shell beside cnotes, in the vault's folder.
+
 ### Fixed (the terminal)
 - Resizing the terminal while the editor or a session (`C`, `F` outside
   tmux) had it made cnotes take it back too early: when the other program

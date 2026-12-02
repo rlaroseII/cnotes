@@ -101,6 +101,7 @@ program (needs pyte and Pillow).
     L             backlinks pane: link the selected unlinked mention
     c / !         beside cnotes ssh: capture the session's screen / run the code block
     S / C / F     sessions / connect to the host under the bar / sftp
+    $             a shell beside cnotes, in the vault's folder
     mouse         drag in the text copies exactly that; double-click: a word or open
                   a note; wheel scrolls; Shift+drag is the terminal's own selection
     Ctrl-C        copy what is selected (right-click too); nothing selected: quit

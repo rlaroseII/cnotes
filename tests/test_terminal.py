@@ -122,29 +122,28 @@ click(3, 2)                                 # (Welcome's row)
 check("  and clicks work again", "^[[" not in screen() and "Welcome" in screen().split("\n")[0],
       screen()[:300])
 
-# 3. C outside tmux: the session has the terminal; resizes do not end the wait
+# 3. C outside tmux: cnotes moves into a tmux session ("cnotes"), resizes and
+#    all; when the connection has ended, q at home gives back a clean shell
+def ti(*args):
+    return subprocess.run(["tmux"] + list(args), env=dict(env, TMUX_TMPDIR=inner),
+                          capture_output=True, text=True).stdout
 keys("k", "C", wait=2.5)
-check("C: the session has the terminal", wait_for(lambda: "connected" in screen(), 6), screen()[-300:])
+check("C: the connection is open, in tmux", wait_for(lambda: "connected" in screen(), 6) and
+      command() == "tmux", (command(), screen()[-300:]))
 resize(100, 26)
 resize(120, 30)
-check("a resize does not bring cnotes back early", "connected" in screen() and command() == "cnotes",
-      screen()[-300:])
-panes = subprocess.run(["tmux", "list-panes", "-a", "-F", "#{pane_id} #{pane_current_command}"],
-                       env=dict(env, TMUX_TMPDIR=inner), capture_output=True, text=True).stdout.split("\n")
-for p in panes:                             # end the session: the ssh side, then its notes
-    if p and not p.endswith("cnotes"):
-        subprocess.run(["tmux", "send-keys", "-t", p.split()[0], "Enter"],
-                       env=dict(env, TMUX_TMPDIR=inner))
-time.sleep(1)
-for p in panes:
-    if p.endswith("cnotes"):
-        subprocess.run(["tmux", "send-keys", "-t", p.split()[0], "q"], env=dict(env, TMUX_TMPDIR=inner))
-check("after the session: the first cnotes is back", wait_for(lambda: "Notes" in screen(), 8),
-      screen()[-300:])
-check("  in its own mode, with the mouse", not line_mode() and mouse() == "111", (line_mode(), mouse()))
-keys("q", wait=1)
-check("q: the shell, with no mouse modes left", wait_for(lambda: command() == "bash") and mouse() == "000",
-      (command(), mouse()))
+check("resizes change nothing", "connected" in screen() and command() == "tmux", screen()[-300:])
+for p in ti("list-panes", "-a", "-F", "#{pane_id} #{pane_current_command}").split("\n"):
+    if p and not p.endswith("cnotes"):      # end the connection
+        ti("send-keys", "-t", p.split()[0], "Enter")
+time.sleep(1.5)
+home = ti("list-panes", "-t", "=cnotes:0", "-F", "#{pane_id}").split()
+if home:
+    ti("send-keys", "-t", home[0], "q")
+check("q at home (the connection ended): the shell is back", wait_for(lambda: command() == "bash", 6),
+      (command(), screen()[-300:]))
+check("  with no mouse modes", mouse() == "000", mouse())
+check("  and no tmux session left", "cnotes" not in ti("list-sessions", "-F", "#{session_name}"))
 
 # 4. killed, or crashing: the terminal is given back clean
 for sig in ("TERM", "HUP", "INT", "SEGV"):
