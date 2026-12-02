@@ -533,14 +533,22 @@ int vault_prop_type(const Vault *v, const char *name)
     return -1;
 }
 
+/* A file's modification time to the nanosecond: macOS and the BSDs name
+ * the field st_mtimespec, Linux and POSIX 2008 st_mtim. */
+#if defined(__APPLE__)
+#define ST_MTIM(st) ((st)->st_mtimespec)
+#else
+#define ST_MTIM(st) ((st)->st_mtim)
+#endif
+
 static unsigned long long fp_entry(const char *path, const struct stat *st)
 {
     unsigned long long h = 1469598103934665603ULL;   /* FNV-1a */
     for (const char *p = path; *p; p++)
         h = (h ^ (unsigned char)*p) * 1099511628211ULL;
     unsigned long long parts[3] = { (unsigned long long)st->st_size,
-                                    (unsigned long long)st->st_mtim.tv_sec,
-                                    (unsigned long long)st->st_mtim.tv_nsec };
+                                    (unsigned long long)ST_MTIM(st).tv_sec,
+                                    (unsigned long long)ST_MTIM(st).tv_nsec };
     for (int k = 0; k < 3; k++)
         h = (h ^ parts[k]) * 1099511628211ULL;
     return h;
