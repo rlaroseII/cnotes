@@ -10,8 +10,11 @@ LDLIBS   += -lncursesw
 
 # macOS: its own extensions (funopen), and Homebrew's ncurses (the system's
 # is too old), found with brew or given: make NCURSES_PREFIX=/path
+# (PLATFORM: the same for the test, fuzz and coverage builds below)
+PLATFORM :=
 ifeq ($(shell uname -s),Darwin)
-override CPPFLAGS += -D_DARWIN_C_SOURCE
+PLATFORM := -D_DARWIN_C_SOURCE
+override CPPFLAGS += $(PLATFORM)
 NCURSES_PREFIX ?= $(shell brew --prefix ncurses 2>/dev/null)
 ifneq ($(NCURSES_PREFIX),)
 override CPPFLAGS += -I$(NCURSES_PREFIX)/include
@@ -75,7 +78,7 @@ debug: clean cnotes
 test:
 	$(CC) -std=c11 -Wall -Wextra -Wpedantic -O0 -g -fsanitize=address,undefined \
 	    -Werror=implicit-function-declaration \
-	    -D_POSIX_C_SOURCE=200809L -Isrc -o tests/unit tests/unit.c $(CORE)
+	    -D_POSIX_C_SOURCE=200809L $(PLATFORM) -Isrc -o tests/unit tests/unit.c $(CORE)
 	./tests/unit
 	sh tests/test_core.sh
 	CNOTES_NO_BUILD=1 sh tests/test_crash.sh
@@ -142,7 +145,7 @@ uninstall-vim:
 ROUNDS ?= 20000
 fuzz:
 	$(CC) -std=c11 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-	    -fno-omit-frame-pointer -D_POSIX_C_SOURCE=200809L -Isrc \
+	    -fno-omit-frame-pointer -D_POSIX_C_SOURCE=200809L $(PLATFORM) -Isrc \
 	    -o tests/fuzz tests/fuzz.c $(CORE)
 	./tests/fuzz $(ROUNDS) $(SEED)
 
@@ -152,10 +155,10 @@ coverage:
 	$(MAKE) clean
 	$(MAKE) CFLAGS="-std=c11 -O0 -g --coverage -DCNOTES_TEST_HOOKS" LDFLAGS="--coverage" cnotes
 	# the unit tests and a fuzz run count too: linked to the same objects
-	$(CC) -std=c11 -O0 -g --coverage -D_POSIX_C_SOURCE=200809L -Isrc -o tests/unit \
+	$(CC) -std=c11 -O0 -g --coverage -D_POSIX_C_SOURCE=200809L $(PLATFORM) -Isrc -o tests/unit \
 	    tests/unit.c $(CORE:.c=.o)
 	./tests/unit
-	$(CC) -std=c11 -O0 -g --coverage -D_POSIX_C_SOURCE=200809L -Isrc -o tests/fuzz \
+	$(CC) -std=c11 -O0 -g --coverage -D_POSIX_C_SOURCE=200809L $(PLATFORM) -Isrc -o tests/fuzz \
 	    tests/fuzz.c $(CORE:.c=.o)
 	./tests/fuzz 3000 1 >/dev/null
 	CNOTES_NO_BUILD=1 sh tests/test_core.sh

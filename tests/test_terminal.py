@@ -95,7 +95,9 @@ def start():
     tm("new-session", "-d", "-s", "term", "-x", "120", "-y", "30", shell_env)
     time.sleep(0.5)
     keys("PS1='$ '", "Enter")
-    keys("%s --vault %s; echo EXIT=$?" % (cnotes, vault), "Enter", wait=1.5)
+    # (sh writes down its process id, then becomes cnotes: the id to signal)
+    keys("sh -c 'echo $$ > %s/pid; exec \"$0\" --vault \"$1\"' %s %s; echo EXIT=$?"
+         % (tmp, cnotes, vault), "Enter", wait=1.5)
 
 # 1. the editor has the terminal, and the window is resized meanwhile
 start()
@@ -110,8 +112,8 @@ check("cnotes is back after the editor", wait_for(lambda: "Notes" in screen(), 8
 check("  in its own mode, not line mode", not line_mode())
 check("  with the mouse", mouse() == "111", mouse())
 click(3, 1)                                 # (web01's row)
-check("  and a click works (not echoed)", "^[[" not in screen() and "web01" in screen().split("\n")[0],
-      screen()[:300])
+check("  and a click works (not echoed)", wait_for(lambda: "web01" in screen().split("\n")[0], 4) and
+      "^[[" not in screen(), screen()[:300])
 
 # 2. something else puts the terminal in line mode: cnotes takes it back
 tty = tm("display", "-p", "-t", "term", "#{pane_tty}").strip()
@@ -119,8 +121,8 @@ subprocess.run(["stty", STTY_F, tty, "sane"])
 check("line mode set from outside", line_mode())
 check("cnotes takes the terminal back within 2 s", wait_for(lambda: not line_mode(), 2.5))
 click(3, 2)                                 # (Welcome's row)
-check("  and clicks work again", "^[[" not in screen() and "Welcome" in screen().split("\n")[0],
-      screen()[:300])
+check("  and clicks work again", wait_for(lambda: "Welcome" in screen().split("\n")[0], 4) and
+      "^[[" not in screen(), screen()[:300])
 
 # 3. C outside tmux: cnotes moves into a tmux session ("cnotes"), resizes and
 #    all; when the connection has ended, q at home gives back a clean shell
@@ -149,8 +151,7 @@ check("  and no tmux session left", "cnotes" not in ti("list-sessions", "-F", "#
 # 4. killed, or crashing: the terminal is given back clean
 for sig in ("TERM", "HUP", "INT", "SEGV"):
     start()
-    out = subprocess.run(["pgrep", "-n", "-f", "cnotes --vault " + vault], capture_output=True, text=True)
-    subprocess.run(["kill", "-" + sig, out.stdout.strip()])
+    subprocess.run(["kill", "-" + sig, open(os.path.join(tmp, "pid")).read().strip()])
     check("SIG%s: the shell is back" % sig, wait_for(lambda: command() == "bash", 4), command())
     check("  with no mouse modes", mouse() == "000", mouse())
     check("  and its own screen", "Notes (" not in screen(), screen()[:200])

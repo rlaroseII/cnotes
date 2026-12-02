@@ -175,7 +175,13 @@ check("  in a session called cnotes: home, then the connection", cw()[:1] == ["n
 home = tm("list-panes", "-t", "=cnotes:0", "-F", "#{pane_id}").split()
 check("  the home is cnotes", home and "Notes" in screen(home[0]), home)
 opid = tm("display", "-p", "-t", "outer", "#{pane_pid}").strip()
-ocmd = subprocess.run(["ps", "-o", "comm=", "-p", opid], capture_output=True, text=True).stdout.strip()
+def comm(pid):                              # (no ps in some containers: /proc first)
+    try:
+        return open("/proc/%s/comm" % pid).read().strip()
+    except OSError:
+        return subprocess.run(["ps", "-o", "comm=", "-p", pid], capture_output=True,
+                              text=True).stdout.strip()
+ocmd = comm(opid)
 check("  and the outside cnotes is gone, not waiting", ocmd in ("sh", "dash", "bash", "tmux"), ocmd)
 if home:
     keys("q", t=home[0], wait=0.8)
