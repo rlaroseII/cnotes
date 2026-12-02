@@ -445,9 +445,22 @@ Short usage.
 .B \-\-version
 Print the version.
 .SH KEYS
+cnotes starts where it was left: on the same note, and in Sessions if
+that was open (kept in
+.IR $XDG_STATE_HOME/cnotes/ ,
+one file per vault).
 .TP
 .B j k \fRor arrows
 Move in the focused pane.
+.TP
+.B g G \fRor\fP Home End
+The top and the end of the focused pane.
+.TP
+.B Backspace \fRor\fP [
+Back to the note you jumped from: by following a link or a backlink, with
+the quick switcher or from the task list.
+.B ]
+goes forward again. Notes deleted since are skipped.
 .TP
 .B Tab \fRand\fP Shift\-Tab
 Switch between the notes, backlinks and links panes.
@@ -457,7 +470,21 @@ Quick switcher: fuzzy-find a note. Enter opens the top match, or creates the
 note when nothing matches.
 .TP
 .B Enter
-Notes: edit. Backlinks: jump. Links: follow, creating a missing note.
+Notes: edit. Backlinks: jump. Links: follow, creating a missing note. On an
+attachment (a PDF, an image) or one of the note's web links, which the
+Links pane lists after its notes, opens it with
+.BR opener ;
+with no desktop to open it on (no DISPLAY, over ssh), copies it instead.
+.TP
+.B Y
+Copies a link to the note under the bar, as cnotes writes links
+.RB ( [[Title]] ,
+or
+.B [Title](Title.md)
+with
+.BR "link_style = markdown" );
+.B Y
+again right after copies the path of its file.
 .TP
 .B L
 In the backlinks pane, below the backlinks, are the unlinked mentions:
@@ -576,6 +603,9 @@ shows where it connects.
 or a double-click) connects,
 .B e
 edits the host's note (its settings),
+.B /
+narrows the list to the hosts whose name, folder or address matches (Esc
+shows them all again),
 .B n
 saves a new session from
 .RI [ folder /][ scheme ://][ user @] host [: port ]
@@ -838,6 +868,7 @@ delete_mode       = trash         # or permanent
 remind_at         = 08:00         # morning task summary
 properties        = visible       # or hidden, source
 clipboard         = wl-copy       # what y copies with
+opener            = xdg-open      # what opens attachments and web links
 line_numbers      = on            # number the preview and Vim
 ssh_folder        = hosts         # cnotes ssh: a note per host
 ssh_command       = ssh           # what cnotes ssh runs

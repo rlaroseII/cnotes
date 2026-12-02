@@ -1022,46 +1022,10 @@ static int send_note(const Ctx *c, const char *title, const char *body)
 }
 
 /* $XDG_STATE_HOME/cnotes/remind-<hash of the vault path>: when the
- * scheduled check last ran, so each reminder fires once. Caller frees. */
-static char *state_path(const char *root)
-{
-    char *abs = realpath(root, NULL);
-    const char *key = abs ? abs : root;
-    unsigned long long h = 1469598103934665603ULL;
-    for (const unsigned char *p = (const unsigned char *)key; *p; p++)
-        h = (h ^ *p) * 1099511628211ULL;
-    free(abs);
-
-    Buf b = {0};
-    const char *x = getenv("XDG_STATE_HOME"), *home = getenv("HOME");
-    if (x && *x) {
-        buf_adds(&b, x);
-    } else if (home && *home) {
-        buf_adds(&b, home);
-        buf_adds(&b, "/.local/state");
-    } else {
-        return NULL;
-    }
-    char name[48];
-    snprintf(name, sizeof name, "/cnotes/remind-%016llx", h);
-    buf_adds(&b, name);
-    return buf_take(&b);
-}
-
+ * scheduled check last ran, so each reminder fires once. */
 static int write_state(const char *path, time_t now)
 {
-    char *dir = xstrdup(path), *s = strrchr(dir, '/');
-    if (s)
-        *s = '\0';
-    for (char *p = dir + 1; s && *p; p++)   /* each folder down to it, as mkdir -p */
-        if (*p == '/') {
-            *p = '\0';
-            mkdir(dir, 0700);
-            *p = '/';
-        }
-    if (s)
-        mkdir(dir, 0700);
-    free(dir);
+    cn_mkdir_parents(path);
     char text[32];
     int n = snprintf(text, sizeof text, "%lld\n", (long long)now);
     return write_file_atomic(path, text, (size_t)n);
@@ -1078,7 +1042,7 @@ static int write_state(const char *path, time_t now)
  */
 static int remind_scheduled(const Ctx *c, const Vault *v, time_t now)
 {
-    char *sp = state_path(c->root);
+    char *sp = cn_state_path(c->root, "remind");
     if (!sp) {
         fprintf(stderr, "<3>cnotes: neither XDG_STATE_HOME nor HOME is set\n");
         return 1;
@@ -1378,6 +1342,7 @@ static int cmd_config(const Ctx *c)
         { "ssh_capture", s->ssh_capture ? "on" : "off" },
         { "ssh_redact_builtin", s->ssh_redact_builtin ? "on" : "off" },
         { "protocols", protocols },
+        { "opener", s->opener[0] ? s->opener : "(xdg-open, or open on macOS)" },
         { "telnet_command", s->telnet_command[0] ? s->telnet_command : "(telnet if found)" },
         { "serial_command", s->serial_command[0] ? s->serial_command
                             : "(picocom, tio, minicom or screen if found)" },

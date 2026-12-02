@@ -1042,3 +1042,48 @@ void links_add_date_links(Vault *v, const char *folder, const char *format)
         }
     }
 }
+
+void links_urls(const char *text, StrVec *out)
+{
+    size_t first = out->len;
+    for (const char *p = text; p && *p; ) {
+        const char *h = strstr(p, "http");
+        if (!h)
+            break;
+        const char *rest = h + 4;
+        if (*rest == 's')
+            rest++;
+        if (strncmp(rest, "://", 3) != 0 || !rest[3] || (h > text && isalnum((unsigned char)h[-1]))) {
+            p = h + 4;
+            continue;
+        }
+        const char *e = rest + 3;
+        int parens = 0, brackets = 0;
+        for (; *e; e++) {
+            unsigned char c = (unsigned char)*e;
+            if (c <= ' ' || c == '"' || c == '\'' || c == '<' || c == '>' || c == '`' || c == 0x7f)
+                break;
+            if (c == '(')
+                parens++;
+            else if (c == ')' && parens-- == 0)
+                break;
+            else if (c == '[')
+                brackets++;
+            else if (c == ']' && brackets-- == 0)
+                break;
+        }
+        while (e > rest + 3 && strchr(".,;:!?", e[-1]))
+            e--;
+        if (e > rest + 3) {
+            char *u = xstrndup(h, (size_t)(e - h));
+            int seen = 0;
+            for (size_t i = first; i < out->len && !seen; i++)
+                seen = !strcmp(out->items[i], u);
+            if (seen)
+                free(u);
+            else
+                sv_push(out, u);
+        }
+        p = e > h ? e : h + 4;
+    }
+}

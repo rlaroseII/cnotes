@@ -5,6 +5,8 @@ and key = FROM TO remaps. From the project root, after `make debug`:
 python3 tests/test_access.py   (needs pyte)"""
 import fcntl, os, pty, select, shutil, struct, sys, tempfile, termios, time
 import pyte
+os.environ["XDG_STATE_HOME"] = __import__("tempfile").mkdtemp(prefix="cnotes-state-")
+# (cnotes remembers your place there: not in the real ~/.local/state)
 
 ROWS, COLS = 30, 110
 tmp = tempfile.mkdtemp()

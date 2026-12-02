@@ -645,6 +645,23 @@ int ops_delete(const Vault *v, const Settings *s, size_t idx, int dry_run,
     return 0;
 }
 
+void ops_link_text(const Vault *v, size_t target, int markdown, Buf *out)
+{
+    const Note *t = &v->notes[target];
+    const char *name = vault_resolve(v, t->title) == (long)target ? t->title : t->rel;
+    if (markdown) {
+        buf_adds(out, "[");
+        buf_adds(out, t->title);
+        buf_adds(out, "](");
+        md_encode(out, name, 0);
+        buf_adds(out, ".md)");
+    } else {
+        buf_adds(out, "[[");
+        buf_adds(out, name);
+        buf_adds(out, "]]");
+    }
+}
+
 int ops_link_mention(const Vault *v, const Mention *m, size_t target, int markdown,
                      char *err, size_t errlen)
 {

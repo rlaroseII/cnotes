@@ -4,6 +4,8 @@ note and its visits, c capturing the session's screen, ! running a command
 block, and the recorded session. From the project root, after `make`:
 python3 tests/test_ssh.py   (needs tmux; skipped without it)"""
 import glob, os, shutil, subprocess, sys, tempfile, time
+os.environ["XDG_STATE_HOME"] = __import__("tempfile").mkdtemp(prefix="cnotes-state-")
+# (cnotes remembers your place there: not in the real ~/.local/state)
 
 if not shutil.which("tmux"):
     print("ssh: tmux not installed, skipped")

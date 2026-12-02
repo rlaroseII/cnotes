@@ -141,6 +141,12 @@ void links_parse(const char *text, StrVec *out);
 /* Appends the indices of all notes whose links resolve to notes[target]. */
 void links_backlinks(const Vault *v, size_t target, IdxVec *out);
 
+/* The web links in `text` (http:// and https://, bare, <...> or in
+ * Markdown's [text](...)), each once, in order of appearance. A URL ends at
+ * a space, a quote, < > or a closing bracket it did not open; trailing
+ * punctuation (. , ; : ! ?) is not part of it. Appended to `out`. */
+void links_urls(const char *text, StrVec *out);
+
 /* True if `target` names a common attachment type (image, pdf, audio, video,
  * canvas), so following a missing one should not create a note. */
 int links_is_attachment_name(const char *target);

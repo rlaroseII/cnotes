@@ -4,6 +4,8 @@ From the project root, after `make debug`:  python3 tests/drive_tui.py
 Needs: pip install pyte"""
 import fcntl, os, pty, select, shutil, struct, sys, tempfile, termios, time
 import pyte
+os.environ["XDG_STATE_HOME"] = __import__("tempfile").mkdtemp(prefix="cnotes-state-")
+# (cnotes remembers your place there: not in the real ~/.local/state)
 
 # One clock for the whole run (cnotes reads CNOTES_NOW), so a run that
 # crosses midnight still agrees with itself about what "today" is.
@@ -153,7 +155,8 @@ check("links pane lists attachment", "diagram.png" in text())
 for _ in range(4):
     send("j", 0.08)
 send(ENTER)
-check("attachment not opened", "diagram.png is an attachment" in status(), status())
+check("Enter on an attachment opens it (or, with no desktop, copies it)",
+      "opened diagram.png" in status() or "no desktop here to open diagram.png" in status(), status())
 send("j"); send(ENTER)
 check("missing attachment not created", "missing attachment: missing.png" in status(), status())
 check("no note made for it", not os.path.exists(os.path.join(vault, "missing.png.md")))

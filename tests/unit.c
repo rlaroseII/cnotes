@@ -1424,6 +1424,80 @@ static void test_excluded(void)
     CHECK(system(path) == 0, "cleanup");
 }
 
+/* The Links pane's web links, Y's link text, and where cnotes remembers
+ * your place. */
+static void test_qol(void)
+{
+    StrVec u = {0};
+    links_urls("See [docs](https://example.com/guide), <https://wiki.corp/x?a=1&b=2> and\n"
+               "https://bare.example/y. Again https://example.com/guide! Not xhttps://no,\n"
+               "nor http:// alone. (https://in.parens/z) and https://wiki/Page_(name) and\n"
+               "\"https://quoted.example/q\" `https://code.example/c`", &u);
+    const char *want[] = { "https://example.com/guide", "https://wiki.corp/x?a=1&b=2",
+                           "https://bare.example/y", "https://in.parens/z",
+                           "https://wiki/Page_(name)", "https://quoted.example/q",
+                           "https://code.example/c" };
+    int same = u.len == sizeof want / sizeof *want;
+    for (size_t i = 0; same && i < u.len; i++)
+        same = !strcmp(u.items[i], want[i]);
+    CHECK(same, "links_urls: each URL once, in order, without the text around it (%zu found%s%s)",
+          u.len, u.len ? ", first: " : "", u.len ? u.items[0] : "");
+    sv_free(&u);
+    links_urls("", &u);
+    links_urls("no links here: http:, https:/x", &u);
+    CHECK(u.len == 0, "links_urls: nothing that is not a URL");
+    sv_free(&u);
+
+    char dir[] = "/tmp/cnotes-unit-XXXXXX";
+    if (!mkdtemp(dir)) {
+        CHECK(0, "mkdtemp");
+        return;
+    }
+    write_note(dir, "Home", "# Home\n");
+    write_note(dir, "My Note", "# My Note\n");
+    char sub[600];
+    snprintf(sub, sizeof sub, "%s/Archive", dir);
+    mkdir(sub, 0700);
+    write_note(sub, "Home", "# old Home\n");
+    Vault v;
+    CHECK(vault_load(&v, dir) == 0, "load the vault");
+    Buf b = {0};
+    long home = vault_find_rel(&v, "Home"), mine = vault_find_rel(&v, "My Note"),
+         old = vault_find_rel(&v, "Archive/Home");
+    ops_link_text(&v, (size_t)mine, 0, &b);
+    CHECK(b.s && !strcmp(b.s, "[[My Note]]"), "Y: [[Title]] (%s)", b.s ? b.s : "");
+    buf_free(&b);
+    ops_link_text(&v, (size_t)mine, 1, &b);
+    CHECK(b.s && !strcmp(b.s, "[My Note](My%20Note.md)"), "Y, markdown: [Title](Title.md) (%s)",
+          b.s ? b.s : "");
+    buf_free(&b);
+    ops_link_text(&v, (size_t)(vault_resolve(&v, "Home") == home ? old : home), 0, &b);
+    CHECK(b.s && strchr(b.s, '/'), "Y: a title another note answers to gets its path (%s)",
+          b.s ? b.s : "");
+    buf_free(&b);
+    vault_free(&v);
+
+    const char *was = getenv("XDG_STATE_HOME");
+    char *keep = was ? xstrdup(was) : NULL;
+    setenv("XDG_STATE_HOME", "/st", 1);
+    char *p1 = cn_state_path(dir, "place"), *p2 = cn_state_path(dir, "remind");
+    char *p3 = cn_state_path("/elsewhere", "place");
+    CHECK(p1 && !strncmp(p1, "/st/cnotes/place-", 17) && p2 && !strncmp(p2, "/st/cnotes/remind-", 18) &&
+          strcmp(p1 + 17, p2 + 18) == 0 && p3 && strcmp(p1, p3) != 0,
+          "cn_state_path: one name per vault, per kind (%s)", p1 ? p1 : "");
+    free(p1);
+    free(p2);
+    free(p3);
+    if (keep)
+        setenv("XDG_STATE_HOME", keep, 1);
+    else
+        unsetenv("XDG_STATE_HOME");
+    free(keep);
+    char cmd[700];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+    CHECK(system(cmd) == 0, "clean up");
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -1443,6 +1517,7 @@ int main(void)
     test_markdown_links();
     test_rename_all_or_nothing();
     test_excluded();
+    test_qol();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

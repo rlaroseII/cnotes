@@ -6,6 +6,8 @@ Needs: pip install pyte"""
 import datetime, re, fcntl, json, os, pty, select, shutil, stat, struct, subprocess, sys
 import tempfile, termios, time
 import pyte
+os.environ["XDG_STATE_HOME"] = __import__("tempfile").mkdtemp(prefix="cnotes-state-")
+# (cnotes remembers your place there: not in the real ~/.local/state)
 
 # One clock for the whole run (cnotes reads CNOTES_NOW), so a run that
 # crosses midnight still agrees with itself about what "today" is.

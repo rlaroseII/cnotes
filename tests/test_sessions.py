@@ -9,6 +9,8 @@ and stand-ins for ssh, sftp, telnet, picocom and xfreerdp that print what
 they got. From the project root, after
 `make debug`: python3 tests/test_sessions.py   (needs tmux)"""
 import os, shutil, subprocess, sys, tempfile, time
+os.environ["XDG_STATE_HOME"] = __import__("tempfile").mkdtemp(prefix="cnotes-state-")
+# (cnotes remembers your place there: not in the real ~/.local/state)
 
 if not shutil.which("tmux"):
     print("sessions: tmux not installed, skipped")

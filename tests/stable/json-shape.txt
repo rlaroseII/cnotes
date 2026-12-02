@@ -95,6 +95,7 @@ config: .new_note_folder string
 config: .new_note_location string
 config: .new_note_template string
 config: .obsidian string
+config: .opener string
 config: .policy string
 config: .properties string
 config: .protocols string

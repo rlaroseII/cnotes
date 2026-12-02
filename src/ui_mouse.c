@@ -120,7 +120,7 @@ static void pane_sel(const App *a, int pane, size_t *sel, size_t *count)
         break;
     case FOCUS_LINKS:
         *sel = a->lsel;
-        *count = n ? n->nrefs : 0;
+        *count = n ? links_count(a) : 0;
         break;
     default:
         *sel = a->trashview ? a->trsel : a->sessview ? a->sesssel : a->propview ? a->prsel

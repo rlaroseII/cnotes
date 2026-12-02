@@ -7,6 +7,8 @@ A private tmux plays the terminal, so its mouse modes and the terminal's
 line mode can be read at each step. From the project root, after
 `make debug`: python3 tests/test_terminal.py   (needs tmux and stty)"""
 import os, shutil, subprocess, sys, tempfile, time
+os.environ["XDG_STATE_HOME"] = __import__("tempfile").mkdtemp(prefix="cnotes-state-")
+# (cnotes remembers your place there: not in the real ~/.local/state)
 
 if not shutil.which("tmux") or not shutil.which("stty"):
     print("terminal: tmux or stty not installed, skipped")

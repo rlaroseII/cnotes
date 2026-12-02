@@ -220,6 +220,20 @@ static void run_text(const char *t)
                 if ((unsigned char)*q < 0x20)
                     abort();                /* (shown on screen and in notes) */
         }
+        StrVec urls = {0};                  /* the Links pane's web links */
+        links_urls(t, &urls);
+        for (size_t i = 0; i < urls.len; i++) {
+            const char *u = urls.items[i];
+            if (strncmp(u, "http://", 7) && strncmp(u, "https://", 8))
+                abort();
+            for (const char *q = u; *q; q++)
+                if ((unsigned char)*q <= ' ' || *q == 0x7f)
+                    abort();                /* (would reach the opener's argv) */
+            for (size_t j = 0; j < i; j++)
+                if (!strcmp(u, urls.items[j]))
+                    abort();
+        }
+        sv_free(&urls);
         NewSession ns;
         char line[120];
         snprintf(line, sizeof line, "%.100s", t);

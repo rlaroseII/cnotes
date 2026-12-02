@@ -36,6 +36,10 @@ static int app_open(App *a, const char *root, const Settings *set)
     refilter(a);
     recompute(a);
     const char *pane = getenv("CNOTES_SSH_PANE"), *note = getenv("CNOTES_SSH_NOTE");
+    const char *home0 = getenv("CNOTES_HOME");
+    int sessions = 0;
+    if (!(pane && *pane) && !(home0 && *home0))
+        sessions = place_restore(a);        /* where you were last time */
     if (pane && *pane && note && *note) {   /* started by cnotes ssh */
         snprintf(a->ssh_pane, sizeof a->ssh_pane, "%s", pane);
         snprintf(a->ssh_note, sizeof a->ssh_note, "%s", note);
@@ -58,6 +62,15 @@ static int app_open(App *a, const char *root, const Settings *set)
         snprintf(a->msg, sizeof a->msg, "home: your notes, in tmux. Connections open in "
                  "windows beside this one (Ctrl-b 1, 2...); q here closes them all");
         unsetenv("CNOTES_START_NOTE");
+    }
+    if (sessions) {                         /* Sessions was open: again, on that host */
+        const Note *was = current(a);
+        long wi = was ? (long)(was - a->vault.notes) : -1;
+        key_normal(a, 'S');
+        for (size_t i = 0; wi >= 0 && i < a->nsess; i++)
+            if (a->sess[i].note == wi)
+                a->sesssel = i;
+        show_session(a);
     }
     char due[96];
     due_summary(a, due, sizeof due);
@@ -96,6 +109,9 @@ static void app_free(App *a)
     sv_free(&a->picks);
     tasks_free(&a->agenda);
     free(a->sess);
+    sv_free(&a->hback);
+    sv_free(&a->hfwd);
+    sv_free(&a->urls);
     free(a->root);
 }
 
@@ -358,6 +374,8 @@ int tui_run(const char *root, const Settings *set)
     }
 
     leaving_message(&a);                    /* (beside a session: what happened) */
+    if (!a.ssh_pane[0])
+        place_save(&a);                     /* (for next time) */
     mouse_drags(0);
     endwin();
     char home[sizeof a.home];

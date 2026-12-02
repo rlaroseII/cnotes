@@ -90,6 +90,11 @@ int ops_delete(const Vault *v, const Settings *s, size_t idx, int dry_run,
  * %-encoded. Refuses if the file changed since it was loaded. Reload the
  * vault afterwards. Returns 0 on success.
  */
+/* A link to note `target`, as cnotes writes links: [[Title]] (its path if
+ * the title alone would find another note), or with `markdown`
+ * [Title](Title.md). Appended to `out`. */
+void ops_link_text(const Vault *v, size_t target, int markdown, Buf *out);
+
 int ops_link_mention(const Vault *v, const Mention *m, size_t target, int markdown,
                      char *err, size_t errlen);
 

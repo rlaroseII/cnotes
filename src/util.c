@@ -872,3 +872,43 @@ void cn_exec_attach(const char *target, const char *closed)
     fflush(stdout);
     execlp("sh", "sh", "-c", script, "sh", target, closed, (char *)NULL);
 }
+
+char *cn_state_path(const char *root, const char *kind)
+{
+    char *abs = realpath(root, NULL);
+    const char *key = abs ? abs : root;
+    unsigned long long h = 1469598103934665603ULL;
+    for (const unsigned char *p = (const unsigned char *)key; *p; p++)
+        h = (h ^ *p) * 1099511628211ULL;
+    free(abs);
+    Buf b = {0};
+    const char *x = getenv("XDG_STATE_HOME"), *home = getenv("HOME");
+    if (x && *x) {
+        buf_adds(&b, x);
+    } else if (home && *home) {
+        buf_adds(&b, home);
+        buf_adds(&b, "/.local/state");
+    } else {
+        return NULL;
+    }
+    char name[96];
+    snprintf(name, sizeof name, "/cnotes/%.40s-%016llx", kind, h);
+    buf_adds(&b, name);
+    return buf_take(&b);
+}
+
+void cn_mkdir_parents(const char *path)
+{
+    char *dir = xstrdup(path), *s = strrchr(dir, '/');
+    if (s && s != dir) {
+        *s = '\0';
+        for (char *p = dir + 1; *p; p++)    /* each folder down to it */
+            if (*p == '/') {
+                *p = '\0';
+                mkdir(dir, 0700);
+                *p = '/';
+            }
+        mkdir(dir, 0700);
+    }
+    free(dir);
+}

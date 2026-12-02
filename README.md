@@ -91,7 +91,10 @@ program (needs pyte and Pillow).
 ## Terminal UI keys (press ? inside the app for this list)
     j/k, arrows   move in the focused pane     Tab / Shift-Tab  switch pane
     o, Ctrl-P     quick switcher (fuzzy)       PgUp / PgDn      scroll preview
-    Enter         notes: edit  backlinks: jump  links: follow (creates it if missing)
+    Enter         notes: edit  backlinks: jump  links: follow (creates it if missing);
+                  attachments and web links open in their own program
+    Backspace / [ back to the note you jumped from; ] forward again
+    g / G         top / end of the focused list    Y   copy [[link]] to the note (Y again: path)
     /             search (words, "phrase", -word, #tag, path:, task-todo: ...); matches highlighted
     t             tag pane (Enter filters)     Esc              clear search / close tags
     e             edit                         n / N            new note / from template
@@ -248,6 +251,7 @@ named by `$CNOTES_CONFIG`). `key = value`, `#` comments:
     new_note_folder   = inbox
     delete_mode       = trash           # or permanent
     clipboard         = wl-copy         # what y copies with (default: wl-copy, xclip, xsel, OSC 52)
+    opener            = xdg-open        # opens attachments and web links (default: xdg-open; open on macOS)
     line_numbers      = on              # preview and Vim (default: off; # toggles)
     ssh_folder        = hosts           # cnotes ssh: a note per host here
     ssh_command       = ssh             # what cnotes ssh runs

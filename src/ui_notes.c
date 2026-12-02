@@ -6,8 +6,11 @@
 #define _XOPEN_SOURCE 700         /* POSIX and X/Open (wcwidth) */
 #include "ui_app.h"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -132,9 +135,73 @@ static int jump_to_anchor(App *a, const char *anchor)
     return 0;
 }
 
+static int on_path(const char *prog);
+
+/* Opens a web link or a file with the desktop's opener (the opener
+ * setting, else open on macOS, xdg-open elsewhere), apart from cnotes so
+ * it outlives it. With no desktop to open it in, copies it instead. */
+static void open_external(App *a, const char *what, const char *label)
+{
+    const char *prog = a->set->opener[0] ? a->set->opener : NULL;
+#ifdef __APPLE__
+    if (!prog)
+        prog = "open";
+#else
+    const char *x = getenv("DISPLAY"), *wl = getenv("WAYLAND_DISPLAY");
+    if (!prog && ((x && *x) || (wl && *wl)) && on_path("xdg-open"))
+        prog = "xdg-open";
+#endif
+    if (!prog) {
+        const char *via = "";
+        copy_text(a, what, &via);
+        snprintf(a->msg, sizeof a->msg, "no desktop here to open %s in: copied it instead "
+                 "(%s)", label, via);
+        return;
+    }
+    int fd[2];
+    if (pipe(fd) != 0)
+        return;
+    fcntl(fd[1], F_SETFD, FD_CLOEXEC);
+    pid_t pid = fork();
+    if (pid == 0) {                         /* a child, whose child opens it: */
+        close(fd[0]);                       /* (not ours to wait for) */
+        if (fork() != 0)
+            _exit(0);
+        setsid();
+        int null = open("/dev/null", O_RDWR);
+        dup2(null, 0);
+        dup2(null, 1);
+        dup2(null, 2);
+        execlp(prog, prog, what, (char *)NULL);
+        int e = errno;
+        if (write(fd[1], &e, sizeof e) < 0)
+            _exit(127);
+        _exit(127);
+    }
+    close(fd[1]);
+    int status = 0, e = 0;
+    if (pid > 0)
+        cn_waitpid(pid, &status);
+    ssize_t got = -1;
+    while (pid > 0 && (got = read(fd[0], &e, sizeof e)) < 0 && errno == EINTR)
+        ;
+    close(fd[0]);
+    if (pid < 0 || got > 0)
+        snprintf(a->msg, sizeof a->msg, "could not run %s: %s", prog,
+                 strerror(pid < 0 ? errno : e));
+    else
+        snprintf(a->msg, sizeof a->msg, "opened %s (%s)", label, prog);
+}
+
 static void follow_link(App *a)
 {
     const Note *n = current(a);
+    if (n && a->lsel >= n->nrefs && a->lsel < n->nrefs + a->urls.len) {
+        char *url = xstrdup(a->urls.items[a->lsel - n->nrefs]);
+        open_external(a, url, url);         /* a web link */
+        free(url);
+        return;
+    }
     if (!n || a->lsel >= n->nrefs)
         return;
     const LinkRef *ref = &n->refs[a->lsel];
@@ -164,14 +231,37 @@ static void follow_link(App *a)
     char *name = xstrdup(n->links.items[ref->link]);   /* n dies on reload */
 
     if (target >= 0) {
+        if ((size_t)target != a->view.items[a->sel])
+            nav_mark(a);
         select_note(a, (size_t)target);
         if (anchor)
             jump_to_anchor(a, anchor);
     } else if (target == LINK_ATTACHMENT) {
-        snprintf(a->msg, sizeof a->msg, "%s is an attachment, not a note", name);
+        long at = vault_resolve_attachment(&a->vault, name);
+        Buf path = {0};
+        struct stat st;
+        if (at >= 0) {
+            buf_adds(&path, a->vault.root);
+            buf_adds(&path, "/");
+            buf_adds(&path, a->vault.attachments.items[at]);
+        }
+        /* only documents and media, never a program: a shared vault could
+         * link to a script or a .desktop file, which an opener may run */
+        if (at >= 0 && links_is_attachment_name(a->vault.attachments.items[at]) &&
+            stat(path.s, &st) == 0 && S_ISREG(st.st_mode) &&
+            !(st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH))) {
+            open_external(a, path.s, name);
+        } else if (at >= 0) {
+            snprintf(a->msg, sizeof a->msg, "%s not opened: cnotes opens images, PDFs, audio "
+                     "and video, not programs or other files (open it yourself if you trust it)",
+                     name);
+        } else {
+            snprintf(a->msg, sizeof a->msg, "%s is an attachment, not a note", name);
+        }
+        buf_free(&path);
     } else if (links_is_attachment_name(name)) {
         snprintf(a->msg, sizeof a->msg, "missing attachment: %s", name);
-    } else if (open_or_create(a, name) && current(a)) {
+    } else if ((nav_mark(a), open_or_create(a, name)) && current(a)) {
         edit_note(a, current(a));
     }
     free(name);
@@ -543,6 +633,7 @@ const char *clip_hint(void)
 static void go_to_mention(App *a)
 {
     Mention m = a->ment.items[a->bsel - a->back.len];
+    nav_mark(a);
     select_note(a, m.note);
     size_t off = links_map_offset(&a->dmap, m.off);
     a->hits.len = 0;
@@ -625,8 +716,10 @@ void activate(App *a)
         }
         break;
     case FOCUS_BACK:
-        if (a->bsel < a->back.len)
+        if (a->bsel < a->back.len) {
+            nav_mark(a);
             select_note(a, a->back.items[a->bsel]);
+        }
         else if (a->bsel < a->back.len + a->ment.len)
             go_to_mention(a);
         break;
@@ -634,4 +727,34 @@ void activate(App *a)
         follow_link(a);
         break;
     }
+}
+
+/* Y: a link to the note under the bar, as cnotes writes links ([[Title]],
+ * or [Title](Title.md) with link_style = markdown); Y again: its file's
+ * path. */
+void copy_link(App *a)
+{
+    const Note *n = a->sessview ? session_note(a) : current(a);
+    long was = a->ylinked;
+    a->ylinked = 0;
+    if (!n || a->trashview) {
+        snprintf(a->msg, sizeof a->msg, "Y copies a link to the note under the bar");
+        return;
+    }
+    size_t idx = (size_t)(n - a->vault.notes);
+    int path = was == (long)idx + 1;
+    Buf b = {0};
+    if (path) {
+        char *abs = realpath(n->path, NULL);
+        buf_adds(&b, abs ? abs : n->path);
+        free(abs);
+    } else {
+        ops_link_text(&a->vault, idx, a->set->markdown_links, &b);
+    }
+    const char *via = "";
+    copy_text(a, b.s, &via);
+    snprintf(a->msg, sizeof a->msg, "copied %.300s (%s)%s", b.s, via,
+             path ? "" : "; Y again copies its path");
+    a->ylinked = path ? 0 : (long)idx + 1;
+    buf_free(&b);
 }

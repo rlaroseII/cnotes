@@ -99,6 +99,12 @@ char *cn_self_exe(void);
 /* waitpid() for one child, waiting on through signals such as a terminal
  * resize (SIGWINCH), which would otherwise end the wait early. */
 int cn_waitpid(int pid, int *status);
+/* $XDG_STATE_HOME/cnotes/KIND-<hash of the vault's real path> (else
+ * ~/.local/state/...): where cnotes keeps what it remembers about a vault.
+ * NULL if neither is set. Caller frees. */
+char *cn_state_path(const char *root, const char *kind);
+/* Makes the folders a file's path needs (0700), as mkdir -p. */
+void cn_mkdir_parents(const char *path);
 /* Becomes `tmux attach-session -t target`, then says what became of the
  * session: `closed` if it has ended, else how to get back to it (detached
  * with Ctrl-b d). Returns only if it could not run sh. */

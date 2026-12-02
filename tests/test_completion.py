@@ -5,6 +5,8 @@ From the project root, after `make`:  python3 tests/test_completion.py
 (needs pyte; a shell that is not installed is skipped)"""
 import fcntl, os, pty, select, shutil, struct, sys, tempfile, termios, time
 import pyte
+os.environ["XDG_STATE_HOME"] = __import__("tempfile").mkdtemp(prefix="cnotes-state-")
+# (cnotes remembers your place there: not in the real ~/.local/state)
 
 ROWS, COLS = 30, 120
 here = os.path.abspath(".")

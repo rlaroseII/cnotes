@@ -27,6 +27,7 @@ void key_agenda(App *a, int ch)
     case '\n': case KEY_ENTER:
         if (a->agsel < a->agenda.len) {
             size_t note = a->agenda.items[a->agsel].note;
+            nav_mark(a);
             a->tagview = a->sessview = 0;
             a->query[0] = '\0';
             refilter(a);
@@ -64,7 +65,7 @@ static int prompt_key(char *buf, size_t cap, int ch)
 }
 
 /* In S, the preview shows the host note under the bar, if it has one. */
-static void show_session(App *a)
+void show_session(App *a)
 {
     const Session *s = session_cur(a);
     if (s && s->note >= 0)
@@ -77,7 +78,7 @@ static void move_selection(App *a, int delta)
     switch (a->focus) {
     case FOCUS_PREVIEW: return;
     case FOCUS_BACK:  sel = &a->bsel; count = a->back.len + a->ment.len; break;
-    case FOCUS_LINKS: sel = &a->lsel; count = current(a) ? current(a)->nrefs : 0; break;
+    case FOCUS_LINKS: sel = &a->lsel; count = links_count(a); break;
     default:
         if (a->trashview) {
             sel = &a->trsel;
@@ -132,6 +133,7 @@ void key_switch(App *a, int ch)
         a->mode = MODE_NORMAL;
         if (a->swsel < a->sw.len) {
             size_t idx = a->sw.items[a->swsel];
+            nav_mark(a);
             a->tagview = a->sessview = 0;
             a->query[0] = '\0';
             refilter(a);
@@ -218,6 +220,20 @@ static void tab_complete(App *a)
 
 void key_prompt(App *a, int ch)
 {
+    if (a->mode == MODE_SEARCH && a->sessview) {   /* / in Sessions: hosts that match */
+        if (ch == '\t')
+            return;
+        int r = prompt_key(a->input, sizeof a->input, ch);
+        if (r == -1)
+            a->input[0] = '\0';
+        snprintf(a->sessq, sizeof a->sessq, "%.127s", a->input);
+        a->sesssel = 0;
+        sessions_load(a);
+        show_session(a);
+        if (r != 0)
+            a->mode = MODE_NORMAL;
+        return;
+    }
     if (ch == '\t' && (a->mode == MODE_SEARCH || a->mode == MODE_NEW ||
                         (a->mode == MODE_RENAME && a->restoring))) {
         tab_complete(a);
@@ -300,7 +316,9 @@ static void start_prompt(App *a, int mode)
     a->newsess = mode == MODE_NEW && a->sessview && a->focus == FOCUS_LIST;
     a->tabbing = 0;
     a->tabhint[0] = '\0';
-    if (mode == MODE_SEARCH)
+    if (mode == MODE_SEARCH && a->sessview)
+        snprintf(a->input, sizeof a->input, "%s", a->sessq);
+    else if (mode == MODE_SEARCH)
         memcpy(a->input, a->query, sizeof a->input);
     else
         a->input[0] = '\0';
@@ -390,6 +408,10 @@ static void key_escape(App *a)
     if (a->trashview) {
         a->trashview = 0;
         recompute(a);
+    } else if (a->sessview && a->sessq[0]) {
+        a->sessq[0] = '\0';                /* (the filter first, then Sessions) */
+        sessions_load(a);
+        show_session(a);
     } else if (a->sessview) {
         a->sessview = 0;
     } else if (a->propview) {
@@ -432,6 +454,8 @@ int key_normal(App *a, int ch)
     a->msg[0] = '\0';
     int armed = a->quit_armed;
     a->quit_armed = 0;                      /* (any other key: not quitting) */
+    if (ch != 'Y')
+        a->ylinked = 0;                     /* (Y again: only right after Y) */
     if (ch == 3)
         return key_copy(a) || !home_quit(a, armed);
     a->msel = 0;
@@ -456,7 +480,16 @@ int key_normal(App *a, int ch)
     case 'D':                  key_delete(a); break;
     case 'R':                  ask_rename(a); break;
     case 'L':                  link_mention(a); break;
-    case 't': case 'p': case 'T': case 'S': toggle_view(a, ch); break;
+    case 't': case 'p': case 'T': case 'S':
+        a->sessq[0] = '\0';                /* (a filter is for one visit) */
+        toggle_view(a, ch);
+        break;
+    case KEY_BACKSPACE: case 127: case '\b': case '[':
+                               nav_step(a, 1); break;
+    case ']':                  nav_step(a, 0); break;
+    case 'Y':                  copy_link(a); break;
+    case 'g': case KEY_HOME:   move_selection(a, -1000000000); break;
+    case 'G': case KEY_END:    move_selection(a, 1000000000); break;
     case 'C':                  connect_session(a); break;
     case 'F':                  sftp_session(a); break;
     case '$':                  open_shell(a); break;

@@ -267,11 +267,19 @@ cnotes follows those just the same:
 | `![](Groceries.md#Monday)` | the same heading, shown in place (an embed) |
 
 A Markdown link is looked for next to the note first, then by name, as
-Obsidian does. Links to websites (`[site](https://...)`) are left alone.
-They show in the Links and Backlinks panes, `cnotes check` reports broken
+Obsidian does. Links to websites (`[site](https://...)`) are not notes:
+the Links pane lists them after the note's other links, marked `↗`, and
+Enter opens one in your browser (an attachment, such as a PDF or an image,
+opens the same way, in its own program). Note links show in the Links and
+Backlinks panes, `cnotes check` reports broken
 ones, and renaming a note updates them, spaces encoded as `%20`. When
 Obsidian is set to Markdown links, `L` writes the new link that way too, or
 set `link_style = markdown` ([section 12](#12-settings)).
+
+Following links takes you from note to note; **Backspace** (or `[`) takes
+you back the way you came, and `]` forward again. `Y` copies a link to the
+note you're on (`[[Groceries]]`), ready to paste into another note, a
+ticket or a chat; press `Y` again for the file's path.
 
 ### Links to a heading or a line
 
@@ -797,6 +805,8 @@ saved session, and cnotes can connect to it for you:
   bar on a host note and press it.
 - With the mouse on, **right-click** a note in the list for a menu: Connect
   (on a host note), Read, Files (sftp, on an ssh host), Edit, Rename, Delete.
+- `/` in Sessions narrows the list as you type: part of a name, a folder,
+  an address, or a protocol (`telnet`). Esc shows them all again.
 - `n` in Sessions saves a new one: type `admin@web01:2222`, or
   `work/admin@web01:2222` to put it in a `work` folder. `telnet://con1:7003`,
   `rdp://ann@win01`, `vnc://kiosk3` and `serial:/dev/ttyUSB0@115200` save
@@ -1072,6 +1082,9 @@ what you expected, and what happened.
 | `d` | today's daily note |
 | `a` | tasks; `x` ticks one off |
 | `o` or `Ctrl-P` | jump to a note by name |
+| Backspace, `]` | back to the note you came from, forward again |
+| `Y` | copy a `[[link]]` to the note (again: its path) |
+| `g`, `G` | top, end of the list |
 | `/` | search: words, `"phrase"`, `-word`, `#tag`, `path:`, `task-todo:` … ([section 7](#7-finding-things)) |
 | `t` | tag list |
 | `p` | all properties; `Enter` shows notes with one, `R` renames it everywhere |

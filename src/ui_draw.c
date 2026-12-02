@@ -21,7 +21,9 @@ typedef const char *(*LabelFn)(const App *a, size_t i, int *style);
 static const char *const HELP[] = {
     "Move",
     "  ?                these keys (\xE2\x86\x91\xE2\x86\x93 PgUp PgDn g G or the wheel scroll them)",
-    "  j/k, arrows      move in the focused pane",
+    "  j/k, arrows      move in the focused pane; g/G (Home/End) its top and end",
+    "  Backspace, [     back to the note you jumped from (a link, a backlink,",
+    "                   o, the task list); ] forward again",
     "  Tab, Shift-Tab   switch pane: notes, backlinks, links",
     "  L                backlinks: link the selected unlinked mention",
     "  \xE2\x86\x92 \xE2\x86\x90             into the note's text and back: \xE2\x86\x91\xE2\x86\x93 move, v select,",
@@ -40,7 +42,9 @@ static const char *const HELP[] = {
     "                   a note in the list: Connect, Read, Files, Edit, Rename, Delete",
     "  Ctrl-C           copy what is selected (right-click too); nothing: quit",
     "  o, Ctrl-P        quick switcher: type to fuzzy-find a note",
-    "  Enter            notes: edit   backlinks: jump   links: follow",
+    "  Enter            notes: edit   backlinks: jump   links: follow; on an",
+    "                   attachment or web link (\xE2\x86\x97), open it in its own program",
+    "  Y                copy a link to the note ([[Title]]); Y again: its file's path",
     "Find",
     "  /                search text, or #tag; matches are highlighted",
     "  t                tag pane; Enter filters by the tag",
@@ -57,7 +61,7 @@ static const char *const HELP[] = {
     "  q                quit",
     "SSH",
     "  S                sessions: every saved host, last used first; Enter",
-    "                   connects, e edits its settings, n saves a new one",
+    "                   connects, e edits its settings, n saves a new one, / filters",
     "  C                connect to the host note under the bar (from any list);",
     "                   a note's protocol: ssh, telnet, serial (in tmux), rdp, vnc",
     "  F                sftp: under the session beside cnotes, or to the host",
@@ -434,6 +438,11 @@ static const char *label_link(const App *a, size_t i, int *style)
 {
     static char buf[1100];
     const Note *n = current(a);
+    if (i >= n->nrefs) {                    /* a web link: Enter opens it */
+        *style = STYLE_ATTACH;
+        snprintf(buf, sizeof buf, "\xE2\x86\x97 %s", a->urls.items[i - n->nrefs]);
+        return buf;
+    }
     const LinkRef *r = &n->refs[i];
     long t = r->link == LINKREF_SELF ? 0 : n->link_idx[r->link];
     *style = t == LINK_MISSING ? STYLE_MISSING
@@ -962,7 +971,11 @@ static void draw_left(const App *a, int rows, const Layout *L)
     if (a->trashview)
         draw_pane(a, 0, 0, L->lw, h, "Trash", a->trash.len, a->trsel, f, label_trash);
     else if (a->sessview)
-        draw_pane(a, 0, 0, L->lw, h, "Sessions", a->nsess, a->sesssel, f, label_sess);
+    {
+        char head[160];
+        snprintf(head, sizeof head, a->sessq[0] ? "Sessions /%.120s" : "Sessions", a->sessq);
+        draw_pane(a, 0, 0, L->lw, h, head, a->nsess, a->sesssel, f, label_sess);
+    }
     else if (a->propview)
         draw_pane(a, 0, 0, L->lw, h, "Properties", a->propnames.len, a->prsel, f, label_prop);
     else if (a->tagview)
@@ -1064,7 +1077,7 @@ static void draw_note_side(App *a, const Note *n, const Layout *L)
               a->focus == FOCUS_BACK, label_back);
     mvvline(by, L->rx + half, ACS_VLINE, L->bh);
     draw_pane(a, by, L->rx + half + 1, L->rw - half - 1, L->bh, "Links",
-              n ? n->nrefs : 0, a->lsel, a->focus == FOCUS_LINKS, label_link);
+              links_count(a), a->lsel, a->focus == FOCUS_LINKS, label_link);
 }
 
 /* The status bar's text: the prompt, a message, or the keys that work here. */

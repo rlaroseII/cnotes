@@ -24,6 +24,21 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   notes), Read, Edit, Rename, Delete, each showing its key. Right-click in
   the note's text still copies.
 
+### Added (everyday)
+- Backspace or `[` goes back to the note you jumped from (following a link
+  or a backlink, the quick switcher, the task list); `]` goes forward.
+- Enter on an attachment (a PDF, an image) opens it, and the Links pane now
+  lists the note's web links after its notes (`↗`), which Enter opens too:
+  with the new `opener` setting, else `xdg-open` (`open` on macOS). With no
+  desktop to open it on, it is copied instead.
+- `Y` copies a link to the note under the bar (`[[Title]]`, or Markdown
+  with `link_style = markdown`); `Y` again copies its file's path.
+- `g`/`G` and Home/End go to the top and end of the focused list.
+- `/` in Sessions narrows the list to matching hosts (name, folder or
+  address); Esc shows them all again.
+- cnotes starts where it was left: the same note, and Sessions if it was
+  open (`$XDG_STATE_HOME/cnotes/place-…`, one per vault).
+
 ### Fixed (help)
 - The `?` key list scrolls: arrows, `j`/`k`, PgUp/PgDn, Space, `g`/`G` and
   the mouse wheel, with "Keys 12–40 of 58" in its frame. Before, only

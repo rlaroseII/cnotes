@@ -4,6 +4,8 @@ completion menu and the saved file. From the project root, after `make`:
     python3 tests/test_vim.py        (needs vim and pyte; skips without vim)"""
 import fcntl, os, pty, select, shutil, struct, sys, tempfile, termios, time
 import pyte
+os.environ["XDG_STATE_HOME"] = __import__("tempfile").mkdtemp(prefix="cnotes-state-")
+# (cnotes remembers your place there: not in the real ~/.local/state)
 
 if not shutil.which("vim"):
     print("vim: not installed, skipped")

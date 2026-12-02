@@ -113,6 +113,10 @@ typedef struct {
     char home[64];          /* the tmux session this cnotes is the home of, or "" */
     int quit_armed;         /* q with connections open: a second q closes them */
     int kill_home;          /* on quitting: close the home session's windows too */
+    StrVec hback, hfwd;     /* notes jumped from (Backspace, [) and back from (]) */
+    StrVec urls;            /* the note's web links: the Links pane, after its notes */
+    char sessq[128];        /* / in Sessions: only hosts that match */
+    long ylinked;           /* Y just copied this note's link (index + 1): Y again, its path */
     StrVec run;             /* !: commands waiting for a yes */
     int help_top;           /* ?: the first row shown */
     int help_rows, help_page; /*  how many rows it has (wrapped), and fit on screen */
@@ -269,6 +273,13 @@ const Note *session_note(const App *a);
 void connect_session(App *a);
 void sftp_session(App *a);
 void key_help(App *a, int ch);
+size_t links_count(const App *a);
+void show_session(App *a);
+void nav_mark(App *a);
+void nav_step(App *a, int back);
+void place_save(const App *a);
+int place_restore(App *a);
+void copy_link(App *a);
 void open_shell(App *a);
 int home_quit(App *a, int armed);
 int watch_session(App *a);

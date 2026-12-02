@@ -4,6 +4,8 @@ real mouse reports: both the old (X10) encoding, as under TERM=screen-256color,
 and the SGR one, as under TERM=xterm-256color. From the project root, after
 `make`:  python3 tests/test_mouse.py   (needs tmux; skipped without it)"""
 import glob, os, shutil, subprocess, sys, tempfile, time
+os.environ["XDG_STATE_HOME"] = __import__("tempfile").mkdtemp(prefix="cnotes-state-")
+# (cnotes remembers your place there: not in the real ~/.local/state)
 
 if not shutil.which("tmux"):
     print("mouse: tmux not installed, skipped")

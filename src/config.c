@@ -172,6 +172,7 @@ static int set_key(Settings *s, const char *k, const char *v)
         { "serial_command",    s->serial_command,    sizeof s->serial_command, 0 },
         { "rdp_command",       s->rdp_command,       sizeof s->rdp_command, 0 },
         { "vnc_command",       s->vnc_command,       sizeof s->vnc_command, 0 },
+        { "opener",            s->opener,            sizeof s->opener, 0 },
     };
     if (!strcmp(k, "protocols")) {          /* "ssh, serial": only those */
         int mask = 0;

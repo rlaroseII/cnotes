@@ -159,9 +159,11 @@ void recompute(App *a)
     a->scroll_to_hit = 0;
     buf_free(&a->disp);
     a->dmap.len = 0;
+    sv_free(&a->urls);
     const Note *n = current(a);
     if (!n)
         return;
+    links_urls(n->text, &a->urls);
     links_backlinks(&a->vault, a->view.items[a->sel], &a->back);
     a->ment_due = 1;                        /* found when the keys pause: they scan */
     build_display(a, n);                    /* every note, the slowest step here */
@@ -438,6 +440,23 @@ void sessions_load(App *a)
     }
     sv_free(&names);
     buf_free(&open_now);
+    if (a->sessq[0]) {                      /* / : only hosts that match */
+        char *q = str_fold_key(a->sessq);
+        size_t kept = 0;
+        for (size_t i = 0; i < a->nsess; i++) {
+            const Session *se = &a->sess[i];
+            char all[1400];
+            snprintf(all, sizeof all, "%.200s/%.255s %.900s", se->folder, se->name, se->where);
+            char *f = str_fold_key(all);
+            if (strstr(f, q))
+                a->sess[kept++] = *se;
+            free(f);
+        }
+        a->nsess = kept;
+        free(q);
+    }
+    if (a->sesssel >= a->nsess)
+        a->sesssel = 0;
     if (a->nsess > 1)
         qsort(a->sess, a->nsess, sizeof *a->sess, cmp_session);
     for (size_t i = 0; keep[0] && i < a->nsess; i++)
@@ -450,4 +469,109 @@ void sessions_load(App *a)
 const Session *session_cur(const App *a)
 {
     return a->sessview && a->sesssel < a->nsess ? &a->sess[a->sesssel] : NULL;
+}
+
+/* The Links pane's rows: the note's links, then its web links. */
+size_t links_count(const App *a)
+{
+    const Note *n = current(a);
+    return n ? n->nrefs + a->urls.len : 0;
+}
+
+/* Before a jump (a link, a backlink, the switcher, the task list): the
+ * note we are on goes on the back list, and the forward list is gone. */
+void nav_mark(App *a)
+{
+    const Note *n = current(a);
+    if (!n || a->sessview || a->trashview)
+        return;
+    StrVec *b = &a->hback;
+    if (!b->len || strcmp(b->items[b->len - 1], n->rel) != 0) {
+        if (b->len >= 200) {                /* (the oldest goes) */
+            free(b->items[0]);
+            memmove(b->items, b->items + 1, (b->len - 1) * sizeof *b->items);
+            b->len--;
+        }
+        sv_push(b, xstrdup(n->rel));
+    }
+    sv_free(&a->hfwd);
+}
+
+/* Backspace or [ (back), ] (forward): the note before (or after) in this
+ * session's jumps, skipping notes that are gone. */
+void nav_step(App *a, int back)
+{
+    StrVec *from = back ? &a->hback : &a->hfwd, *to = back ? &a->hfwd : &a->hback;
+    const Note *cur = current(a);
+    char here[600];
+    snprintf(here, sizeof here, "%s", cur && !a->sessview && !a->trashview ? cur->rel : "");
+    while (from->len) {
+        char *rel = from->items[--from->len];
+        long idx = vault_find_rel(&a->vault, rel);
+        if (idx >= 0 && strcmp(rel, here) != 0) {
+            if (here[0])
+                sv_push(to, xstrdup(here));
+            if (a->tagview || a->propview || a->sessview || a->trashview)
+                a->focus = FOCUS_LIST;      /* (else where you were: Links, say) */
+            a->tagview = a->propview = a->sessview = a->trashview = 0;
+            select_note(a, (size_t)idx);
+            snprintf(a->msg, sizeof a->msg, "%s %s%s", back ? "back to" : "forward to",
+                     a->vault.notes[idx].title,
+                     back ? "  (] goes forward again)" : "");
+            free(rel);
+            return;
+        }
+        free(rel);                          /* (deleted since, or where we are) */
+    }
+    snprintf(a->msg, sizeof a->msg, "%s", back
+             ? "nothing to go back to: Backspace (or [) returns after you follow a link"
+             : "nothing to go forward to");
+}
+
+/* Where you were (the note, and Sessions if it was open), for next time:
+ * $XDG_STATE_HOME/cnotes/place-<vault>. */
+void place_save(const App *a)
+{
+    const Note *n = current(a);
+    char *path = cn_state_path(a->root, "place");
+    if (!path)
+        return;
+    Buf b = {0};
+    buf_adds(&b, "note=");
+    buf_adds(&b, n ? n->rel : "");
+    buf_adds(&b, a->sessview ? "\nview=sessions\n" : "\nview=notes\n");
+    cn_mkdir_parents(path);
+    if (write_file_atomic(path, b.s, b.len) != 0) {
+        /* (best effort: next time starts at the top) */
+    }
+    buf_free(&b);
+    free(path);
+}
+
+/* Back where place_save left off. Returns 1 if Sessions should open. */
+int place_restore(App *a)
+{
+    char *path = cn_state_path(a->root, "place");
+    char *text = path ? read_file(path) : NULL;
+    free(path);
+    if (!text)
+        return 0;
+    int sessions = 0;
+    for (char *l = text; *l; ) {
+        char *e = strchr(l, '\n');
+        if (e)
+            *e = '\0';
+        if (!strncmp(l, "note=", 5) && l[5]) {
+            long idx = vault_find_rel(&a->vault, l + 5);
+            if (idx >= 0)
+                select_note(a, (size_t)idx);
+        } else if (!strcmp(l, "view=sessions")) {
+            sessions = 1;
+        }
+        if (!e)
+            break;
+        l = e + 1;
+    }
+    free(text);
+    return sessions;
 }
