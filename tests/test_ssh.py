@@ -13,7 +13,9 @@ if not shutil.which("tmux"):
 
 here = os.path.abspath(".")
 cnotes = os.path.join(here, "cnotes")
-tmp = tempfile.mkdtemp()
+# (/tmp, not macOS's long $TMPDIR: paths in the runbook box then fit on a
+# line, and tmux's socket path stays well inside macOS's 104-byte limit)
+tmp = tempfile.mkdtemp(dir="/tmp" if os.path.isdir("/tmp") else None)
 vault = os.path.join(tmp, "vault")
 os.makedirs(vault)
 os.makedirs(os.path.join(tmp, "home", ".ssh"))
