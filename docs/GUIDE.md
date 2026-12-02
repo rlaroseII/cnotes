@@ -1067,7 +1067,9 @@ The folder doesn't exist yet. The message shows the `mkdir` command that
 creates it.
 
 **"Terminal too small"**
-cnotes needs at least 50 columns and 14 rows. Make the window bigger.
+cnotes needs at least 20 columns and 6 rows. Make the window bigger. Below 50
+columns (a session beside cnotes, say) it shows just the selected note, the
+width of the window: `j` and `k` still pick the note, `→` goes into it.
 
 **Clicking prints things like `^[[<0;5;3M`, or scrolling types into the shell**
 The terminal is still sending mouse clicks to a program that isn't

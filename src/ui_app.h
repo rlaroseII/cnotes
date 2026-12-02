@@ -188,12 +188,54 @@ static inline size_t char_cells(const char *s, int *cells)
     return n;
 }
 
+/*
+ * The preview's word wrap, which drawing (ui_draw.c) and every position
+ * function (wrap_row, wrap_pos, text_at) share so they agree on where each
+ * character is. `p` is a character of the text starting at `s`, `c` its
+ * cells, `col` the columns its row has used, `w` the width. Returns 1 if
+ * it starts a new row. A word that does not fit on the row goes to the next
+ * whole (one longer than the width is broken where it reaches the edge);
+ * a space that does not fit is not drawn (*hidden) and takes no column,
+ * so no row starts with the space it wrapped at.
+ */
+static inline int wrap_break(const char *s, const char *p, int c, int col, int w, int *hidden)
+{
+    *hidden = 0;
+    if (c <= 0)
+        return 0;                           /* (a combining mark joins its letter) */
+    if (*p == ' ') {
+        *hidden = col > 0 && col + c > w;
+        return 0;
+    }
+    char prev = p > s ? p[-1] : '\n';
+    if (*p != LINKS_EMBED_MARK && (prev == ' ' || prev == '\n' || prev == LINKS_EMBED_MARK ||
+                                   prev == PROP_ROW || prev == PROP_NAME_END)) {
+        int word = 0;                       /* a word starts: does all of it fit? */
+        for (const char *q = p; *q && *q != ' ' && *q != '\n' && *q != '\r' &&
+             *q != LINKS_EMBED_MARK && *q != PROP_ROW && *q != PROP_NAME_END && word <= w; ) {
+            int qc;
+            size_t n = char_cells(q, &qc);
+            if (!n)
+                break;
+            word += qc;
+            q += n;
+        }
+        if (col > 0 && col + word > w && word <= w)
+            return 1;
+    }
+    return col > 0 && col + c > w;
+}
+
 /* ui_state.c */
 void layout(int rows, int cols, Layout *l);
 /* The screen's size, less the rows the tutorial's box takes at the bottom
  * (g_tut_rows: it is showing; tut_box_rows: how many it takes of `rows`). */
 extern int g_tut_rows;
 int tut_box_rows(int rows);
+/* The note fills the window: z, or a window too narrow for the panes
+ * (fewer than ZOOM_BELOW columns; a session beside cnotes, say). */
+#define ZOOM_BELOW 50
+int zoomed(const App *a);
 void screen_size(int *rows, int *cols);
 const Note *current(const App *a);
 void refilter(App *a);

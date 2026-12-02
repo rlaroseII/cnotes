@@ -27,6 +27,11 @@ with open(os.path.join(vault, "Wide.md"), "w") as f:
             "\u4f1a\u8bae\u8bb0\u5f55" * 15 + "\n"
             "Un \u00c9T\u00c9 chaud\n")
 open(os.path.join(vault, "\u4e2d\u6587" * 20 + ".md"), "w").write("# CJK\n")
+# Word wrap: a long paragraph (words of different lengths), then a word
+# longer than the preview is wide.
+PROSE = " ".join("w%d%s" % (i, "x" * (i % 7)) for i in range(60))
+LONGWORD = "L" * 150
+open(os.path.join(vault, "Prose.md"), "w").write("# Prose\n" + PROSE + "\n" + LONGWORD + "\n")
 
 pid, fd = pty.fork()
 if pid == 0:
@@ -625,12 +630,35 @@ check("Esc leaves full screen", "Notes (" in row(0), row(0))
 send(b"\x1b[D", 0.3)                       # the left arrow
 check("<- goes back to the list", "\u2190 back" not in status() and cursor_rows() == [], status())
 
+# the preview wraps by word: no word is cut, a too-long word is broken
+send("o"); typ("Prose"); send(ENTER, 0.4)
+rows = [row(y)[37:].rstrip() for y in range(1, 20)]
+start = next(i for i, r in enumerate(rows) if r.strip().startswith("w0"))
+para = []
+for r in rows[start:]:
+    if r.strip().startswith("L"):
+        break
+    para.append(r.strip())
+check("word wrap: the paragraph's rows hold whole words, in order",
+      len(para) > 2 and " ".join(para) == PROSE, para)
+check("  and no row starts with a space", all(not r.startswith(" ") for r in para), para)
+longrows = [r.strip() for r in rows if r.strip() and set(r.strip()) == {"L"}]
+check("  a word longer than the width is broken at the edge",
+      "".join(longrows) == LONGWORD and len(longrows) >= 2, longrows)
+
 # resize to a tiny terminal and back
 scr.resize(10, 40)                                      # resize the model first
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 10, 40, 0, 0))
 os.kill(pid, 28); drain(0.5)                            # SIGWINCH
-tiny = "\n".join("".join(scr.buffer[y][x].data for x in range(40)) for y in range(10))
-check("tiny terminal handled", "Terminal too small" in tiny, repr(tiny[:80]))
+narrow = "\n".join("".join(scr.buffer[y][x].data for x in range(40)) for y in range(10))
+check("a narrow window: the note, the width of it (no panes)",
+      narrow.split("\n")[0].strip() == "Prose" and "Notes (" not in narrow and
+      "\u2502" not in narrow, repr(narrow[:200]))
+scr.resize(5, 15)
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 5, 15, 0, 0))
+os.kill(pid, 28); drain(0.5)
+tiny = "\n".join("".join(scr.buffer[y][x].data for x in range(15)) for y in range(5))
+check("tiny terminal handled", "Terminal too" in tiny, repr(tiny[:80]))
 scr.resize(ROWS, COLS)
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLS, 0, 0))
 os.kill(pid, 28); drain(0.5)

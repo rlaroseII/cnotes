@@ -54,6 +54,36 @@ def split_guide(text):
     return [p for p in parts if any(l.strip() for l in p[2])]
 
 
+def unwrap(lines):
+    """Joins the guide's hard-wrapped lines into one per paragraph, list item
+    or quote, so a note reflows to the preview's width (cnotes wraps by
+    word). Code blocks, tables, headings and blank lines stay as they are."""
+    out, fence = [], False
+    for line in lines:
+        if line.startswith("```"):
+            fence = not fence
+            out.append(line)
+            continue
+        if fence or not out:
+            out.append(line)
+            continue
+        prev = out[-1]
+        if (not prev.strip() or not line.strip() or prev.startswith(("#", "|", "```")) or
+                prev.endswith("  ") or prev.strip() == "---" or line.strip() == "---" or
+                re.match(r"^\*\*.*\*\*$", prev)):     # (a bold line is a title)
+            out.append(line)
+        elif line.startswith(">"):
+            if prev.startswith(">") and line[1:].strip():
+                out[-1] = prev.rstrip() + " " + line[1:].strip()
+            else:
+                out.append(line)
+        elif prev.startswith(">") or re.match(r"^\s*([-*+] |\d+[.)] |#|\|)", line):
+            out.append(line)
+        else:
+            out[-1] = prev.rstrip() + " " + line.strip()
+    return out
+
+
 def build():
     text = open(GUIDE, encoding="utf-8").read()
     parts = split_guide(text)
@@ -80,7 +110,7 @@ def build():
     files = []
     names = [p[0] for p in parts]
     for i, (name, title, lines) in enumerate(parts):
-        body = [relink(l) for l in lines]
+        body = unwrap([relink(l) for l in lines])
         nav = []
         if i > 0:
             nav.append("Previous: [[Guide/%s]]" % names[i - 1])

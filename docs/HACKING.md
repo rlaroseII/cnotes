@@ -69,10 +69,16 @@ The preview is the trickiest part:
   `a->lnum` gives each preview line's line number in the file (0 for lines
   only the preview has, such as embeds). Line numbers, `:5-15` and copying
   "as written in the file" all go through these.
-- Text wraps at the pane's width. `wrap_row` (the row a position is drawn
-  on), `wrap_pos` (row and column) and `text_at` (which character is at a
-  row and column, for the mouse) must agree with `draw_preview` exactly.
-  If you change how something is drawn, check all four.
+- Text wraps by word at the pane's width: `wrap_break` (in `ui_app.h`)
+  decides, for each character, whether it starts a new row, and whether it
+  is a space hidden at the end of a full row. `wrap_row` (the row a
+  position is drawn on), `wrap_pos` (row and column), `text_at` (which
+  character is at a row and column, for the mouse) and `draw_preview` all
+  ask it, so they agree exactly. If you change how something is drawn,
+  check all five.
+- Below `ZOOM_BELOW` (50) columns there is no room for the panes:
+  `zoomed()` is then true, as with `z`, and the note fills the window.
+  Anything that asks `a->zoom` about the layout asks `zoomed(a)` instead.
 
 ### Links
 

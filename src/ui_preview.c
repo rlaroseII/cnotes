@@ -14,7 +14,7 @@
  * screen (z), whose point is copying clean text with the mouse. */
 int gutter_width(const App *a)
 {
-    if (!a->numbers || a->zoom)
+    if (!a->numbers || zoomed(a))
         return 0;
     size_t most = 0;
     if (a->trashview) {
@@ -34,7 +34,7 @@ void preview_size(const App *a, int *w, int *h)
 {
     int rows, cols;
     screen_size(&rows, &cols);
-    if (a->zoom) {
+    if (zoomed(a)) {
         *w = cols;
         *h = rows - 2;              /* a title row and the status bar */
         return;
@@ -64,8 +64,8 @@ const char *preview_text(const App *a)
 
 /*
  * Wrapped row of `stop` in text starting at `s` (preview width `w`), or with
- * stop NULL the total number of rows. Uses exactly the wrapping rules of
- * pv_put(), so scroll limits and jump-to-match agree with what is drawn.
+ * stop NULL the total number of rows. Wraps by wrap_break(), as drawing
+ * does, so scroll limits and jump-to-match agree with what is drawn.
  */
 size_t wrap_row(const char *s, int w, const char *stop)
 {
@@ -94,13 +94,14 @@ size_t wrap_row(const char *s, int w, const char *stop)
             p += n;
             continue;
         }
-        if (c > 0 && col > 0 && col + c > w) {
+        int hidden;
+        if (wrap_break(s, p, c, col, w, &hidden)) {
             row++;
             col = 0;
         }
         if (p == stop)
             return row;
-        col += c;
+        col += hidden ? 0 : c;
         p += n;
     }
     return stop ? row : row + 1;
@@ -120,20 +121,22 @@ void wrap_pos(const char *s, int w, const char *stop, size_t *row_out, int *col_
         } else if (*p != '\r' && *p != PROP_ROW && *p != PROP_NAME_END) {
             if (*p == LINKS_EMBED_MARK)
                 c = 2;
-            if (c > 0 && col > 0 && col + c > w) {
+            int hidden;
+            if (wrap_break(s, p, c, col, w, &hidden)) {
                 row++;
                 col = 0;
             }
-            col += c;
+            col += hidden ? 0 : c;
         }
         p += n;
     }
-    if (*stop && *stop != '\n' && *stop != PROP_ROW && *stop != PROP_NAME_END) {
-        int c;                              /* stop itself may start the next row */
+    if (*stop && *stop != '\n' && *stop != '\r' && *stop != PROP_ROW &&
+        *stop != PROP_NAME_END) {
+        int c, hidden;                      /* stop itself may start the next row */
         char_cells(stop, &c);
         if (*stop == LINKS_EMBED_MARK)
             c = 2;
-        if (c > 0 && col > 0 && col + c > w) {
+        if (wrap_break(s, stop, c, col, w, &hidden)) {
             row++;
             col = 0;
         }
@@ -166,13 +169,16 @@ size_t text_at(const char *s, int w, size_t trow, int tcol)
         }
         if (*p == LINKS_EMBED_MARK)
             c = 2;
-        if (c > 0 && col > 0 && col + c > w) {
+        int hidden;
+        if (wrap_break(s, p, c, col, w, &hidden)) {
             if (row == trow)                /* past the end of a wrapped row */
                 return prev;
             row++;
             col = 0;
         }
-        if (row > trow || (row == trow && col + c > tcol))
+        if (hidden)
+            c = 0;                          /* (a space hidden at the row's end) */
+        if (row > trow || (row == trow && c > 0 && col + c > tcol))
             return (size_t)(p - s);
         col += c;
         prev = (size_t)(p - s);

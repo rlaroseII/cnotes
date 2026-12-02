@@ -92,7 +92,7 @@ static void word_at(const char *t, size_t off, size_t *lo, size_t *hi)
 static int pane_at(const App *a, int y, int x, int rows, const Layout *L, int *item)
 {
     *item = -1;
-    if (a->zoom)
+    if (zoomed(a))
         return -1;
     if (x < L->lw && y < rows - 1) {
         *item = y - 1;
@@ -146,8 +146,9 @@ static void mouse_spot(App *a, const MEVENT *ev, Spot *s)
     int cols;
     screen_size(&s->rows, &cols);
     layout(s->rows, cols, &s->L);
-    int py = 1, px = a->zoom ? 0 : s->L.rx + 1, pw = a->zoom ? cols : s->L.pv_w;
-    s->ph = a->zoom ? s->rows - 2 : s->L.pv_h;
+    int z = zoomed(a);
+    int py = 1, px = z ? 0 : s->L.rx + 1, pw = z ? cols : s->L.pv_w;
+    s->ph = z ? s->rows - 2 : s->L.pv_h;
     int g = gutter_width(a), tw = pw - g > 0 ? pw - g : 1;
     int have = current(a) || trash_cur(a);
     s->in_pv = have && ev->y >= py && ev->y < py + s->ph && ev->x >= px && ev->x < px + pw;

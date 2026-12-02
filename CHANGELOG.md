@@ -69,6 +69,18 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - cnotes starts where it was left: the same note, and Sessions if it was
   open (`$XDG_STATE_HOME/cnotes/place-…`, one per vault).
 
+### Changed (reading)
+- The preview wraps by word: a word that does not fit goes to the next
+  row whole, and a row no longer starts with the space it wrapped at (a
+  word longer than the row is still broken at the edge). Clicking,
+  selecting, scrolling and the cursor bar follow it.
+- A window narrower than 50 columns (cnotes beside a session, a split)
+  shows the selected note, the width of the window, instead of "Terminal
+  too small"; `j` and `k` still pick the note, and `→` goes into it. Only
+  below 20 columns or 6 rows is it too small.
+- The guide's notes in the practice vault are one line per paragraph, so
+  they reflow to the preview's width.
+
 ### Fixed (help)
 - The `?` key list scrolls: arrows, `j`/`k`, PgUp/PgDn, Space, `g`/`G` and
   the mouse wheel, with "Keys 12–40 of 58" in its frame. Before, only

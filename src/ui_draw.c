@@ -152,8 +152,8 @@ static int ital_closer(const char *p)
     return 0;
 }
 
-/* Places one character of `cells` columns, wrapping first if it would not
- * fit; wrap_row() must follow the same rules. */
+/* Places one character of `cells` columns (the caller has wrapped the row
+ * with wrap_break; this only makes sure nothing is drawn past the edge). */
 static void pv_put(PV *pv, const char *p, size_t len, int cells, int attr)
 {
     int visible = pv->row >= pv->scroll && pv->row < pv->scroll + (size_t)pv->h;
@@ -341,7 +341,8 @@ static void draw_preview(const char *start, const IdxVec *hits,
             continue;
         }
         if (*p == LINKS_EMBED_MARK) {       /* embedded text: a bar per level */
-            if (pv.col > 0 && pv.col + 2 > pv.w) {  /* as wrap_row() does */
+            int hidden;
+            if (wrap_break(start, p, 2, pv.col, pv.w, &hidden)) {   /* as wrap_row() does */
                 pv.row++;
                 pv.col = 0;
             }
@@ -369,7 +370,13 @@ static void draw_preview(const char *start, const IdxVec *hits,
                 hi += 2;
             if (hi + 1 < hits->len && hits->items[hi] <= off)
                 ca = g_hit_attr;
-            pv_put(&pv, p, l, cells, ca);
+            int hidden;
+            if (wrap_break(start, p, cells, pv.col, pv.w, &hidden)) {
+                pv.row++;                   /* (word wrap: wrap_row() does the same) */
+                pv.col = 0;
+            }
+            if (!hidden)
+                pv_put(&pv, p, l, cells, ca);
             p += l;
         }
 
@@ -1198,6 +1205,13 @@ void screen_size(int *rows, int *cols)
     *rows -= tut_box_rows(*rows);
 }
 
+int zoomed(const App *a)
+{
+    int rows, cols;
+    screen_size(&rows, &cols);
+    return a->zoom || cols < ZOOM_BELOW;
+}
+
 /* Draws the screen and reports the cursor spot (cy, cx), or -1 to hide it. */
 void draw(App *a, int *cy, int *cx)
 {
@@ -1206,7 +1220,7 @@ void draw(App *a, int *cy, int *cx)
     erase();
     *cy = *cx = -1;
 
-    if (rows < 14 || cols < 50) {
+    if (rows < 6 || cols < 20) {
         mvaddstr(0, 0, "Terminal too small");
         return;
     }
@@ -1214,8 +1228,10 @@ void draw(App *a, int *cy, int *cx)
     layout(rows, cols, &L);
     const Note *n = current(a);
 
-    if (a->zoom && (n || a->trashview)) {
+    if (zoomed(a) && (n || a->trashview)) {
         draw_zoomed(a, n, rows, cols);
+    } else if (cols < ZOOM_BELOW) {          /* (narrow, and no note to show) */
+        mvaddstr(0, 0, a->query[0] ? "No notes match: Esc clears the search" : "No notes");
     } else {
         draw_left(a, rows, &L);
         if (a->trashview)
