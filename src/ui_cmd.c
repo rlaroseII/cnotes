@@ -1,0 +1,294 @@
+/*
+ * The : command line. A number (:20, :5-15) goes to lines, as before; a
+ * word runs a cnotes command from inside the UI:
+ *   - tutorial, guide, setup take the screen: cnotes runs them as it runs
+ *     the editor, and comes back to the notes after;
+ *   - commands that show something (tasks, check, links, ...) run apart,
+ *     and what they print opens in a box that scrolls like ? does;
+ *   - commands that change notes (new, rename, daily, done, ...) run the
+ *     same way, then the notes are read again;
+ *   - help and q are the UI's own.
+ * A command is passed to cnotes as its own words (quotes group them), never
+ * through a shell.
+ */
+#define _XOPEN_SOURCE 700
+#include "ui_app.h"
+#include "hosts.h"
+
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+enum { C_SCREEN, C_SHOW, C_CHANGE, C_UI };
+
+typedef struct {
+    const char *name;
+    int kind;
+    int note_arg;           /* with no argument, the note on screen is it */
+    const char *what;       /* for Tab's list and :help */
+} Cmd;
+
+static const Cmd CMDS[] = {
+    { "tutorial",        C_SCREEN, 0, "the lessons (:tutorial 8 starts at lesson 8)" },
+    { "guide",           C_SCREEN, 0, "the guide, a note per chapter" },
+    { "setup",           C_SCREEN, 0, "the setup questions again" },
+    { "tasks",           C_SHOW,   0, "open tasks by due date (--all: done ones too)" },
+    { "check",           C_SHOW,   0, "broken links and notes nothing links to" },
+    { "config",          C_SHOW,   0, "the settings in effect, and where each came from" },
+    { "list",            C_SHOW,   0, "every note" },
+    { "search",          C_SHOW,   0, "notes that match, with the lines" },
+    { "tags",            C_SHOW,   0, "every tag, with counts" },
+    { "properties",      C_SHOW,   0, "every property, with its type" },
+    { "links",           C_SHOW,   1, "what this note links to" },
+    { "backlinks",       C_SHOW,   1, "what links to this note" },
+    { "mentions",        C_SHOW,   1, "where this note is named without a link" },
+    { "headings",        C_SHOW,   1, "this note's headings" },
+    { "trash",           C_SHOW,   0, "deleted notes" },
+    { "dump",            C_SHOW,   0, "everything cnotes knows, for a bug report" },
+    { "new",             C_CHANGE, 0, "a new note (no editor)" },
+    { "daily",           C_CHANGE, 0, "today's note, made if need be (no editor)" },
+    { "rename",          C_CHANGE, 0, "rename NOTE NEW, links follow" },
+    { "delete",          C_CHANGE, 0, "move NOTE to the trash" },
+    { "restore",         C_CHANGE, 0, "bring NOTE back from the trash" },
+    { "done",            C_CHANGE, 0, "tick the task on NOTE:LINE" },
+    { "rename-property", C_CHANGE, 0, "rename a property in every note" },
+    { "help",            C_UI,     0, "the keys (?)" },
+    { "q",               C_UI,     0, "quit (as q)" },
+    { "quit",            C_UI,     0, "quit (as q)" },
+};
+#define NCMDS (sizeof CMDS / sizeof CMDS[0])
+
+static const Cmd *find_cmd(const char *name)
+{
+    for (size_t i = 0; i < NCMDS; i++)
+        if (!strcmp(CMDS[i].name, name))
+            return &CMDS[i];
+    return NULL;
+}
+
+/* The line's words: spaces split them, "double" or 'single' quotes group
+ * them (a quote inside the other kind is kept). */
+static void split_words(const char *s, StrVec *out)
+{
+    for (;;) {
+        while (*s == ' ' || *s == '\t')
+            s++;
+        if (!*s)
+            return;
+        Buf w = {0};
+        buf_add(&w, "", 0);
+        while (*s && *s != ' ' && *s != '\t') {
+            if (*s == '"' || *s == '\'') {
+                char q = *s++;
+                const char *e = strchr(s, q);
+                size_t n = e ? (size_t)(e - s) : strlen(s);
+                buf_add(&w, s, n);
+                s += n + (e ? 1 : 0);
+            } else {
+                buf_add(&w, s++, 1);
+            }
+        }
+        sv_push(out, buf_take(&w));
+    }
+}
+
+/* Runs cnotes with the terminal, as the editor runs: for tutorial, guide
+ * and setup. What started this cnotes (a session beside it, the tmux home)
+ * is not passed on: the new one is a cnotes of its own. */
+static int run_with_screen(StrVec *argv)
+{
+    def_prog_mode();
+    mouse_drags(0);
+    endwin();
+    sv_push(argv, NULL);
+    pid_t pid = fork();
+    if (pid == 0) {
+        static const char *const drop[] = { "CNOTES_SSH_PANE", "CNOTES_SSH_NOTE",
+            "CNOTES_SSH_HOST", "CNOTES_HOME", "CNOTES_START_NOTE", "CNOTES_TUTORIAL", NULL };
+        for (const char *const *d = drop; *d; d++)
+            unsetenv(*d);
+        setenv("CNOTES_SETUP_RETURN", "1", 1);  /* setup: back here, not a second notes */
+        execv(argv->items[0], argv->items);
+        _exit(127);
+    }
+    argv->len--;
+    int status = 0, rc = -1;
+    if (pid > 0 && cn_waitpid(pid, &status) == pid && WIFEXITED(status))
+        rc = WEXITSTATUS(status);
+    reset_prog_mode();
+    flushinp();
+    clearok(stdscr, TRUE);
+    refresh();
+    mouse_drags(1);
+    return rc;
+}
+
+/* What a command printed, into the box (MODE_HELP shows a->out in place of
+ * the keys). Escape sequences and control characters are dropped. */
+static void show_output(App *a, const char *title, const char *text)
+{
+    sv_free(&a->out);
+    snprintf(a->outtitle, sizeof a->outtitle, "%s", title);
+    const char *p = text ? text : "";
+    size_t lines = 0;
+    while (*p && lines < 5000) {
+        size_t n = strcspn(p, "\n");
+        char *line = xmalloc(n + 1);
+        size_t k = 0;
+        for (size_t i = 0; i < n; i++) {
+            unsigned char c = (unsigned char)p[i];
+            if (c == 0x1b) {                /* an escape sequence: skip it */
+                if (i + 1 < n && p[i + 1] == '[') {
+                    i += 2;
+                    while (i < n && !((unsigned char)p[i] >= 0x40 && (unsigned char)p[i] <= 0x7e))
+                        i++;
+                }
+                continue;
+            }
+            if (c == '\t') {
+                line[k++] = ' ';
+                continue;
+            }
+            if (c < 0x20 || c == 0x7f)
+                continue;
+            line[k++] = (char)c;
+        }
+        line[k] = '\0';
+        sv_push(&a->out, line);
+        lines++;
+        p += n;
+        if (*p == '\n')
+            p++;
+    }
+    if (*p)
+        sv_push(&a->out, xstrdup("(the rest was cut: run it in a terminal to see it all)"));
+    if (a->out.len == 0)
+        sv_push(&a->out, xstrdup("(nothing)"));
+    sv_push(&a->out, NULL);                 /* (drawing wants the end marked) */
+    a->out.len--;
+    a->help_top = 0;
+    a->mode = MODE_HELP;
+}
+
+/* :help, :q, or a command's name followed by its words. Returns 0 to quit. */
+int run_colon(App *a, const char *line)
+{
+    StrVec w = {0};
+    split_words(line, &w);
+    if (w.len == 0) {
+        sv_free(&w);
+        return 1;
+    }
+    const char *name = w.items[0];
+    const Cmd *c = find_cmd(name);
+    int keep = 1;
+    if (!c && (!strcmp(name, "ssh") || !strcmp(name, "connect") || !strcmp(name, "sftp"))) {
+        snprintf(a->msg, sizeof a->msg, "%s: in cnotes, S lists your sessions, C connects, "
+                 "F opens sftp", name);
+    } else if (!c) {
+        snprintf(a->msg, sizeof a->msg, "not a command: %.60s (: then Tab lists them)", name);
+    } else if (c->kind == C_UI && !strcmp(c->name, "help")) {
+        sv_free(&a->out);
+        a->mode = MODE_HELP;
+        a->help_top = 0;
+    } else if (c->kind == C_UI) {
+        a->mode = MODE_NORMAL;
+        keep = key_normal(a, 'q');          /* (as q: the tmux home asks first) */
+    } else {
+        char *exe = cn_self_exe();
+        StrVec argv = {0};
+        sv_push(&argv, xstrdup(exe ? exe : "cnotes"));
+        free(exe);
+        if (c->kind != C_SCREEN) {
+            sv_push(&argv, xstrdup("--vault"));
+            sv_push(&argv, xstrdup(a->root));
+        }
+        if (c->kind == C_SCREEN && !strcmp(c->name, "tutorial") && w.len == 2 &&
+            strspn(w.items[1], "0123456789") == strlen(w.items[1])) {
+            sv_push(&argv, xstrdup("tutorial"));
+            sv_push(&argv, xstrdup("--lesson"));
+            sv_push(&argv, xstrdup(w.items[1]));
+        } else {
+            for (size_t i = 0; i < w.len; i++)
+                sv_push(&argv, xstrdup(w.items[i]));
+        }
+        const Note *n = current(a);
+        if (c->note_arg && w.len == 1 && n) {
+            sv_push(&argv, xstrdup("--"));
+            sv_push(&argv, xstrdup(n->rel));
+        }
+        const Note *was = current(a);
+        char *keep_rel = was ? xstrdup(was->rel) : NULL;
+        if (c->kind == C_SCREEN) {
+            int rc = run_with_screen(&argv);
+            reload(a, keep_rel);
+            if (!strcmp(c->name, "setup") && rc == 0)
+                snprintf(a->msg, sizeof a->msg, "setup saved your settings: they apply "
+                         "the next time cnotes starts");
+            else if (rc != 0)
+                snprintf(a->msg, sizeof a->msg, "cnotes %s stopped (%d)", c->name, rc);
+            else
+                snprintf(a->msg, sizeof a->msg, "back in your notes, from cnotes %s", c->name);
+        } else {
+            Buf out = {0};
+            sv_push(&argv, NULL);
+            int rc = hosts_run_all(argv.items, &out);
+            argv.len--;
+            char title[200];
+            snprintf(title, sizeof title, ":%.150s", line);
+            if (c->kind == C_CHANGE) {
+                reload(a, keep_rel);
+                size_t len = out.s ? strcspn(out.s, "\n") : 0;
+                if (out.s && out.s[len] == '\n' && out.s[len + 1] == '\0' && len < 300) {
+                    char said[320];             /* one line: the status line says it */
+                    snprintf(said, sizeof said, "%.*s", (int)len, out.s);
+                    for (char *q = said; *q; q++)
+                        if ((unsigned char)*q < 0x20 || *q == 0x7f)
+                            *q = '?';
+                    snprintf(a->msg, sizeof a->msg, "%s%s", rc == 0 ? "" : "failed: ", said);
+                } else if (out.len) {
+                    show_output(a, title, out.s);
+                } else {
+                    snprintf(a->msg, sizeof a->msg, rc == 0 ? "done" : "failed (%d)", rc);
+                }
+            } else {
+                show_output(a, title, out.s);
+            }
+            buf_free(&out);
+        }
+        free(keep_rel);
+        sv_free(&argv);
+    }
+    sv_free(&w);
+    return keep;
+}
+
+/* Tab at ":": the commands that start with what is typed (and with one,
+ * the whole name). */
+void colon_complete(App *a)
+{
+    const char *typed = a->input;
+    while (*typed == ' ')
+        typed++;
+    a->tabhint[0] = '\0';
+    if (strchr(typed, ' ') || (*typed >= '0' && *typed <= '9')) {
+        snprintf(a->tabhint, sizeof a->tabhint, "(nothing to complete)");
+        return;
+    }
+    size_t tl = strlen(typed), found = 0, last = 0;
+    for (size_t i = 0; i < NCMDS; i++)
+        if (!strncmp(CMDS[i].name, typed, tl)) {
+            size_t n = strlen(a->tabhint);
+            snprintf(a->tabhint + n, sizeof a->tabhint - n, "%s%s", found ? "  " : "",
+                     CMDS[i].name);
+            found++;
+            last = i;
+        }
+    if (!found) {
+        snprintf(a->tabhint, sizeof a->tabhint, "(no command starts so; :20 goes to a line)");
+    } else if (found == 1) {
+        snprintf(a->input, sizeof a->input, "%s ", CMDS[last].name);
+        snprintf(a->tabhint, sizeof a->tabhint, "%s", CMDS[last].what);
+    }
+}

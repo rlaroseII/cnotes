@@ -94,6 +94,7 @@ static void app_free(App *a)
     buf_free(&a->disp);
     iv_free(&a->dmap);
     sv_free(&a->tabc);
+    sv_free(&a->out);
     iv_free(&a->lnum);
     iv_free(&a->kept);
     sv_free(&a->undo_rel);
@@ -375,7 +376,7 @@ int tui_run(const char *root, const Settings *set)
         if (tut_key(&a, ch))
             continue;                       /* the tutorial's: Ctrl-T, Enter to go on */
         tut_before(&a, ch);
-        running = dispatch_key(&a, ch);
+        running = dispatch_key(&a, ch) && !a.quit_now;
         if (running)
             tut_after(&a, ch);
     }

@@ -112,6 +112,7 @@ typedef struct {
     int ssh_seen_end;       /*   and its window has been shown since */
     char home[64];          /* the tmux session this cnotes is the home of, or "" */
     int quit_armed;         /* q with connections open: a second q closes them */
+    int quit_now;           /* :q said to quit */
     int kill_home;          /* on quitting: close the home session's windows too */
     StrVec hback, hfwd;     /* notes jumped from (Backspace, [) and back from (]) */
     StrVec urls;            /* the note's web links: the Links pane, after its notes */
@@ -140,6 +141,8 @@ typedef struct {
     int tabbing;            /* the last key was Tab and cycles on */
     char tabhint[512];      /* the choices, shown under the text box */
     char msg[1600];         /* one-shot status message */
+    StrVec out;             /* a : command's output, shown in ?'s box (NULL-ended) */
+    char outtitle[200];     /*   and the command, for its frame */
 } App;
 
 typedef struct {
@@ -344,6 +347,10 @@ void tut_before(App *a, int ch);        /* the key, before it is handled */
 void tut_after(App *a, int ch);         /* and after */
 void tut_draw(App *a, int *cy, int *cx);
 const char *tut_env(void);              /* CNOTES_TUTORIAL=... for a new cnotes, or NULL */
+
+/* ui_cmd.c: the : command line (a word: a cnotes command). 0: quit. */
+int run_colon(App *a, const char *line);
+void colon_complete(App *a);
 
 /* The right-click menu (ui_mouse.c, ui_draw.c) */
 void menu_open(App *a, int y, int x);

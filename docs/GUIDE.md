@@ -74,7 +74,7 @@ Steps that only explain wait for `Enter`.
 | 10. Folders and the trash | folders, `D`, `T` | [11. Folders, renaming and deleting](#11-folders-renaming-and-deleting) |
 | 11. Settings | the config file, `#` | [12. Settings](#12-settings) |
 | 12. A terminal beside your notes | `$` (needs tmux) | [15. Notes while you SSH](#15-notes-while-you-ssh) |
-| 13. Scripts and Obsidian | the commands, the cheat sheet | [13. Using cnotes from scripts](#13-using-cnotes-from-scripts) |
+| 13. Scripts and Obsidian | the commands, `:` inside cnotes, the cheat sheet | [13. Using cnotes from scripts](#13-using-cnotes-from-scripts) |
 | 14. Sessions | `S`, `n`, `C`, on a pretend computer (needs tmux) | [15. Notes while you SSH](#15-notes-while-you-ssh) |
 | 15. The guide is yours | Start here | this guide |
 
@@ -811,6 +811,13 @@ Add `--json` to any of them for output other programs can read, and
 `--vault ~/other-notes` to use a different vault. `cnotes --help` lists them
 all.
 
+**Inside cnotes**, `:` runs the same commands: `:tasks`, `:check`,
+`:backlinks` (the note on screen, unless you name one), `:config`, and
+`:new 'Call the plumber'`. What they print opens in a box: `j` and `k`
+scroll it, `q` closes it. `:tutorial`, `:guide` and `:setup` take the
+screen and bring you back to your notes after; `:q` quits. A number still
+goes to lines (`:20`). After `:`, `Tab` lists the commands.
+
 **Tab completes** commands, options, note names and tags in bash and zsh:
 `cnotes back` then `Tab` gives `cnotes backlinks`, and `cnotes backlinks gro`
 then `Tab` gives `cnotes backlinks Groceries`. Note names match without their
@@ -1151,6 +1158,7 @@ what you expected, and what happened.
 | `→` / `←` | into the note's text, and back to the list |
 | in the note's text | `↑` `↓` move, `PgUp` `PgDn` page, `Home` `End`, `y` copy, `v` select lines, `Enter` edit |
 | `:20`, `:5-15` | jump to line 20; select lines 5 to 15 (then `y`) |
+| `:tasks`, `:check`, `:tutorial` ... | run a cnotes command; `Tab` lists them |
 | drag, double-click | in the text: copy exactly what you dragged over, or a word (Shift+drag: the terminal's) |
 | `Ctrl-C`, right-click | copy the highlighted text again; `Ctrl-C` with nothing selected quits |
 | `+`, `:5-15 20-25` | keep chunks; `y` copies them all, a blank line between |

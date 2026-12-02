@@ -191,6 +191,74 @@ if sys.platform != "darwin":                # (macOS always has open)
         (read(clip), status()))
 tm("kill-server")
 
+# The : command line: numbers go to lines, words run cnotes commands
+start()
+keys(":")
+check(": says what it takes", ":tutorial :tasks" in screen() and status() == ":", status())
+keys("t", "a", "Tab")
+check("  Tab lists the commands that start so", "Tab: tasks  tags" in screen(), screen()[-300:])
+keys("BSpace", "BSpace")
+for ch in "tas":
+    keys(ch)
+keys("Tab")
+check("  one left: Tab completes it and says what it does",
+      status() == ":tasks" and "open tasks by due date" in screen(), status())
+keys("Escape")
+write("T.md", "# T\n- [ ] water the plants\n")
+keys("r")
+keys(":")
+tm("send-keys", "-t", "q", "-l", "tasks")
+keys("Enter", wait=1.2)
+check(":tasks: its output in a box that scrolls like ?",
+      ":tasks" in screen() and "water the plants" in screen() and "q closes" in screen(),
+      screen()[-900:])
+keys("q")
+check("  q closes it", "water the plants" not in screen().split("\n")[0] and
+      ":tasks" not in screen())
+keys("g")                                   # (A, the first note)
+keys(":")
+tm("send-keys", "-t", "q", "-l", "backlinks")
+keys("Enter", wait=1.2)
+check(":backlinks with no note named: the note on screen's",
+      ":backlinks" in screen() and "D" not in screen().split(":backlinks")[1][:5], screen()[-600:])
+keys("q")
+keys(":")
+tm("send-keys", "-t", "q", "-l", "new 'Big idea'")
+keys("Enter", wait=1.2)
+check(":new 'Big idea': made (quotes keep the words together), and said",
+      os.path.exists(os.path.join(vault, "Big idea.md")) and "Big idea" in status(), status())
+check("  and the list has it", wait_for(lambda: any("Big idea" in r for r in left_rows(12))),
+      left_rows(12))
+keys(":", "2", "Enter")
+check(":2 still goes to a line", "\u2190 back" in status() or "copy" in status(), status())
+keys("Escape")
+keys(":")
+tm("send-keys", "-t", "q", "-l", "nope")
+keys("Enter")
+check("a word that is not a command says so", "not a command: nope" in status(), status())
+keys(":")
+tm("send-keys", "-t", "q", "-l", "ssh web01")
+keys("Enter")
+check(":ssh points to S, C and F", "S lists your sessions" in status(), status())
+keys(":")
+tm("send-keys", "-t", "q", "-l", "tutorial 2")
+keys("Enter", wait=2)
+check(":tutorial 2: the tutorial, at lesson 2", wait_for(lambda: "Lesson 2/15" in screen(), 6),
+      screen()[-400:])
+keys("q", wait=1.5)
+check("  q there: back in these notes", wait_for(
+      lambda: "back in your notes, from cnotes tutorial" in status(), 6), status())
+keys(":")
+tm("send-keys", "-t", "q", "-l", "guide")
+keys("Enter", wait=2)
+check(":guide: the guide's notes", wait_for(lambda: "Start here" in screen().split("\n")[0], 6),
+      screen()[:200])
+keys("q", wait=1.5)
+check("  and back", wait_for(lambda: "Big idea" in screen(), 6), screen()[:300])
+keys(":", "q", "Enter", wait=1)
+check(":q quits", wait_for(lambda: "q:" not in tm("ls"), 4), tm("ls"))
+tm("kill-server")
+
 reports = [f for f in os.listdir(tmp) if f.startswith(("asan", "ubsan"))]
 check("no sanitizer reports", not reports, [read(os.path.join(tmp, f))[:400] for f in reports])
 shutil.rmtree(tmp, ignore_errors=True)

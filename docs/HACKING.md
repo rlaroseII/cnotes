@@ -52,6 +52,7 @@ for the current `a.mode` handles it. Nothing is drawn anywhere else, so
 | `ui_mouse.c` | Mouse reports: where one landed (`mouse_spot`), the wheel, selecting text, clicks in panes, the right-click menu (`MODE_MENU`: each item presses a key through `key_normal`) |
 | `ui_notes.c` | Actions on notes: open in the editor, create, follow links, rename, delete and undo, daily notes, tasks, the clipboard |
 | `ui_setup.c` | First-time setup's screens (cnotes setup) and the software check with its install offer |
+| `ui_cmd.c` | The `:` command line: a number goes to lines (`goto_lines`); a word runs `cnotes WORD ...` (no shell): `tutorial`, `guide`, `setup` with the terminal, as the editor runs; the rest captured, their output shown in `?`'s box (`a->out`), the notes read again after the commands that change them |
 | `ui_tutorial.c` | `cnotes tutorial`: the lessons (each step: what it says, and what shows it done), the box under the screen (`screen_size` leaves room for it), Ctrl-T's menu |
 | `ui_ssh.c` | Beside a `cnotes ssh` session: `c` captures, `!` runs a block after showing it; connecting from the UI (`C`, the Sessions view `S`) by running `cnotes connect NAME`, `F` by running `cnotes sftp`, and `n` there |
 

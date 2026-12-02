@@ -2754,6 +2754,11 @@ int main(int argc, char **argv)
             free(pos);
             return 2;
         }
+        const char *back = getenv("CNOTES_SETUP_RETURN");
+        if (is_setup && back && *back && !sr.tutorial) {
+            free(pos);                      /* (:setup in cnotes: back to it) */
+            return 0;
+        }
         if (is_setup)
             cmd = -1;                       /* then the notes */
     }

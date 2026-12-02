@@ -243,7 +243,10 @@ step("Enter", ["Enter"], "Lesson done")
 
 # --- lesson 13: scripts and Obsidian ------------------------------------------------------------
 step("lesson 13", ["Enter"], "Lesson 13/15: Scripts and Obsidian")
-step("Enter", ["Enter"], "Obsidian can open")
+step("Enter", ["Enter"], "And : runs them in here")
+step(":tasks", [":", ("tasks",), "Enter"], "What it printed")
+check("  its output, in a box", ":tasks" in screen(), screen()[-500:])
+step("q closes it", ["q"], "Obsidian can open")
 step("Enter", ["Enter"], "Every key is on one page")
 step("o cheat", ["o", ("cheat",), "Enter"], "Lesson done")
 

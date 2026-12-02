@@ -30,6 +30,8 @@ static const char *const HELP[] = {
     "                   y copy, + keep chunks to copy together, z full screen",
     "  # :              line numbers on/off; :20 goes to line 20, :5-15 selects,",
     "                   :5-15 20-25 40 keeps those chunks for y",
+    "  :word            a cnotes command: :tutorial, :guide, :setup, :tasks, :check,",
+    "                   :config, :links ... (Tab lists them; their output scrolls here)",
     "  T                the trash: Enter puts a note back, D deletes it for good",
     "  u                undo a delete; again for the one before (this session)",
     "  p                all properties, with counts and types (Enter: notes with it,",
@@ -878,11 +880,11 @@ typedef struct {
 
 /* HELP wrapped to `width` columns: a line too long goes on under its
  * description (or under its text), broken at a space if it can be. */
-static int help_wrap(int width, HelpRow *rows, int max)
+static int help_wrap(const char *const *text, int width, HelpRow *rows, int max)
 {
     int r = 0;
-    for (int i = 0; HELP[i] && r < max; i++) {
-        const char *s = HELP[i];
+    for (int i = 0; text[i] && r < max; i++) {
+        const char *s = text[i];
         int indent = 0;
         while (r < max) {
             int avail = width - indent, chars = 0;
@@ -897,7 +899,7 @@ static int help_wrap(int width, HelpRow *rows, int max)
                     p++;
                 chars++;
             }
-            int bold = indent == 0 && HELP[i][0] != ' ';
+            int bold = text == HELP && indent == 0 && text[i][0] != ' ';
             if (!*p) {
                 rows[r++] = (HelpRow){ s, (int)strlen(s), indent, bold };
                 break;
@@ -909,7 +911,7 @@ static int help_wrap(int width, HelpRow *rows, int max)
                 s++;
             if (!*s)
                 break;
-            indent = HELP[i][0] == ' ' ? 19 : 2;
+            indent = text == HELP && text[i][0] == ' ' ? 19 : 2;
             if (indent > width / 2)
                 indent = 2;
         }
@@ -920,14 +922,15 @@ static int help_wrap(int width, HelpRow *rows, int max)
 /* ?: the keys, in a box that scrolls (key_help) when they do not fit. */
 static void draw_help(App *a, int rows, int cols)
 {
+    const char *const *text = a->out.len ? (const char *const *)a->out.items : HELP;
     int w = 24;
-    for (int i = 0; HELP[i]; i++)           /* widest line, plus the frame */
-        if (ulen(HELP[i]) + 4 > w)
-            w = ulen(HELP[i]) + 4;
+    for (int i = 0; text[i]; i++)           /* widest line, plus the frame */
+        if (ulen(text[i]) + 4 > w)
+            w = ulen(text[i]) + 4;
     if (w > cols - 2)
         w = cols - 2;
-    static HelpRow hr[600];
-    int n = help_wrap(w - 4, hr, 600);
+    static HelpRow hr[20000];
+    int n = help_wrap(text, w - 4, hr, 20000);
     int h = n + 2 < rows - 2 ? n + 2 : rows - 2;
     if (h < 3)
         h = 3;
@@ -940,11 +943,12 @@ static void draw_help(App *a, int rows, int cols)
     a->help_page = page;
     int top = a->help_top;
     char title[160];
+    const char *what = a->out.len ? a->outtitle : "Keys";
     if (n > page)
-        snprintf(title, sizeof title, " Keys %d\xE2\x80\x93%d of %d  \xE2\x86\x91\xE2\x86\x93 PgDn scroll, q closes ",
-                 top + 1, top + page < n ? top + page : n, n);
+        snprintf(title, sizeof title, " %.60s %d\xE2\x80\x93%d of %d  \xE2\x86\x91\xE2\x86\x93 PgDn scroll, q closes ",
+                 what, top + 1, top + page < n ? top + page : n, n);
     else
-        snprintf(title, sizeof title, " Keys  (q closes) ");
+        snprintf(title, sizeof title, " %.60s  (q closes) ", what);
     int y = (rows - h) / 2, x = (cols - w) / 2;
     draw_box(y, x, h, w, title);
     char line[700];
@@ -1092,7 +1096,12 @@ static void status_text(const App *a, char *bar, size_t n)
 {
     switch (a->mode) {
     case MODE_SEARCH: snprintf(bar, n, " /%s", a->input); return;
-    case MODE_GOTO:   snprintf(bar, n, " :%s", a->input); return;
+    case MODE_GOTO:
+        if (a->input[0])
+            snprintf(bar, n, " :%s", a->input);
+        else                                /* (the cursor goes after the colon) */
+            snprintf(bar, n, " :");
+        return;
     case MODE_DELETE: snprintf(bar, n, " %s", a->input); return;
     case MODE_NEW:
         snprintf(bar, n, " New note: type a title  Enter create  Esc cancel");
@@ -1170,6 +1179,13 @@ static void draw_overlay(App *a, const char *bar, int rows, int cols, int *cy, i
         int c = ulen(bar);
         *cy = rows - 1;
         *cx = c < cols - 1 ? c : cols - 1;
+        if (a->mode == MODE_GOTO && !a->input[0] && !a->tabhint[0] && rows > 2) {
+            attron(A_REVERSE | A_DIM);       /* what : takes, until something is typed */
+            mvprintw(rows - 2, 0, "%*s", cols, "");
+            put(rows - 2, 0, cols, " :20 a line, :5-15 lines  \xC2\xB7  :tutorial :tasks "
+                ":check :config ... a command (Tab lists them)");
+            attroff(A_REVERSE | A_DIM);
+        }
         if (a->tabhint[0] && rows > 2) {     /* the choices, just above the prompt */
             attron(A_REVERSE | A_DIM);
             mvprintw(rows - 2, 0, "%*s", cols, "");

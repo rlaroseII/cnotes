@@ -573,6 +573,7 @@ int key_preview(App *a, int ch)
     case ':':
         a->mode = MODE_GOTO;
         a->input[0] = '\0';
+        a->tabhint[0] = '\0';
         return 1;
     case 'y':
         copy_preview(a);

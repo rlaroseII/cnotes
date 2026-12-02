@@ -70,6 +70,17 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - cnotes starts where it was left: the same note, and Sessions if it was
   open (`$XDG_STATE_HOME/cnotes/place-…`, one per vault).
 
+### Added (the : command line)
+- `:` runs cnotes commands from inside the interface: `:tutorial` (and
+  `:tutorial 8`), `:guide` and `:setup` take the screen and bring you back
+  to your notes; `:tasks`, `:check`, `:config`, `:links`, `:backlinks` ...
+  show what they print in a box that scrolls like `?` (with no note named,
+  the note on screen); `:new`, `:rename`, `:daily`, `:done` ... change the
+  notes and read them again; `:help` and `:q`. Tab after `:` lists and
+  completes the commands. `:20` and `:5-15` go to lines as before, and `:`
+  now opens with no note selected too. Commands run as cnotes with the
+  words typed, never through a shell.
+
 ### Changed (reading)
 - The preview wraps by word: a word that does not fit goes to the next
   row whole, and a row no longer starts with the space it wrapped at (a

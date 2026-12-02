@@ -234,6 +234,10 @@ void key_prompt(App *a, int ch)
             a->mode = MODE_NORMAL;
         return;
     }
+    if (ch == '\t' && a->mode == MODE_GOTO) {
+        colon_complete(a);                  /* : then Tab: the commands */
+        return;
+    }
     if (ch == '\t' && (a->mode == MODE_SEARCH || a->mode == MODE_NEW ||
                         (a->mode == MODE_RENAME && a->restoring))) {
         tab_complete(a);
@@ -261,8 +265,20 @@ void key_prompt(App *a, int ch)
     int m = a->mode;
     a->mode = MODE_NORMAL;
     if (m == MODE_GOTO) {
-        if (r == 1 && a->input[0])
-            goto_lines(a, a->input);
+        const char *in = a->input + strspn(a->input, " :");
+        if (r != 1 || !*in)
+            return;
+        if (*in >= '0' && *in <= '9') {     /* :20, :5-15: lines */
+            if (current(a) || a->trashview)
+                goto_lines(a, in);
+            else
+                snprintf(a->msg, sizeof a->msg, "no note open to go to a line in");
+        } else {
+            char line[sizeof a->input];
+            snprintf(line, sizeof line, "%s", in);
+            if (!run_colon(a, line))
+                a->quit_now = 1;
+        }
         return;
     }
     if (m == MODE_NEW && a->newsess) {
@@ -518,13 +534,12 @@ int key_normal(App *a, int ch)
         snprintf(a->msg, sizeof a->msg, "line numbers %s (here and in Vim)",
                  a->numbers ? "on" : "off");
         break;
-    case ':':                               /* :20 or :5-15, from anywhere */
-        if (current(a) || a->trashview) {
-            if (a->focus != FOCUS_PREVIEW)
-                cursor_to_top(a);
-            a->mode = MODE_GOTO;
-            a->input[0] = '\0';
-        }
+    case ':':                               /* :20 or :5-15, or a command */
+        if ((current(a) || a->trashview) && a->focus != FOCUS_PREVIEW)
+            cursor_to_top(a);
+        a->mode = MODE_GOTO;
+        a->input[0] = '\0';
+        a->tabhint[0] = '\0';
         break;
     case 'o': case CTRL('p'):
         a->mode = MODE_SWITCH;
@@ -533,6 +548,7 @@ int key_normal(App *a, int ch)
         switch_refresh(a);
         break;
     case '?':
+        sv_free(&a->out);
         a->mode = MODE_HELP;
         a->help_top = 0;
         break;
@@ -587,6 +603,7 @@ void key_help(App *a, int ch)
         break;
     default:                                /* q, Esc, ?, Enter, anything else */
         a->mode = MODE_NORMAL;
+        sv_free(&a->out);                   /* (a command's output: gone) */
     }
     if (a->help_top < 0)
         a->help_top = 0;

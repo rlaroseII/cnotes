@@ -161,6 +161,7 @@ KEY_STEP(c_numbers,  normal(a) && is_key(ch, "#"))
 KEY_STEP(x_shell,    normal(a) && is_key(ch, "$"))
 
 /* 13. Scripts and Obsidian */
+KEY_STEP(o_output,   a->mode == MODE_HELP && a->out.len > 0)
 KEY_STEP(o_cheat,    normal(a) && on_note(a, "Guide/17 Cheat sheet.md"))
 
 /* 14. Sessions */
@@ -326,6 +327,9 @@ static const Step L12[] = {
 static const Step L13[] = {
     { "Everything here is a command too: cnotes list, cnotes search garlic, cnotes new, "
       "cnotes tasks; --json for scripts. Press Enter.", NULL, 0 },
+    { "And : runs them in here. Press :, type tasks, press Enter (Tab completes the name).",
+      o_output, 0 },
+    { "What it printed, in a box: j and k scroll it, q closes it.", m_normal, 0 },
     { "Your vault is a folder of Markdown files, so Obsidian can open the same one; cnotes "
       "reads Obsidian's settings for it. Press Enter.", NULL, 0 },
     { "Every key is on one page: go to Guide/17 Cheat sheet (o, cheat, Enter).", o_cheat,

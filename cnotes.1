@@ -608,6 +608,31 @@ or Esc goes back. The clipboard program is
 .B clipboard
 if set, else wl-copy, xclip or xsel, else the terminal (OSC 52).
 .TP
+.BI : command
+Runs a cnotes command from inside the interface (a number after
+.B :
+still goes to lines).
+.BR tutorial " [" \fIN\fP "], " guide " and " setup
+take the screen, and the notes come back when they end.
+.BR tasks ", " check ", " config ", " list ", " search ", " tags ,
+.BR properties ", " links ", " backlinks ", " mentions ", " headings ,
+.BR trash " and " dump
+show what they print in a box that scrolls like
+.BR ? ;
+.BR links ", " backlinks ", " mentions " and " headings
+with no note named use the one on screen.
+.BR new ", " daily ", " rename ", " delete ", " restore ", " done " and " rename\-property
+change the notes, which are then read again.
+.B help
+is
+.BR ? ,
+and
+.B q
+quits. Words are split at spaces; quotes keep them together
+.RB ( ":new 'Big idea'" ).
+Tab completes the command's name. The command is run as cnotes with those
+words, never through a shell.
+.TP
 .B #
 Turns line numbers on or off in the preview, and in the editor cnotes starts
 (see
