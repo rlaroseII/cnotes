@@ -399,11 +399,17 @@ static void move_into_tmux(App *a, const char *name)
         return;
     }
     buf_free(&out);
+    char *say[] = { "tmux", "run-shell", "-b", made
+        ? "sleep 1; tmux display-message -d 7000 'cnotes moved into tmux (session cnotes): "
+          "Ctrl-b 0 your notes, Ctrl-b 1-9 connections, q at home closes it all'"
+        : "sleep 1; tmux display-message -d 7000 'back in your cnotes tmux session: "
+          "Ctrl-b 0 your notes, Ctrl-b w lists the windows'", NULL };
+    hosts_run(say, NULL);                   /* (once attached: shown on tmux's bar) */
     def_prog_mode();                        /* over to tmux, for good */
     mouse_drags(0);
     endwin();
-    fflush(stdout);
-    execlp("tmux", "tmux", "attach-session", "-t", "=" HOME_SESSION, (char *)NULL);
+    cn_exec_attach("=" HOME_SESSION, "cnotes: closed the cnotes tmux session, its "
+                   "connections and notes; each visit is in its host's note");
     reset_prog_mode();                      /* (tmux would not start) */
     refresh();
     mouse_drags(1);
@@ -588,6 +594,40 @@ void session_create(App *a, const char *typed)
     snprintf(a->msg, sizeof a->msg, "saved %s: Enter connects, e edits its settings", ns.name);
 }
 
+/* Open connections in this cnotes' tmux session: windows other than our
+ * own that are not marked (closed), (failed), (stopped) or (ended). */
+static int open_connections(void)
+{
+    const char *me = getenv("TMUX_PANE");
+    char mine[32] = "";
+    Buf out = {0};
+    if (!me || !*me)
+        return 0;
+    char *own[] = { "tmux", "display", "-p", "-t", (char *)me, "#{window_id}", NULL };
+    if (hosts_run(own, &out) == 0 && out.s)
+        snprintf(mine, sizeof mine, "%.*s", (int)strcspn(out.s, "\n"), out.s);
+    buf_free(&out);
+    if (!mine[0])
+        return 0;
+    char *argv[] = { "tmux", "list-windows", "-t", (char *)me, "-F",
+                     "#{window_id} #{window_name}", NULL };
+    int open = 0;
+    size_t ml = strlen(mine);
+    if (hosts_run(argv, &out) == 0 && out.s)
+        for (char *l = out.s; *l; ) {
+            size_t n = strcspn(l, "\n");
+            int ours = n > ml && !strncmp(l, mine, ml) && l[ml] == ' ';
+            int home = n > ml + 1 && !strncmp(l + ml + 1, "notes", 5) && n == ml + 6;
+            int ended = n > 1 && l[n - 1] == ')' &&
+                        (memmem_ok(l, n, "(closed)") || memmem_ok(l, n, "(failed)") ||
+                         memmem_ok(l, n, "(stopped)") || memmem_ok(l, n, "(ended "));
+            open += n && !ours && !home && !ended;
+            l += n + (l[n] == '\n');
+        }
+    buf_free(&out);
+    return open;
+}
+
 /* q (or Ctrl-C) in the home cnotes of a cnotes tmux session: quitting
  * closes the session's windows too. With connections still open, the
  * first q asks (`armed`: it already did). Returns 1 to quit. */
@@ -595,33 +635,7 @@ int home_quit(App *a, int armed)
 {
     if (!a->home[0])
         return 1;
-    char target[80];
-    snprintf(target, sizeof target, "=%s", a->home);
-    const char *me = getenv("TMUX_PANE");
-    char mine[32] = "";
-    Buf out = {0};
-    if (me && *me) {                        /* our own window: not a connection */
-        char *argv[] = { "tmux", "display", "-p", "-t", (char *)me, "#{window_id}", NULL };
-        if (hosts_run(argv, &out) == 0 && out.s)
-            snprintf(mine, sizeof mine, "%.*s", (int)strcspn(out.s, "\n"), out.s);
-        buf_free(&out);
-    }
-    char *argv[] = { "tmux", "list-windows", "-t", target, "-F", "#{window_id} #{window_name}",
-                     NULL };
-    int open = 0;
-    if (hosts_run(argv, &out) == 0 && out.s)
-        for (char *l = out.s; *l; ) {
-            size_t n = strcspn(l, "\n");
-            size_t ml = strlen(mine);
-            int ours = ml && n > ml && !strncmp(l, mine, ml) && l[ml] == ' ';
-            int ended = n > 1 && l[n - 1] == ')' &&
-                        (memmem_ok(l, n, "(closed)") || memmem_ok(l, n, "(failed)") ||
-                         memmem_ok(l, n, "(stopped)") ||
-                         memmem_ok(l, n, "(ended)"));
-            open += !ours && !ended;
-            l += n + (l[n] == '\n');
-        }
-    buf_free(&out);
+    int open = open_connections();
     if (open && !armed) {
         a->quit_armed = 1;
         snprintf(a->msg, sizeof a->msg, "%d connection%s still open: q again closes %s and "
@@ -631,6 +645,62 @@ int home_quit(App *a, int armed)
     }
     a->kill_home = 1;
     return 1;
+}
+
+/* How the session beside us went, from its window's name (the wrapper
+ * marks it), and how long it has been since it started. */
+static void session_outcome(char *how, size_t hn, char *len, size_t ln)
+{
+    const char *me = getenv("TMUX_PANE"), *t0 = getenv("CNOTES_VISIT_T0");
+    Buf out = {0};
+    snprintf(how, hn, "ended");
+    if (me && *me) {
+        char *argv[] = { "tmux", "display", "-p", "-t", (char *)me, "#{window_name}", NULL };
+        if (hosts_run(argv, &out) == 0 && out.s) {
+            const char *w = out.s;
+            if (strstr(w, "(closed)"))
+                snprintf(how, hn, "closed normally");
+            else if (strstr(w, "(failed)"))
+                snprintf(how, hn, "the connection failed or was lost");
+            else if (strstr(w, "(stopped)"))
+                snprintf(how, hn, "stopped with Ctrl-C");
+            else if (strstr(w, "(ended "))
+                snprintf(how, hn, "ended with status %d", atoi(strstr(w, "(ended ") + 7));
+        }
+        buf_free(&out);
+    }
+    long long secs = t0 && *t0 ? (long long)cn_now() - atoll(t0) : -1;
+    len[0] = '\0';
+    if (secs >= 60)
+        snprintf(len, ln, secs < 3600 ? "%lld min" : "%lld h", secs < 3600 ? secs / 60 : secs / 3600);
+    else if (secs >= 0)
+        snprintf(len, ln, "under a minute");
+}
+
+/* As the cnotes beside a session quits: a word on tmux's bar about what
+ * happened (the window is about to close) and what is still open. */
+void leaving_message(const App *a)
+{
+    if (!a->ssh_pane[0] || !getenv("TMUX"))
+        return;
+    int open = open_connections();
+    char text[1000], more[160];
+    if (open)
+        snprintf(more, sizeof more, "%d connection%s still open (Ctrl-b w lists them)", open,
+                 open == 1 ? "" : "s");
+    else
+        snprintf(more, sizeof more, "no connections open");
+    if (a->ssh_ended)
+        snprintf(text, sizeof text, "%.200s: window closed. The visit is in %.400s; %s",
+                 a->ssh_host, a->ssh_note, more);
+    else
+        snprintf(text, sizeof text, "%.200s: notes closed, the connection is still open "
+                 "(type exit there to end it)", a->ssh_host);
+    for (char *q = text; *q; q++)           /* (tmux reads # as a format) */
+        if (*q == '#')
+            *q = ' ';
+    char *argv[] = { "tmux", "display-message", "-d", "6000", text, NULL };
+    hosts_run(argv, NULL);
 }
 
 /* Beside a session (cnotes ssh): once the session has ended (its pane is
@@ -654,8 +724,10 @@ int watch_session(App *a)
         }
         buf_free(&out);
         a->ssh_ended = 1;
-        snprintf(a->msg, sizeof a->msg, "the session to %s has ended: this window closes "
-                 "when you leave it", a->ssh_host);
+        char how[160], len[48] = "";
+        session_outcome(how, sizeof how, len, sizeof len);
+        snprintf(a->msg, sizeof a->msg, "%s: %s%s%s. Visit noted; leave this window "
+                 "(Ctrl-b 0, or q) and it closes", a->ssh_host, how, len[0] ? ", " : "", len);
         fresh = 1;
     }
     const char *me = getenv("TMUX_PANE");

@@ -618,5 +618,33 @@ J=$($DV done Rent 1 --json)
 has "done --json, with the next date" "$J" '"note":"Rent","line":1,"text":"Pay rent"'
 has "done --json next" "$J" '"next":"2027-01-01"'
 
+# _visit-end: the session's wrapper finishes the visit's heading as it ends
+mkdir -p "$T/ve/hosts"
+VE="./cnotes --vault $T/ve"
+visit_end() {   # STATUS SECONDS-AGO PROTO: the host note's headings after it
+    printf -- '---\nhost: web01\n---\n# web01\n\n## 2026-12-01 10:00\n\n## 2026-12-01 11:00\nnotes\n' \
+        > "$T/ve/hosts/web01.md"
+    CNOTES_VISIT_NOTE=hosts/web01 CNOTES_VISIT_HEADING="2026-12-01 11:00" \
+        CNOTES_VISIT_T0=$((CNOTES_NOW - $2)) CNOTES_VISIT_PROTO=$3 $VE _visit-end "$1"
+    grep '^## ' "$T/ve/hosts/web01.md" | tr '\n' '|'
+}
+end=$(date -d "@$CNOTES_NOW" +%H:%M)
+R=$(visit_end 0 720 0)
+has "_visit-end: the end time and length" "$R" "## 2026-12-01 11:00 – $end (12 min)|"
+has "  only that visit's heading" "$R" "## 2026-12-01 10:00|## 2026-12-01 11:00 –"
+has "  its notes stay" "$(cat "$T/ve/hosts/web01.md")" "notes"
+has "_visit-end: Ctrl-C" "$(visit_end 130 4000 0)" "(1 h 6 min, stopped)"
+has "_visit-end: ssh could not connect" "$(visit_end 255 20 0)" "## 2026-12-01 11:00 (could not connect)"
+has "_visit-end: ssh lost the connection" "$(visit_end 255 600 0)" "(10 min, connection lost)"
+has "_visit-end: telnet's own status" "$(visit_end 255 20 1)" "(under a minute, ended with status 255)"
+has "_visit-end: any other status" "$(visit_end 137 90 0)" "(1 min, ended with status 137)"
+printf -- '# web01\n\n## my own heading\n' > "$T/ve/hosts/web01.md"
+CNOTES_VISIT_NOTE=hosts/web01 CNOTES_VISIT_HEADING="2026-12-01 11:00" CNOTES_VISIT_T0=0 \
+    $VE _visit-end 0; rc=$?
+has "_visit-end: a heading changed meanwhile is left alone" "$(cat "$T/ve/hosts/web01.md")" "## my own heading"
+[ $rc -ne 0 ] && ok "  and says so in its status" || bad "  and says so in its status"
+CNOTES_VISIT_NOTE=../outside CNOTES_VISIT_HEADING=x CNOTES_VISIT_T0=0 $VE _visit-end 0; rc=$?
+[ $rc -ne 0 ] && ok "_visit-end: only notes in the vault" || bad "_visit-end: only notes in the vault"
+
 echo; [ $fail -eq 0 ] && echo "cli: all tests passed" || echo "cli: $fail test(s) failed"
 exit $fail

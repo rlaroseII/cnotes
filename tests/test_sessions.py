@@ -144,7 +144,14 @@ if remote:                                  # a connection ends; once left, its 
     tm("send-keys", "-t", remote[0][2], "exit", "Enter")
     tm("select-window", "-t", wid)
     check("an ended connection says so", wait_for(lambda: "(closed)" in " ".join(windows()), 6) and
-          wait_for(lambda: "has ended" in screen(wid), 4), windows())
+          wait_for(lambda: "closed normally" in screen(wid) and "Visit noted" in screen(wid), 4),
+          screen(wid)[-300:])
+    host = remote[0][1]
+    note = [os.path.join(dp, f) for dp, _, fs in os.walk(os.path.join(vault, "hosts"))
+            for f in fs if f == host + ".md"]
+    heads = [l for l in open(note[0]).read().split("\n") if l.startswith("## ")] if note else []
+    check("  and its visit's heading says when it ended, and how long it was",
+          heads and "\u2013" in heads[-1] and "(under a minute)" in heads[-1], heads)
     tm("select-window", "-t", "ui:notes")
     check("  and its window closes once left", wait_for(lambda: wid not in tm(
         "list-windows", "-a", "-F", "#{window_id}"), 6), windows())
@@ -155,17 +162,21 @@ time.sleep(0.5)
 # cnotes at home in window 0, the connection beside it; nothing waits behind
 tm("new-session", "-d", "-x", "140", "-y", "35", "-s", "outer", "env", "-u", "TMUX", cnotes,
    "--vault", vault)
+tm("set-option", "-t", "outer", "remain-on-exit", "on")     # (to read its last words)
 time.sleep(1.2)
 keys("S", t="outer")
 keys("Enter", t="outer", wait=2.5)
 check("outside tmux: the session is in tmux", "ARGS:" in screen("outer"), screen("outer"))
+check("  and tmux's bar says what happened", wait_for(lambda: "moved into tmux" in screen("outer"), 4),
+      screen("outer")[-200:])
 cw = lambda: [w for w in tm("list-windows", "-t", "=cnotes", "-F", "#{window_name}").split("\n") if w]
 check("  in a session called cnotes: home, then the connection", cw()[:1] == ["notes"] and
       len(cw()) == 2, cw())
 home = tm("list-panes", "-t", "=cnotes:0", "-F", "#{pane_id}").split()
 check("  the home is cnotes", home and "Notes" in screen(home[0]), home)
-check("  and the outside cnotes is gone, not waiting",
-      tm("display", "-p", "-t", "outer", "#{pane_current_command}").strip() == "tmux")
+opid = tm("display", "-p", "-t", "outer", "#{pane_pid}").strip()
+ocmd = subprocess.run(["ps", "-o", "comm=", "-p", opid], capture_output=True, text=True).stdout.strip()
+check("  and the outside cnotes is gone, not waiting", ocmd in ("sh", "dash", "bash", "tmux"), ocmd)
 if home:
     keys("q", t=home[0], wait=0.8)
     check("q at home with a connection open asks first", "still open" in status(home[0]),
@@ -173,6 +184,8 @@ if home:
     keys("q", t=home[0], wait=1.5)
 check("  q again closes it all", "cnotes" not in tm("list-sessions", "-F", "#{session_name}").split(),
       tm("list-sessions"))
+check("  and the shell is told", wait_for(lambda: "closed the cnotes tmux session" in screen("outer"), 4),
+      screen("outer")[-300:])
 tm("kill-server")
 time.sleep(0.5)
 

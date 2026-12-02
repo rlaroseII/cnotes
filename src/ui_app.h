@@ -270,6 +270,7 @@ void sftp_session(App *a);
 void open_shell(App *a);
 int home_quit(App *a, int armed);
 int watch_session(App *a);
+void leaving_message(const App *a);
 void session_create(App *a, const char *typed);
 
 /* The right-click menu (ui_mouse.c, ui_draw.c) */

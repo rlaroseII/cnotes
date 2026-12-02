@@ -99,6 +99,10 @@ char *cn_self_exe(void);
 /* waitpid() for one child, waiting on through signals such as a terminal
  * resize (SIGWINCH), which would otherwise end the wait early. */
 int cn_waitpid(int pid, int *status);
+/* Becomes `tmux attach-session -t target`, then says what became of the
+ * session: `closed` if it has ended, else how to get back to it (detached
+ * with Ctrl-b d). Returns only if it could not run sh. */
+void cn_exec_attach(const char *target, const char *closed);
 
 /* Flushes the folder that holds `path` to disk, so a file just created,
  * renamed or removed there stays that way after a power cut (the file's own

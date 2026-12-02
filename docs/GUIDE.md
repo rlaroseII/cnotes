@@ -904,6 +904,21 @@ way the tmux window's name changes to `web01 (closed)`, `(failed)` or
 `(stopped)`, so the bar at the bottom doesn't look connected any more, and
 the window closes once you've looked and moved on.
 
+cnotes says what's going on at each step: tmux's bar explains the keys when
+you first move in, the notes beside a connection say how and after how long
+it ended, tmux's bar confirms when its window closes (and how many
+connections are still open), and when you leave tmux your shell says whether
+everything closed or is still running in the background. Each visit's
+heading in the host's note is finished when the session ends:
+
+```markdown
+## 2026-12-01 22:19 – 22:31 (12 min)
+## 2026-12-01 22:40 (could not connect)
+## 2026-12-01 23:05 – 23:50 (45 min, connection lost)
+```
+
+That's a record of when you were on each machine, and for how long.
+
 **Keep what the server showed you.** Press `c` in cnotes and the session's
 screen is added to the host's note, at the end, as a code block. Use it after
 a command whose output you want to remember.

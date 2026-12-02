@@ -1583,6 +1583,9 @@ typedef struct {
     char iso[32];           /* last_connected */
     Buf heading;            /* ## the visit's date and time */
     int record;
+    long long t0;           /* when it started (Unix time) */
+    char head[200];         /* the heading's text, kept for _visit-end */
+    int proto;              /* PROTO_SSH, PROTO_TELNET, ... */
 } Visit;
 
 /* The session log's note: "logs/host 2026-12-01 1430", made unique. */
@@ -1722,7 +1725,9 @@ static const char SSH_WRAPPER[] =
     "n=$1; printf '" HOSTS_CONNECTING "%s" HOSTS_CONNECTING_END "\\n' \"$2\"; shift 2; "
     "[ \"$0\" = - ] || tmux wait-for \"$0\"; "
     "trap : INT; \"$@\"; s=$?; trap - INT; "
-    "case $s in 0) w=closed ;; 130) w=stopped ;; 255) w=failed ;; *) w=ended ;; esac; "
+    "case $s in 0) w=closed ;; 130) w=stopped ;; 255) w=failed ;; *) w=\"ended $s\" ;; esac; "
+    "[ -n \"$CNOTES_VISIT_NOTE\" ] && \"$CNOTES_VISIT_EXE\" --vault \"$CNOTES_VISIT_ROOT\" "
+    "_visit-end \"$s\" >/dev/null 2>&1; "
     "tmux rename-window -t \"$TMUX_PANE\" \"$n ($w)\" 2>/dev/null; "
     "if [ $s -ne 0 ]; then printf '\\n[ssh ended with status %s: "
     "press Enter to close this side]' $s; read r; fi";
@@ -1731,8 +1736,23 @@ static const char SSH_WRAPPER[] =
  * arguments) in a new tmux window (inside tmux) or a detached session,
  * inside SSH_WRAPPER. When recording, it first waits on `chan` for the
  * recorder. Fills sess and pane. */
+/* What the wrapper needs to finish the visit's heading (_visit-end). */
+static void push_visit(StrVec *a, const Visit *w, const char *exe, const char *root)
+{
+    char t0[32], proto[8];
+    snprintf(t0, sizeof t0, "%lld", w->t0);
+    snprintf(proto, sizeof proto, "%d", w->proto);
+    push_env(a, "CNOTES_VISIT_EXE", exe);
+    push_env(a, "CNOTES_VISIT_ROOT", root);
+    push_env(a, "CNOTES_VISIT_NOTE", w->rel);
+    push_env(a, "CNOTES_VISIT_HEADING", w->head);
+    push_env(a, "CNOTES_VISIT_T0", t0);
+    push_env(a, "CNOTES_VISIT_PROTO", proto);
+}
+
 static int ssh_start(const Ctx *c, const Visit *w, const StrVec *cmd, int inside,
-                     const char *chan, char sess[64], char pane[64])
+                     const char *chan, char sess[64], char pane[64],
+                     const char *exe, const char *root)
 {
     StrVec a = {0};
     sv_push(&a, xstrdup("tmux"));
@@ -1746,6 +1766,7 @@ static int ssh_start(const Ctx *c, const Visit *w, const StrVec *cmd, int inside
         push2(&a, "-F", "#{session_id} #{pane_id}");
     }
     push2(&a, "-n", w->name);
+    push_visit(&a, w, exe, root);
     sv_push(&a, xstrdup("sh"));
     push2(&a, "-c", SSH_WRAPPER);
     sv_push(&a, xstrdup(w->record ? chan : "-"));
@@ -1786,6 +1807,9 @@ static int ssh_open_notes(const Ctx *c, const Visit *w, const char *pane,
     push_env(&a, "CNOTES_SSH_PANE", pane);
     push_env(&a, "CNOTES_SSH_HOST", w->name);
     push_env(&a, "CNOTES_SSH_NOTE", w->rel);
+    char t0[32];
+    snprintf(t0, sizeof t0, "%lld", w->t0);
+    push_env(&a, "CNOTES_VISIT_T0", t0);
     static const char *const pass[] = { "CNOTES_CONFIG", "CNOTES_NOW", "CNOTES_EDITOR",
                                         "VISUAL", "EDITOR", "XDG_CONFIG_HOME" };
     for (size_t i = 0; i < sizeof pass / sizeof pass[0]; i++)
@@ -1913,12 +1937,14 @@ static int ssh_go(const Ctx *c, const Vault *v, Visit *wp, const StrVec *cmd, in
     time_t now = cn_now();
     struct tm tm;
     localtime_r(&now, &tm);
+    w.t0 = (long long)now;
     char stamp[32];
     strftime(w.iso, sizeof w.iso, "%Y-%m-%dT%H:%M", &tm);
     strftime(stamp, sizeof stamp, "%Y-%m-%d %H%M", &tm);
     datefmt(&w.heading, s->date_format, &tm);
     buf_adds(&w.heading, " ");
     datefmt(&w.heading, s->time_format, &tm);
+    snprintf(w.head, sizeof w.head, "%s", w.heading.s ? w.heading.s : "");
     if (w.record)
         ssh_log_name(v, s, &w, stamp);
 
@@ -1945,7 +1971,7 @@ static int ssh_go(const Ctx *c, const Vault *v, Visit *wp, const StrVec *cmd, in
     int inside = tmux_env && *tmux_env;
     char chan[64], sess[64], pane[64];
     snprintf(chan, sizeof chan, "cnotes-ssh-%ld", (long)getpid());
-    if (ssh_start(c, &w, cmd, inside, chan, sess, pane) != 0) {
+    if (ssh_start(c, &w, cmd, inside, chan, sess, pane, exe, root) != 0) {
         free(exe);
         free(root);
         return 1;
@@ -1967,9 +1993,99 @@ static int ssh_go(const Ctx *c, const Vault *v, Visit *wp, const StrVec *cmd, in
         return 0;
     }
     fflush(stdout);
-    execlp("tmux", "tmux", "attach-session", "-t", sess, (char *)NULL);
+    Buf closed = {0};
+    buf_adds(&closed, "cnotes: the session to ");
+    buf_adds(&closed, w.name);
+    buf_adds(&closed, " has closed; the visit is in ");
+    buf_adds(&closed, w.rel);
+    cn_exec_attach(sess, closed.s);
+    buf_free(&closed);
     fprintf(stderr, "cnotes: cannot attach to tmux\n");
     return 1;
+}
+
+/* "12 min", "under a minute", "1 h 5 min". */
+static void say_length(char *out, size_t n, long long secs)
+{
+    long long m = secs / 60;
+    if (secs < 60)
+        snprintf(out, n, "under a minute");
+    else if (m < 60)
+        snprintf(out, n, "%lld min", m);
+    else
+        snprintf(out, n, "%lld h %lld min", m / 60, m % 60);
+}
+
+/* cnotes _visit-end STATUS: run by the session's wrapper when the program
+ * ends. Finishes the visit's heading in the host note with when it ended,
+ * how long it lasted and, if it did not end normally, how it ended:
+ *   ## 2026-12-01 22:19 – 22:31 (12 min)
+ *   ## 2026-12-01 22:40 (could not connect)
+ * The note, heading and start come from the environment cnotes ssh gave
+ * the session. A heading that was changed meanwhile is left alone. */
+static int cmd_visit_end(const Ctx *c, const Vault *v)
+{
+    const char *rel = getenv("CNOTES_VISIT_NOTE"), *heading = getenv("CNOTES_VISIT_HEADING");
+    const char *t0s = getenv("CNOTES_VISIT_T0"), *protos = getenv("CNOTES_VISIT_PROTO");
+    if (c->argc != 1 || !rel || !heading || !t0s || !*heading)
+        return 2;
+    int status = atoi(c->argv[0]), proto = protos ? atoi(protos) : PROTO_SSH;
+    long idx = vault_find_rel(v, rel);
+    if (idx < 0)
+        return 1;
+    time_t now = cn_now();
+    long long secs = (long long)now - atoll(t0s);
+    if (secs < 0)
+        secs = 0;
+    struct tm tm;
+    localtime_r(&now, &tm);
+    Buf end = {0}, tail = {0};
+    datefmt(&end, c->set->time_format, &tm);
+    char len[48];
+    say_length(len, sizeof len, secs);
+    if (status == 255 && proto == PROTO_SSH && secs < 60) {
+        buf_adds(&tail, " (could not connect)");
+    } else {
+        buf_adds(&tail, " \xE2\x80\x93 ");     /* – */
+        buf_adds(&tail, end.s);
+        buf_adds(&tail, " (");
+        buf_adds(&tail, len);
+        char why[64] = "";
+        if (status == 130)
+            snprintf(why, sizeof why, ", stopped");
+        else if (status == 255 && proto == PROTO_SSH)
+            snprintf(why, sizeof why, ", connection lost");
+        else if (status != 0)
+            snprintf(why, sizeof why, ", ended with status %d", status);
+        buf_adds(&tail, why);
+        buf_adds(&tail, ")");
+    }
+    buf_free(&end);
+    char *path = ops_note_path(v->root, rel);
+    char *text = read_file(path);
+    int rc = 1;
+    if (text) {                             /* the last line that is this heading */
+        Buf want = {0};
+        buf_adds(&want, "## ");
+        buf_adds(&want, heading);
+        const char *hit = NULL;
+        for (const char *p = text; (p = strstr(p, want.s)) != NULL; p += want.len)
+            if ((p == text || p[-1] == '\n') && (p[want.len] == '\n' || !p[want.len]))
+                hit = p;
+        if (hit) {
+            Buf out = {0};
+            buf_add(&out, text, (size_t)(hit - text) + want.len);
+            buf_adds(&out, tail.s);
+            buf_adds(&out, hit + want.len);
+            rc = write_file_atomic(path, out.s, out.len) != 0;
+            buf_free(&out);
+        }
+        buf_free(&want);
+        free(text);
+    }
+    free(path);
+    buf_free(&tail);
+    return rc;
 }
 
 /* Runs sftp's arguments in sh, which waits for Enter when sftp fails, so
@@ -2132,6 +2248,7 @@ static int cmd_ssh(const Ctx *c, const Vault *v)
         return 2;
     }
     int viewer = hs.proto == PROTO_RDP || hs.proto == PROTO_VNC;
+    w.proto = hs.proto;
 #ifndef __APPLE__
     const char *x = getenv("DISPLAY"), *wl = getenv("WAYLAND_DISPLAY");
     if (viewer && !c->dry && (!x || !*x) && (!wl || !*wl)) {
@@ -2191,6 +2308,7 @@ static const struct {
 } COMMANDS[] = {
     { "ssh", cmd_ssh },           { "connect", cmd_ssh },
     { "sftp", cmd_sftp },
+    { "_visit-end", cmd_visit_end },
     { "list", cmd_list },         { "search", cmd_search },
     { "links", cmd_links },       { "backlinks", cmd_backlinks },
     { "mentions", cmd_mentions }, { "headings", cmd_headings },

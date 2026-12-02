@@ -861,3 +861,14 @@ int cn_waitpid(int pid, int *status)
     while (r < 0 && errno == EINTR);
     return r;
 }
+
+void cn_exec_attach(const char *target, const char *closed)
+{
+    static const char script[] =
+        "tmux attach-session -t \"$1\"; "
+        "if tmux has-session -t \"$1\" 2>/dev/null; then "
+        "printf 'cnotes: still running in tmux, detached: tmux attach -t %s brings it back\\n' "
+        "\"${1#=}\"; else printf '%s\\n' \"$2\"; fi";
+    fflush(stdout);
+    execlp("sh", "sh", "-c", script, "sh", target, closed, (char *)NULL);
+}

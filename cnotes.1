@@ -182,7 +182,14 @@ properties; every visit updates
 .B last_connected
 and adds a
 .B ##
-heading with the date and time. A
+heading with the date and time; when the session ends, the heading gets
+its end time and length, and how it ended if not normally
+.RB ( "## 2026-12-01 22:19 \(en 22:31 (12 min)" ,
+.BR "(could not connect)" ,
+.BR "(..., connection lost)" ,
+.BR "(..., stopped)" ,
+.BR "(..., ended with status 137)" ).
+A heading changed before then is left as it is. A
 .IB user @
 in front is kept for ssh and left out of the note's name; arguments after
 .I host

@@ -55,6 +55,8 @@ static int app_open(App *a, const char *root, const Settings *set)
         if (idx >= 0)
             select_note(a, (size_t)idx);    /* where the cnotes that made it was */
         unsetenv("CNOTES_HOME");            /* (not for what it starts) */
+        snprintf(a->msg, sizeof a->msg, "home: your notes, in tmux. Connections open in "
+                 "windows beside this one (Ctrl-b 1, 2...); q here closes them all");
         unsetenv("CNOTES_START_NOTE");
     }
     char due[96];
@@ -360,6 +362,7 @@ int tui_run(const char *root, const Settings *set)
         running = dispatch_key(&a, ch);
     }
 
+    leaving_message(&a);                    /* (beside a session: what happened) */
     mouse_drags(0);
     endwin();
     char home[sizeof a.home];

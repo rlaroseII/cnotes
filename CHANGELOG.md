@@ -34,6 +34,16 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - A connection's window closes by itself once the connection has ended and
   you have looked and moved on, instead of staying as `(closed)`.
 
+- Each step says what is happening: tmux's bar explains the keys when cnotes
+  moves into tmux, the notes beside a connection say how and after how long
+  it ended, tmux's bar confirms when its window closes and how many
+  connections are still open, and the shell is told on the way out whether
+  the session closed or is still running detached.
+- A visit's heading is finished when its session ends:
+  `## 2026-12-01 22:19 – 22:31 (12 min)`, or `(could not connect)`,
+  `(…, connection lost)`, `(…, stopped)`, `(…, ended with status N)`.
+  A window that ends with an unusual status is named `(ended N)`.
+
 ### Added
 - `$`: a shell beside cnotes, in the vault's folder.
 

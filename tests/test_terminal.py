@@ -128,11 +128,12 @@ def ti(*args):
     return subprocess.run(["tmux"] + list(args), env=dict(env, TMUX_TMPDIR=inner),
                           capture_output=True, text=True).stdout
 keys("k", "C", wait=2.5)
+in_tmux = lambda: command() in ("tmux", "sh", "dash", "bash") and command() != "cnotes"
 check("C: the connection is open, in tmux", wait_for(lambda: "connected" in screen(), 6) and
-      command() == "tmux", (command(), screen()[-300:]))
+      in_tmux(), (command(), screen()[-300:]))
 resize(100, 26)
 resize(120, 30)
-check("resizes change nothing", "connected" in screen() and command() == "tmux", screen()[-300:])
+check("resizes change nothing", "connected" in screen() and in_tmux(), screen()[-300:])
 for p in ti("list-panes", "-a", "-F", "#{pane_id} #{pane_current_command}").split("\n"):
     if p and not p.endswith("cnotes"):      # end the connection
         ti("send-keys", "-t", p.split()[0], "Enter")

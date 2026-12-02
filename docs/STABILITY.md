@@ -37,7 +37,9 @@ Markdown links (as `link_style` says), frontmatter properties, task
 lines with `[due:: ]` and `[repeat:: ]`, host notes (their `host`, `user`,
 `port`, `identity`, `jump`, `x11`, `protocol`, `device`, `baud` and
 `last_connected` properties, and the protocol names `ssh`, `telnet`,
-`serial`, `rdp`, `vnc`) and their dated visits,
+`serial`, `rdp`, `vnc`) and their dated visits (`## DATE TIME`, which
+cnotes may finish with ` – END (LENGTH…)` or ` (could not connect)` when the
+session ends; read anything after the date and time as free text),
 `.trash/`. A newer cnotes always reads what an older one wrote.
 
 **Environment variables.** `CNOTES_VAULT`, `CNOTES_CONFIG`,

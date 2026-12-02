@@ -123,7 +123,7 @@ check("a window for the host with two panes", len(panes) == 2, panes)
 if len(panes) != 2:
     tm("kill-server")
     sys.exit(1)
-notes_p = [p for p in panes if "--vault" in p[2]][0]
+notes_p = [p for p in panes if p[2].startswith(cnotes)][0]
 ssh_p = [p for p in panes if p is not notes_p][0]
 ssh, notes = ssh_p[0], notes_p[0]
 check("the notes on the left, the session on the right", int(ssh_p[1]) > int(notes_p[1]), panes)
@@ -227,7 +227,7 @@ time.sleep(2)
 panes = window_panes("nohost (failed)")
 check("a failed ssh renames the window", len(panes) == 2,
       tm("list-windows", "-a", "-F", "#{window_name}"))
-failed = [p for p in panes if "--vault" not in p[2]]
+failed = [p for p in panes if not p[2].startswith(cnotes)]
 s = screen(failed[0][0]) if failed else ""
 check("a failed ssh leaves its error on screen", "Connection refused" in s
       and "ssh ended with status 255: press Enter to close this side" in s, (panes, s))
