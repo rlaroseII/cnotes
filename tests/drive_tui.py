@@ -18,7 +18,11 @@ vault = os.path.join(tmp, "v")
 shutil.copytree("sample-vault", vault)
 conf = os.path.join(tmp, "empty.conf")
 clip = os.path.join(tmp, "clipboard.txt")       # what y copies lands here
-open(conf, "w").write("clipboard = cat > '%s'\n" % clip)
+opened = os.path.join(tmp, "opened.txt")        # what the opener was given
+opener = os.path.join(tmp, "opener")
+open(opener, "w").write('#!/bin/sh\necho "$@" >> \'%s\'\n' % opened)
+os.chmod(opener, 0o755)
+open(conf, "w").write("clipboard = cat > '%s'\nopener = %s\n" % (clip, opener))
 
 # Wide characters and accents: a long emoji line, a long Chinese line and
 # title, and accented text to search for.
@@ -88,6 +92,24 @@ def cell(y, text, shift=0):
 
 def status():
     return row(ROWS - 1)
+
+def wait_file(path, words, secs=4):
+    end = time.time() + secs
+    while time.time() < end:
+        try:
+            if words in open(path).read():
+                return True
+        except OSError:
+            pass
+        time.sleep(0.1)
+    return False
+
+def status_says(words, secs=4):
+    """Waits for the status line to say it (a slow fork, macOS under ASan)."""
+    end = time.time() + secs
+    while words not in status() and time.time() < end:
+        drain(0.2)
+    return words in status()
 
 fails = 0
 def check(name, cond, detail=""):
@@ -160,8 +182,8 @@ check("links pane lists attachment", "diagram.png" in text())
 for _ in range(4):
     send("j", 0.08)
 send(ENTER)
-check("Enter on an attachment opens it (or, with no desktop, copies it)",
-      "opened diagram.png" in status() or "no desktop here to open diagram.png" in status(), status())
+check("Enter on an attachment opens it, with the opener",
+      status_says("opened diagram.png") and wait_file(opened, "diagram.png"), status())
 send("j"); send(ENTER)
 check("missing attachment not created", "missing attachment: missing.png" in status(), status())
 check("no note made for it", not os.path.exists(os.path.join(vault, "missing.png.md")))
@@ -686,8 +708,11 @@ check("source mode shows the YAML", row(1)[37:].strip() == "---" and row(2)[37:]
       "\n".join(row(y) for y in range(1, 4)))
 raw = b""                                   # no clipboard program: OSC 52
 send(b"\x1b[C", 0.3); send("y", 0.4)
-check("without a clipboard program, the terminal gets it (OSC 52)",
-      b"\x1b]52;c;" in raw and "OSC 52" in status(), status())
+if sys.platform == "darwin":                # (macOS always has pbcopy)
+    check("without a clipboard setting, macOS's pbcopy", status_says("(pbcopy)"), status())
+else:
+    check("without a clipboard program, the terminal gets it (OSC 52)",
+          status_says("OSC 52") and b"\x1b]52;c;" in raw, status())
 send("q", 0.6)
 os.waitpid(pid, 0)
 
