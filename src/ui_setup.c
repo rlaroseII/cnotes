@@ -299,23 +299,23 @@ static int software(const Settings *set, const char *step, const int *want)
             buf_adds(&text, "\n(Some have no package known for this system; cnotes says "
                             "what is missing when you use them.)");
         int offer = missing && shown[0] && set->install_offers && can_sudo;
-        Choice c[2];
+        Choice c[2];                        /* (Carry on first: Enter installs nothing) */
         int n = 0;
+        c[n].label = missing ? "Carry on without them" : "Carry on";
+        snprintf(c[n++].detail, sizeof c[0].detail, "%s", missing
+                 ? "cnotes says what is missing when you use a feature; cnotes setup "
+                   "--check looks again" : "");
         if (offer) {
             c[n].label = "Install them now";
             snprintf(c[n++].detail, sizeof c[0].detail, "runs the command above%s",
                      root || pm == PM_BREW ? "" : "; sudo asks for your password");
         }
-        c[n].label = missing ? "Carry on without them" : "Carry on";
-        snprintf(c[n++].detail, sizeof c[0].detail, "%s", missing
-                 ? "cnotes says what is missing when you use a feature; cnotes setup "
-                   "--check looks again" : "");
         if (sel >= n)
             sel = 0;
         int go = ask("cnotes setup: software", step, text.s, c, n, &sel, 0);
         buf_free(&text);
         buf_free(&pkgs);
-        if (go == GO_NEXT && offer && sel == 0) {
+        if (go == GO_NEXT && offer && sel == 1) {
             setup_run_here(&cmd, "setup");
             sv_free(&cmd);
             sel = 0;

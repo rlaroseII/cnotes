@@ -134,7 +134,9 @@ check("software: what is missing, and the command for it",
       sudo + "dnf install -y picocom xclip xdg-utils" in screen() and
       "Serial consoles: needs picocom" in screen() and "Install them now" in screen(),
       screen()[:1200])
-keys("Enter", wait=1)                       # Install them now
+check("  the cursor on Carry on, so Enter-through installs nothing",
+      "> Carry on without them" in screen(), screen()[-700:])
+keys("Down", "Enter", wait=1)               # Install them now
 check("  installing: the command runs where you can see it (and sudo can ask)",
       wait_for(lambda: "Press Enter to go back to setup" in screen()) and "installing" in screen(),
       screen()[-600:])
@@ -144,7 +146,7 @@ check("  %sdnf install -y and the packages" % sudo,
 keys("Enter")
 check("  then it looks again", "software" in screen() and "Install them now" in screen(),
       screen()[:300])
-keys("Down", "Enter")                       # Carry on without them
+keys("Enter")                               # Carry on without them
 check("done: where things are, and the tutorial offered",
       "~/Notes" in screen() and "Start the tutorial" in screen(), screen()[:900])
 keys("Down", "Enter", wait=1.2)             # Open my notes

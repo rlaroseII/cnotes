@@ -32,7 +32,8 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   with dnf, yum, apt, zypper, pacman, apk or Homebrew, showing the command
   first and running it through sudo in the terminal. Each answer is chosen
   already (Enter takes it, Left goes back, Esc keeps the rest); it writes
-  the config file, changing only those settings.
+  the config file, changing only those settings. On the software step
+  Enter carries on: installing is chosen, never the default.
 - It runs by itself the first time cnotes starts with no config file and no
   vault named; "Not now" and "Never ask again" put it off.
 - `cnotes setup --check`: each feature, what it needs, whether it is here,
