@@ -1,4 +1,5 @@
 #include "hosts.h"
+#include "props.h"
 
 #include <ctype.h>
 #include <fcntl.h>
@@ -17,6 +18,200 @@ void hosts_name(const char *dest, char *out, size_t n)
 static int name_cmp(const void *x, const void *y)
 {
     return str_icmp(*(char *const *)x, *(char *const *)y);
+}
+
+/* A note path in `folder` or a subfolder of it, but not in folder/logs/. */
+static int in_hosts(const char *rel, const char *folder)
+{
+    size_t fl = strlen(folder);
+    if (fl && (strncmp(rel, folder, fl) != 0 || rel[fl] != '/'))
+        return 0;
+    const char *in = fl ? rel + fl + 1 : rel;
+    return strncmp(in, "logs/", 5) != 0;
+}
+
+int hosts_is_session(const Note *n, const char *folder)
+{
+    return in_hosts(n->rel, folder) && props_get(&n->props, "host") != NULL;
+}
+
+long hosts_find(const Vault *v, const char *folder, const char *name)
+{
+    long found = -1;
+    for (size_t i = 0; i < v->count; i++)
+        if (in_hosts(v->notes[i].rel, folder) && str_ieq(v->notes[i].title, name)) {
+            if (props_get(&v->notes[i].props, "host"))
+                return (long)i;             /* one with settings first */
+            if (found < 0)
+                found = (long)i;
+        }
+    return found;
+}
+
+/* Letters, digits and . _ - (and, for hosts, : [ ] for IPv6), not starting
+ * with '-' or '.', at most `max` bytes. */
+static int name_ok(const char *s, size_t len, size_t max, int host)
+{
+    if (len == 0 || len > max || s[0] == '-' || s[0] == '.')
+        return 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (!isalnum(c) && c != '.' && c != '_' && c != '-' &&
+            !(host && (c == ':' || c == '[' || c == ']')))
+            return 0;
+    }
+    return 1;
+}
+
+int hosts_target_ok(const char *t)
+{
+    const char *at = strchr(t, '@');
+    if (at && !name_ok(t, (size_t)(at - t), 64, 0))
+        return 0;
+    const char *h = at ? at + 1 : t;
+    return name_ok(h, strlen(h), 253, 1);
+}
+
+/* A jump list: [user@]host[:port] items, comma-separated. */
+static int jump_ok(const char *j)
+{
+    for (const char *p = j; ; ) {
+        const char *e = strchr(p, ',');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        char item[300];
+        if (n == 0 || n >= sizeof item)
+            return 0;
+        memcpy(item, p, n);
+        item[n] = '\0';
+        char *colon = strrchr(item, ':');   /* a port, if digits follow it */
+        if (colon && colon[1] && strspn(colon + 1, "0123456789") == strlen(colon + 1)) {
+            long port = atol(colon + 1);
+            if (port < 1 || port > 65535)
+                return 0;
+            *colon = '\0';
+        }
+        if (!hosts_target_ok(item))
+            return 0;
+        if (!e)
+            return 1;
+        p = e + 1;
+    }
+}
+
+/* A property's single value, or "" (lists and empty values count as none). */
+static const char *one_value(const Note *n, const char *key)
+{
+    const Property *p = props_get(&n->props, key);
+    return p && p->values.len == 1 ? p->values.items[0] : "";
+}
+
+int hosts_session(const Note *n, const char *name, HostSession *s, char *err, size_t errlen)
+{
+    memset(s, 0, sizeof *s);
+    const char *host = one_value(n, "host"), *user = one_value(n, "user");
+    const char *port = one_value(n, "port"), *key = one_value(n, "identity");
+    const char *jump = one_value(n, "jump");
+    if (!*host)
+        host = name;
+    if (*user && !strchr(host, '@'))
+        snprintf(s->target, sizeof s->target, "%s@%s", user, host);
+    else
+        snprintf(s->target, sizeof s->target, "%s", host);
+    if (!hosts_target_ok(s->target)) {
+        snprintf(err, errlen, "%s: host '%s' is not a host name (letters, digits, . _ -)",
+                 n->rel, s->target);
+        return -1;
+    }
+    if (*port) {
+        long pv = strspn(port, "0123456789") == strlen(port) && strlen(port) <= 5 ? atol(port) : 0;
+        if (pv < 1 || pv > 65535) {
+            snprintf(err, errlen, "%s: port '%s' is not a port number (1-65535)", n->rel, port);
+            return -1;
+        }
+        snprintf(s->port, sizeof s->port, "%ld", pv);
+    }
+    if (*key) {
+        int bad = *key == '-' || strlen(key) >= sizeof s->identity;
+        for (const unsigned char *k = (const unsigned char *)key; *k && !bad; k++)
+            bad = *k < 0x20 || *k == 0x7f;
+        if (bad) {
+            snprintf(err, errlen, "%s: identity is not a key file name", n->rel);
+            return -1;
+        }
+        snprintf(s->identity, sizeof s->identity, "%s", key);
+    }
+    if (*jump) {
+        if (strlen(jump) >= sizeof s->jump || !jump_ok(jump)) {
+            snprintf(err, errlen, "%s: jump '%s' is not [user@]host[:port] (commas between)",
+                     n->rel, jump);
+            return -1;
+        }
+        snprintf(s->jump, sizeof s->jump, "%s", jump);
+    }
+    return 0;
+}
+
+void hosts_session_args(const HostSession *s, StrVec *out)
+{
+    if (s->port[0]) {
+        sv_push(out, xstrdup("-p"));
+        sv_push(out, xstrdup(s->port));
+    }
+    if (s->identity[0]) {
+        sv_push(out, xstrdup("-i"));
+        sv_push(out, xstrdup(s->identity));
+    }
+    if (s->jump[0]) {
+        sv_push(out, xstrdup("-J"));
+        sv_push(out, xstrdup(s->jump));
+    }
+    sv_push(out, xstrdup(s->target));
+}
+
+int hosts_parse_new(const char *in, char *folder, size_t fn, char *name, size_t nn,
+                    char *target, size_t tn, char *port, size_t pn, char *err, size_t errlen)
+{
+    while (*in == ' ')
+        in++;
+    char buf[600];
+    snprintf(buf, sizeof buf, "%s", in);
+    size_t bl = strlen(buf);
+    while (bl && buf[bl - 1] == ' ')
+        buf[--bl] = '\0';
+    char *slash = strrchr(buf, '/'), *t = buf;
+    folder[0] = port[0] = '\0';
+    if (slash) {                            /* work/web01: a folder for it */
+        *slash = '\0';
+        t = slash + 1;
+        for (char *seg = buf; *seg; ) {
+            char *e = strchr(seg, '/');
+            size_t l = e ? (size_t)(e - seg) : strlen(seg);
+            if (!name_ok(seg, l, 100, 0) || (l == 4 && !strncmp(seg, "logs", 4))) {
+                snprintf(err, errlen, "'%s' cannot be a folder for sessions", buf);
+                return -1;
+            }
+            seg = e ? e + 1 : seg + l;
+        }
+        snprintf(folder, fn, "%s", buf);
+    }
+    char *colon = strrchr(t, ':');          /* host:2222 (not an IPv6 address) */
+    if (colon && colon[1] && strspn(colon + 1, "0123456789") == strlen(colon + 1) &&
+        !strchr(colon + 1, ':') && strchr(t, ':') == colon) {
+        long pv = atol(colon + 1);
+        if (pv < 1 || pv > 65535) {
+            snprintf(err, errlen, "port %s is not 1-65535", colon + 1);
+            return -1;
+        }
+        snprintf(port, pn, "%ld", pv);
+        *colon = '\0';
+    }
+    if (!hosts_target_ok(t)) {
+        snprintf(err, errlen, "'%s' is not [user@]host (letters, digits, . _ -)", t);
+        return -1;
+    }
+    snprintf(target, tn, "%s", t);
+    hosts_name(t, name, nn);
+    return 0;
 }
 
 void hosts_list(const char *ssh_config, const Vault *v, const char *folder, StrVec *out)
@@ -42,12 +237,9 @@ void hosts_list(const char *ssh_config, const Vault *v, const char *folder, StrV
         p = e ? e + 1 : p + n;
     }
     free(conf);
-    size_t fl = strlen(folder);
-    for (size_t i = 0; v && i < v->count; i++) {
-        const char *rel = v->notes[i].rel;
-        if (!strncmp(rel, folder, fl) && rel[fl] == '/' && !strchr(rel + fl + 1, '/'))
-            sv_push(&all, xstrdup(rel + fl + 1));
-    }
+    for (size_t i = 0; v && i < v->count; i++)
+        if (in_hosts(v->notes[i].rel, folder))
+            sv_push(&all, xstrdup(v->notes[i].title));
     if (all.len)
         qsort(all.items, all.len, sizeof *all.items, name_cmp);
     for (size_t i = 0; i < all.len; i++) {
@@ -328,7 +520,19 @@ void logclean_end(LogClean *c, Buf *out)
     c->lines = 0;
 }
 
+static int run(char *const argv[], Buf *out, int with_err);
+
 int hosts_run(char *const argv[], Buf *out)
+{
+    return run(argv, out, 0);
+}
+
+int hosts_run_all(char *const argv[], Buf *out)
+{
+    return run(argv, out, 1);
+}
+
+static int run(char *const argv[], Buf *out, int with_err)
 {
     int fd[2];
     if (pipe(fd) != 0)
@@ -343,7 +547,7 @@ int hosts_run(char *const argv[], Buf *out)
         int null = open("/dev/null", O_RDWR);
         dup2(null, 0);
         dup2(out ? fd[1] : null, 1);
-        dup2(null, 2);
+        dup2(out && with_err ? fd[1] : null, 2);
         close(fd[0]);
         close(fd[1]);
         execvp(argv[0], argv);

@@ -5,8 +5,12 @@
 #define _XOPEN_SOURCE 700         /* POSIX and X/Open (wcwidth) */
 #include "ui_app.h"
 
+#include "hosts.h"
+#include "props.h"
+
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "search.h"
 
@@ -299,6 +303,8 @@ void reload(App *a, const char *keep)
     else
         recompute(a);
     free(want);
+    if (a->sessview)
+        sessions_load(a);                   /* its rows point at notes by number */
 }
 
 long long now_ms(void)
@@ -344,4 +350,104 @@ int check_disk(App *a)
     cn_log("files changed on disk: reloaded (%zu notes)", a->vault.count);
     free(keep);                             /* quietly, as Obsidian does */
     return 1;
+}
+
+/* ---------------------------------------------------------------- sessions */
+
+/* "2026-12-01T13:49" (last_connected) as a Unix time, or 0. */
+static long long iso_time(const char *s)
+{
+    int y, mo, d, h = 0, mi = 0;
+    if (!s || sscanf(s, "%d-%d-%dT%d:%d", &y, &mo, &d, &h, &mi) < 3)
+        return 0;
+    struct tm tm;
+    memset(&tm, 0, sizeof tm);
+    tm.tm_year = y - 1900;
+    tm.tm_mon = mo - 1;
+    tm.tm_mday = d;
+    tm.tm_hour = h;
+    tm.tm_min = mi;
+    tm.tm_isdst = -1;
+    return (long long)mktime(&tm);
+}
+
+static int cmp_session(const void *x, const void *y)
+{
+    const Session *a = x, *b = y;
+    if (a->last != b->last)
+        return a->last > b->last ? -1 : 1;  /* last used first */
+    return str_icmp(a->name, b->name);
+}
+
+/* The hosts to show in S: every host note (in the hosts folder and its
+ * folders) and every host in ~/.ssh/config, last connected first, with
+ * those open in a tmux window right now marked. */
+void sessions_load(App *a)
+{
+    char keep[256] = "";                    /* the bar stays on its host */
+    if (a->sesssel < a->nsess)
+        snprintf(keep, sizeof keep, "%s", a->sess[a->sesssel].name);
+    free(a->sess);
+    a->sess = NULL;
+    a->nsess = 0;
+    const char *folder = a->set->ssh_folder, *home = getenv("HOME");
+    char conf[1024] = "";
+    if (home)
+        snprintf(conf, sizeof conf, "%s/.ssh/config", home);
+    StrVec names = {0};
+    hosts_list(conf[0] ? conf : NULL, &a->vault, folder, &names);
+
+    Buf open_now = {0};                     /* windows named after hosts */
+    char *tv[] = { "tmux", "list-windows", "-a", "-F", "#{window_name}", NULL };
+    int have = getenv("TMUX") && hosts_run(tv, &open_now) == 0 && open_now.s;
+
+    a->sess = xmalloc((names.len + 1) * sizeof *a->sess);
+    size_t fl = strlen(folder);
+    for (size_t i = 0; i < names.len; i++) {
+        Session *s = &a->sess[a->nsess++];
+        memset(s, 0, sizeof *s);
+        snprintf(s->name, sizeof s->name, "%s", names.items[i]);
+        s->note = hosts_find(&a->vault, folder, s->name);
+        if (s->note >= 0) {
+            const Note *n = &a->vault.notes[s->note];
+            HostSession hs;
+            char err[400];
+            if (hosts_session(n, s->name, &hs, err, sizeof err) == 0)
+                snprintf(s->where, sizeof s->where, "%s%s%s%s%s", hs.target,
+                         hs.port[0] ? ":" : "", hs.port, hs.jump[0] ? " via " : "", hs.jump);
+            else
+                snprintf(s->where, sizeof s->where, "a setting is not allowed: e to fix it");
+            const Property *lc = props_get(&n->props, "last_connected");
+            s->last = lc && lc->values.len ? iso_time(lc->values.items[0]) : 0;
+            const char *in = fl ? n->rel + fl + 1 : n->rel, *slash = strrchr(in, '/');
+            if (slash && (size_t)(slash - in) < sizeof s->folder)
+                snprintf(s->folder, sizeof s->folder, "%.*s", (int)(slash - in), in);
+        } else {
+            snprintf(s->where, sizeof s->where, "%s (from ~/.ssh/config)", s->name);
+        }
+        if (have) {
+            size_t nl = strlen(s->name);
+            for (const char *p = open_now.s; *p; ) {
+                const char *e = strchr(p, '\n');
+                size_t l = e ? (size_t)(e - p) : strlen(p);
+                if (l == nl && !memcmp(p, s->name, nl))
+                    s->live = 1;
+                p += l + (e != NULL);
+            }
+        }
+    }
+    sv_free(&names);
+    buf_free(&open_now);
+    if (a->nsess > 1)
+        qsort(a->sess, a->nsess, sizeof *a->sess, cmp_session);
+    for (size_t i = 0; keep[0] && i < a->nsess; i++)
+        if (!strcmp(a->sess[i].name, keep))
+            a->sesssel = i;
+    if (a->sesssel >= a->nsess)
+        a->sesssel = a->nsess ? a->nsess - 1 : 0;
+}
+
+const Session *session_cur(const App *a)
+{
+    return a->sessview && a->sesssel < a->nsess ? &a->sess[a->sesssel] : NULL;
 }

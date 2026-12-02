@@ -122,9 +122,10 @@ static void pane_sel(const App *a, int pane, size_t *sel, size_t *count)
         *count = n ? n->nrefs : 0;
         break;
     default:
-        *sel = a->trashview ? a->trsel : a->propview ? a->prsel : a->tagview ? a->tsel : a->sel;
-        *count = a->trashview ? a->trash.len : a->propview ? a->propnames.len
-               : a->tagview ? a->tagnames.len : a->view.len;
+        *sel = a->trashview ? a->trsel : a->sessview ? a->sesssel : a->propview ? a->prsel
+             : a->tagview ? a->tsel : a->sel;
+        *count = a->trashview ? a->trash.len : a->sessview ? a->nsess
+               : a->propview ? a->propnames.len : a->tagview ? a->tagnames.len : a->view.len;
     }
 }
 
@@ -266,6 +267,19 @@ void mouse_event(App *a)
         return;
     }
     if (b & (BUTTON3_PRESSED | BUTTON3_CLICKED)) {     /* right-click: copy again */
+        if (!s.in_pv && s.pane == FOCUS_LIST && s.item >= 0) {
+            a->msel = 0;                    /* on a row of the list: its menu */
+            size_t was, count;
+            pane_sel(a, FOCUS_LIST, &was, &count);
+            pane_click(a, &s, 0);
+            size_t now;
+            pane_sel(a, FOCUS_LIST, &now, &count);
+            int rows_shown = s.rows - 2;    /* (the row clicked, if it exists) */
+            size_t first = was >= (size_t)rows_shown ? was - (size_t)rows_shown + 1 : 0;
+            if (first + (size_t)s.item < count)
+                menu_open(a, ev.y, ev.x);
+            return;
+        }
         if (a->msel)
             mouse_copy(a);
         else if (s.in_pv)
@@ -304,4 +318,122 @@ void mouse_event(App *a)
         preview_release(a, &s, dbl);
     else
         pane_click(a, &s, dbl);
+}
+
+/* ------------------------------------------------------- right-click menu */
+
+/* The menu for the row under the bar of the left list: what makes sense
+ * there, each with the key that does it (so the menu teaches the keys). */
+void menu_open(App *a, int y, int x)
+{
+    int n = 0;
+    const Note *note = a->sessview ? session_note(a) : current(a);
+    if (a->trashview || a->tagview || a->propview)
+        return;                             /* (their rows are not notes) */
+    if (a->sessview || session_note(a))
+        a->menu[n++] = (MenuItem){ "Connect", 'C' };
+    if (note && !a->sessview)
+        a->menu[n++] = (MenuItem){ "Read", 'l' };
+    if (note) {
+        a->menu[n++] = (MenuItem){ "Edit", 'e' };
+        a->menu[n++] = (MenuItem){ "Rename", 'R' };
+        a->menu[n++] = (MenuItem){ "Delete", 'D' };
+    }
+    if (!n)
+        return;
+    a->nmenu = n;
+    a->menusel = 0;
+    a->menuy = y;
+    a->menux = x;
+    a->mode = MODE_MENU;
+}
+
+/* Where the menu is drawn: its box's top row and left column. */
+static void menu_box(const App *a, int rows, int cols, int *top, int *left, int *w)
+{
+    *w = 18;
+    int h = a->nmenu + 2;
+    *top = a->menuy + h <= rows - 1 ? a->menuy : rows - 1 - h;
+    *left = a->menux + *w <= cols ? a->menux : cols - *w;
+    if (*top < 0)
+        *top = 0;
+    if (*left < 0)
+        *left = 0;
+}
+
+void draw_menu(const App *a, int rows, int cols)
+{
+    int top, left, w;
+    menu_box(a, rows, cols, &top, &left, &w);
+    draw_box(top, left, a->nmenu + 2, w, "");
+    for (int i = 0; i < a->nmenu; i++) {
+        const char *k = keyname(a->menu[i].key);
+        char line[40];
+        snprintf(line, sizeof line, " %-10s %s", a->menu[i].label, k ? k : "");
+        int at = i == a->menusel ? A_REVERSE : A_NORMAL;
+        attron(at);
+        mvprintw(top + 1 + i, left + 1, "%-*s", w - 2, line);
+        attroff(at);
+    }
+}
+
+/* Does the menu's choice `i`: closes it, then presses its key. */
+static void menu_choose(App *a, int i)
+{
+    a->mode = MODE_NORMAL;
+    if (i >= 0 && i < a->nmenu)
+        key_normal(a, a->menu[i].key);
+}
+
+void key_menu(App *a, int ch)
+{
+    if (ch == KEY_MOUSE) {
+        MEVENT ev;
+        if (getmouse(&ev) != OK)
+            return;
+        int rows, cols, top, left, w;
+        getmaxyx(stdscr, rows, cols);
+        menu_box(a, rows, cols, &top, &left, &w);
+        int i = ev.y - top - 1;
+        int inside = ev.x > left && ev.x < left + w - 1 && i >= 0 && i < a->nmenu;
+        if (ev.bstate & (BUTTON4_PRESSED | BUTTON5_PRESSED)) {
+            ch = ev.bstate & BUTTON4_PRESSED ? KEY_UP : KEY_DOWN;
+        } else if (ev.bstate & (BUTTON1_RELEASED | BUTTON1_CLICKED)) {
+            if (inside)                     /* (on release, so the click is not */
+                menu_choose(a, i);          /*  seen again by the list below) */
+            else
+                a->mode = MODE_NORMAL;
+            return;
+        } else if (ev.bstate & BUTTON1_PRESSED) {
+            if (inside)
+                a->menusel = i;
+            return;
+        } else if (ev.bstate & BUTTON3_PRESSED && !inside) {
+            a->mode = MODE_NORMAL;          /* right-click elsewhere: away */
+            return;
+        } else {
+            return;
+        }
+    }
+    switch (ch) {
+    case KEY_UP: case 'k':
+        a->menusel = (a->menusel + a->nmenu - 1) % a->nmenu;
+        break;
+    case KEY_DOWN: case 'j':
+        a->menusel = (a->menusel + 1) % a->nmenu;
+        break;
+    case '\n': case KEY_ENTER:
+        menu_choose(a, a->menusel);
+        break;
+    case 27: case 'q':
+        a->mode = MODE_NORMAL;
+        break;
+    default:
+        for (int i = 0; i < a->nmenu; i++)  /* an item's own key does it */
+            if (a->menu[i].key == ch) {
+                menu_choose(a, i);
+                return;
+            }
+        a->mode = MODE_NORMAL;
+    }
 }

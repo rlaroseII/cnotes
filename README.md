@@ -24,6 +24,9 @@ no other dependencies.
 host's note beside it, a dated entry per visit; `c` keeps the server's screen
 in the note, `!` runs a command block from a runbook note in the session
 (after showing it), and `--record` keeps the whole session as plain text.
+Every host note is also a saved session, MobaXterm style: `S` lists them
+(last used first), and `Enter`, `C` or a right-click connects, with the
+user, port, key and jump host the note remembers.
 See [the guide](docs/GUIDE.md#15-notes-while-you-ssh).
 
 **New to cnotes?** The [beginner's guide](docs/GUIDE.md) goes from install to a

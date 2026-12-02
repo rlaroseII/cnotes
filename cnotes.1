@@ -203,6 +203,31 @@ and Ctrl-C gives up sooner.
 If ssh fails, its side stays open with the error until Enter is pressed.
 When the session ends the tmux window's name says so: closed, failed or
 stopped.
+A host note is a saved session: with only
+.I host
+given, cnotes ssh connects as its properties say:
+.B host
+.RI ( user @ host ;
+the note's name may differ from it),
+.BR user ,
+.BR port ,
+.B identity
+(a key file) and
+.B jump
+.RI ([ user @] host [: port ],
+commas between). Each value is checked first (host and user names of
+letters, digits and
+.BR ".\ _\ \-" ,
+a port number, a key file name; none starting with
+.BR \- )
+and passed to ssh as its own argument, so a note cannot add an ssh option
+or a command; a value that is not allowed stops cnotes ssh and names it.
+Host notes may be in folders under
+.I ssh_folder
+.RI ( hosts/work/web01 ),
+except
+.IR logs ;
+cnotes ssh finds them by name.
 With no
 .IR host ,
 lists the hosts in
@@ -456,6 +481,42 @@ selection; with nothing selected it quits. Shift with the mouse gives the
 terminal's own selection and menu;
 .B "mouse = off"
 leaves the mouse to the terminal.
+.TP
+.B S
+Sessions: the left pane lists every saved host (host notes, and the hosts
+in
+.IR ~/.ssh/config ),
+last connected first, with its folder; a host open in a tmux window right
+now is marked \(bu. The status line shows where it connects.
+.B Enter
+(or
+.BR C ,
+or a double-click) connects,
+.B e
+edits the host's note (its settings),
+.B n
+saves a new session from
+.RI [ folder /][ user @] host [: port ],
+.B r
+refreshes,
+.B Esc
+leaves.
+.TP
+.B C
+Connects to the host note under the bar, in any list: runs
+.B cnotes ssh
+.IR host .
+Inside tmux that is a new window, and cnotes stays as it was in its own;
+otherwise the session takes the terminal and cnotes comes back when it ends.
+.TP
+.B right-click
+On a note in the list: a menu of what can be done to it, each with its key
+(Connect, for a host note; Read, Edit, Rename, Delete). Click one, or choose
+with the arrows and
+.BR Enter ;
+.B Esc
+or a click elsewhere closes it. In the note's text a right-click still
+copies.
 .TP
 .B c
 Beside a

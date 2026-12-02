@@ -82,6 +82,7 @@ static void app_free(App *a)
     iv_free(&a->tagcounts);
     sv_free(&a->picks);
     tasks_free(&a->agenda);
+    free(a->sess);
     free(a->root);
 }
 
@@ -230,6 +231,7 @@ static int dispatch_key(App *a, int ch)
         }
         break;
     case MODE_PICK:   key_pick(a, ch); break;
+    case MODE_MENU:   key_menu(a, ch); break;
     case MODE_SWITCH: key_switch(a, ch); break;
     case MODE_NORMAL: return key_normal(a, ch);
     default:          key_prompt(a, ch); break;

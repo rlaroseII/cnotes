@@ -28,14 +28,30 @@
 
 enum { FOCUS_LIST, FOCUS_PREVIEW, FOCUS_BACK, FOCUS_LINKS, FOCUS_COUNT };
 enum { MODE_NORMAL, MODE_SEARCH, MODE_NEW, MODE_RENAME, MODE_PICK, MODE_SWITCH,
-       MODE_HELP, MODE_DELETE, MODE_AGENDA, MODE_GOTO, MODE_RUN };
+       MODE_HELP, MODE_DELETE, MODE_AGENDA, MODE_GOTO, MODE_RUN, MODE_MENU };
+
+/* A choice in the right-click menu: what it says, and the key it presses. */
+typedef struct {
+    const char *label;
+    int key;
+} MenuItem;
 enum { CP_LINK = 1, CP_MISSING, CP_HEAD, CP_CODE, CP_LIST, CP_HIT, CP_KEPT };
 enum { STYLE_PLAIN, STYLE_MISSING, STYLE_ATTACH, STYLE_MENTION };
 
 #undef CTRL                     /* some ncurses headers have their own */
 #define CTRL(c) ((c) & 0x1f)
 
-#define UNDO_MAX 50             /* deletes u can undo, newest first */
+#define UNDO_MAX 50             /* A row of the Sessions view (S): a host to connect to. */
+typedef struct {
+    char name[256];         /* the host, as cnotes ssh takes it */
+    long note;              /* its host note, or -1 (only in ~/.ssh/config) */
+    char where[960];        /* what ssh reaches: [user@]host[:port], or what is wrong */
+    char folder[200];       /* its folder under the hosts folder, or "" */
+    long long last;         /* when last connected (Unix time), or 0 */
+    int live;               /* a tmux window has it open now */
+} Session;
+
+/* deletes u can undo, newest first */
 
 typedef struct {
     char *root;             /* vault directory */
@@ -60,6 +76,12 @@ typedef struct {
     IdxVec propcounts, propkinds;
     size_t prsel;
     int propview;           /* left pane shows properties */
+    int sessview;           /* left pane shows SSH sessions (S) */
+    Session *sess;          /* its rows, last used first */
+    size_t nsess, sesssel;
+    int newsess;            /* the new-note prompt makes a session */
+    MenuItem menu[6];       /* the right-click menu (MODE_MENU) */
+    int nmenu, menusel, menuy, menux;
     int renaming_prop;      /* the rename box renames the selected property */
     TrashVec trash;         /* the trash pane: deleted notes, newest first */
     size_t trsel;
@@ -232,5 +254,17 @@ void key_switch(App *a, int ch);
 void key_pick(App *a, int ch);
 void key_prompt(App *a, int ch);
 int key_normal(App *a, int ch);
+
+/* Sessions (ui_state.c, ui_ssh.c) */
+void sessions_load(App *a);
+const Session *session_cur(const App *a);
+const Note *session_note(const App *a);
+void connect_session(App *a);
+void session_create(App *a, const char *typed);
+
+/* The right-click menu (ui_mouse.c, ui_draw.c) */
+void menu_open(App *a, int y, int x);
+void key_menu(App *a, int ch);
+void draw_menu(const App *a, int rows, int cols);
 
 #endif

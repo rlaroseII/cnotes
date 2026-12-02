@@ -950,6 +950,83 @@ static void test_hosts(void)
               "a Kelvin sign still matches k");
     }
 
+    /* saved sessions: what a host note may say, and what it may not */
+    {
+        static const struct { const char *fm; int ok; const char *args; } cases[] = {
+            { "host: web01", 1, "web01" },
+            { "host: ann@web01.corp\nport: 2222", 1, "-p 2222 ann@web01.corp" },
+            { "host: 10.0.0.5\nuser: admin\nidentity: ~/.ssh/id work\njump: bastion,ops@gw:2200",
+              1, "-i ~/.ssh/id work -J bastion,ops@gw:2200 admin@10.0.0.5" },
+            { "host: \"fe80::1\"\nport: 22", 1, "-p 22 fe80::1" },
+            { "host: -oProxyCommand=sh", 0, NULL },
+            { "host: web01 -oProxyCommand=sh", 0, NULL },
+            { "host: web01\nuser: -l", 0, NULL },
+            { "host: \"web01;reboot\"", 0, NULL },
+            { "host: web$(id)", 0, NULL },
+            { "host: web01\nport: 0", 0, NULL },
+            { "host: web01\nport: 65536", 0, NULL },
+            { "host: web01\nport: 22 -o", 0, NULL },
+            { "host: web01\nidentity: -F/tmp/evil", 0, NULL },
+            { "host: web01\njump: -oProxyCommand=x", 0, NULL },
+            { "host: web01\njump: gw,,x", 0, NULL },
+            { "host: web01\njump: gw:99999", 0, NULL },
+            { "host: .hidden", 0, NULL },
+        };
+        size_t wrong = 0;
+        for (size_t k = 0; k < sizeof cases / sizeof cases[0]; k++) {
+            Note n;
+            memset(&n, 0, sizeof n);
+            n.rel = "hosts/x";
+            props_parse(cases[k].fm, cases[k].fm + strlen(cases[k].fm), 2, &n.props);
+            HostSession hs;
+            char e2[300] = "";
+            int ok = hosts_session(&n, "x", &hs, e2, sizeof e2) == 0;
+            if (ok != cases[k].ok) {
+                printf("  session case %zu (%s): %s\n", k, cases[k].fm, ok ? "accepted" : e2);
+                wrong++;
+            } else if (ok) {
+                StrVec av = {0};
+                hosts_session_args(&hs, &av);
+                Buf j = {0};
+                for (size_t i = 0; i < av.len; i++) {
+                    buf_adds(&j, i ? " " : "");
+                    buf_adds(&j, av.items[i]);
+                }
+                if (strcmp(j.s, cases[k].args)) {
+                    printf("  session case %zu: args [%s]\n", k, j.s);
+                    wrong++;
+                }
+                buf_free(&j);
+                sv_free(&av);
+            } else if (!strstr(e2, "hosts/x")) {
+                wrong++;                    /* the message names the note */
+            }
+            props_free(&n.props);
+        }
+        CHECK(wrong == 0, "hosts_session: %zu of %zu cases wrong", wrong,
+              sizeof cases / sizeof cases[0]);
+
+        char fo[100], nm[100], tg[300], po[8], e3[200];
+        CHECK(hosts_parse_new("work/admin@web01:2222", fo, sizeof fo, nm, sizeof nm, tg, sizeof tg,
+                              po, sizeof po, e3, sizeof e3) == 0 && !strcmp(fo, "work") &&
+              !strcmp(nm, "web01") && !strcmp(tg, "admin@web01") && !strcmp(po, "2222"),
+              "hosts_parse_new: folder, user, host, port");
+        CHECK(hosts_parse_new(" db1 ", fo, sizeof fo, nm, sizeof nm, tg, sizeof tg, po, sizeof po,
+                              e3, sizeof e3) == 0 && !fo[0] && !strcmp(nm, "db1") && !po[0],
+              "hosts_parse_new: just a host");
+        CHECK(hosts_parse_new("fe80::1", fo, sizeof fo, nm, sizeof nm, tg, sizeof tg, po, sizeof po,
+                              e3, sizeof e3) == 0 && !po[0] && !strcmp(tg, "fe80::1"),
+              "hosts_parse_new: an IPv6 address is not host:port");
+        CHECK(hosts_parse_new("../x/web01", fo, sizeof fo, nm, sizeof nm, tg, sizeof tg, po,
+                              sizeof po, e3, sizeof e3) == -1, "hosts_parse_new: no .. folders");
+        CHECK(hosts_parse_new("logs/web01", fo, sizeof fo, nm, sizeof nm, tg, sizeof tg, po,
+                              sizeof po, e3, sizeof e3) == -1, "hosts_parse_new: not into logs/");
+        CHECK(hosts_parse_new("-oX=y", fo, sizeof fo, nm, sizeof nm, tg, sizeof tg, po, sizeof po,
+                              e3, sizeof e3) == -1, "hosts_parse_new: no options");
+        CHECK(hosts_parse_new("web01:70000", fo, sizeof fo, nm, sizeof nm, tg, sizeof tg, po,
+                              sizeof po, e3, sizeof e3) == -1, "hosts_parse_new: port range");
+    }
+
     /* redaction: secrets hidden, the rest kept */
     Redactor rd;
     char rerr[200];

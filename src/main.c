@@ -7,10 +7,6 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <time.h>
-#ifdef __APPLE__
-#include <mach-o/dyld.h>                    /* _NSGetExecutablePath() */
-#include <stdint.h>
-#endif
 
 #include "config.h"
 #include "datefmt.h"
@@ -1442,24 +1438,6 @@ typedef int (*CmdFn)(const Ctx *c, const Vault *v);
 
 /* ------------------------------------------------------------------- ssh */
 
-/* This program's own path, so cnotes ssh can start it beside the session. */
-static char *self_exe(void)
-{
-    char buf[4096];
-#ifdef __APPLE__
-    uint32_t size = sizeof buf;
-    if (_NSGetExecutablePath(buf, &size) != 0)
-        return xstrdup("cnotes");
-    char *real = realpath(buf, NULL);
-    return real ? real : xstrdup(buf);
-#else
-    ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
-    if (n <= 0)
-        return xstrdup("cnotes");
-    buf[n] = '\0';
-    return xstrdup(buf);
-#endif
-}
 
 /* Runs tmux with `args` (or, with --dry-run, prints the command). */
 static int tmux_do(const Ctx *c, StrVec *args, Buf *out, const char *dry_out)
@@ -1673,15 +1651,15 @@ static int ssh_note_visit(const Vault *v, const Visit *w)
 /* The session's command: ssh_command split into words, then the arguments
  * given. Plain ssh gets -o ConnectTimeout when neither those arguments nor
  * the user's ssh config (as `ssh -G` reports it) set one. */
-static void ssh_argv(const Ctx *c, StrVec *cmd)
+static void ssh_argv(const Ctx *c, const StrVec *args, StrVec *cmd)
 {
     char *words = xstrdup(c->set->ssh_command);
     for (char *t = strtok(words, " \t"); t; t = strtok(NULL, " \t"))
         sv_push(cmd, xstrdup(t));
     free(words);
     size_t given = cmd->len;
-    for (int i = 0; i < c->argc; i++)
-        sv_push(cmd, xstrdup(c->argv[i]));
+    for (size_t i = 0; i < args->len; i++)
+        sv_push(cmd, xstrdup(args->items[i]));
     if (given == 0)
         return;
     const char *prog = strrchr(cmd->items[0], '/');
@@ -1730,10 +1708,10 @@ static const char SSH_WRAPPER[] =
     "press Enter to close this side]' $s; read r; fi";
 
 /* ssh in a new tmux window (inside tmux) or a detached session, inside
- * SSH_WRAPPER. When recording, ssh first waits on `chan` for the recorder.
- * Fills sess and pane. */
-static int ssh_start(const Ctx *c, const Visit *w, int inside, const char *chan,
-                     char sess[64], char pane[64])
+ * SSH_WRAPPER, with `args` after ssh_command. When recording, ssh first
+ * waits on `chan` for the recorder. Fills sess and pane. */
+static int ssh_start(const Ctx *c, const Visit *w, const StrVec *args, int inside,
+                     const char *chan, char sess[64], char pane[64])
 {
     StrVec a = {0};
     sv_push(&a, xstrdup("tmux"));
@@ -1753,7 +1731,7 @@ static int ssh_start(const Ctx *c, const Visit *w, int inside, const char *chan,
     sv_push(&a, xstrdup(w->name));
     sv_push(&a, xstrdup(w->dest));
     StrVec cmd = {0};
-    ssh_argv(c, &cmd);
+    ssh_argv(c, args, &cmd);
     for (size_t i = 0; i < cmd.len; i++)
         sv_push(&a, xstrdup(cmd.items[i]));
     sv_free(&cmd);
@@ -1832,25 +1810,11 @@ static int ssh_record(const Ctx *c, const Visit *w, const char *pane, const char
 
 /* cnotes ssh HOST: note the visit in the host's note, then ssh in tmux with
  * cnotes beside it on that note. */
-static int cmd_ssh(const Ctx *c, const Vault *v)
+/* The rest of cnotes ssh, once the note and ssh's arguments are known. */
+static int ssh_go(const Ctx *c, const Vault *v, Visit *wp, const StrVec *args)
 {
     const Settings *s = c->set;
-    if (c->argc == 0)
-        return ssh_list_hosts(c, v);
-    Visit w = { .dest = c->argv[0] };
-    hosts_name(w.dest, w.name, sizeof w.name);
-    if (w.dest[0] == '-' || !w.name[0] || w.name[0] == '.' || strchr(w.name, '/')) {
-        fprintf(stderr, "cnotes: '%s' is not a host name\n", w.dest);
-        return 2;
-    }
-    char *tv[] = { "tmux", "-V", NULL };
-    if (!c->dry && hosts_run(tv, NULL) != 0) {
-        fprintf(stderr, "cnotes: cnotes ssh runs the session in tmux, which is not installed\n"
-                        "  Fedora/RHEL:   sudo dnf install tmux\n"
-                        "  Debian/Ubuntu: sudo apt install tmux\n");
-        return 1;
-    }
-    join_rel(w.rel, sizeof w.rel, s->ssh_folder, w.name);
+    Visit w = *wp;
     if (c->record >= 0 && c->record != s->ssh_record && settings_locked(s, "ssh_record")) {
         fprintf(stderr, "cnotes: recording is %s by this system's policy (ssh_record in %s)\n",
                 s->ssh_record ? "required" : "turned off", s->policy_path);
@@ -1892,7 +1856,7 @@ static int cmd_ssh(const Ctx *c, const Vault *v)
     if (failed)
         return 1;
 
-    char *exe = self_exe();
+    char *exe = cn_self_exe();
     char *root = realpath(v->root, NULL);
     if (!root)
         root = xstrdup(v->root);
@@ -1900,7 +1864,7 @@ static int cmd_ssh(const Ctx *c, const Vault *v)
     int inside = tmux_env && *tmux_env;
     char chan[64], sess[64], pane[64];
     snprintf(chan, sizeof chan, "cnotes-ssh-%ld", (long)getpid());
-    if (ssh_start(c, &w, inside, chan, sess, pane) != 0) {
+    if (ssh_start(c, &w, args, inside, chan, sess, pane) != 0) {
         free(exe);
         free(root);
         return 1;
@@ -1926,6 +1890,62 @@ static int cmd_ssh(const Ctx *c, const Vault *v)
     fprintf(stderr, "cnotes: cannot attach to tmux\n");
     return 1;
 }
+
+static int cmd_ssh(const Ctx *c, const Vault *v)
+{
+    const Settings *s = c->set;
+    if (c->argc == 0)
+        return ssh_list_hosts(c, v);
+    Visit w = { .dest = c->argv[0] };
+    hosts_name(w.dest, w.name, sizeof w.name);
+    if (w.dest[0] == '-' || !w.name[0] || w.name[0] == '.' || strchr(w.name, '/')) {
+        fprintf(stderr, "cnotes: '%s' is not a host name\n", w.dest);
+        return 2;
+    }
+    char *tv[] = { "tmux", "-V", NULL };
+    if (!c->dry && hosts_run(tv, NULL) != 0) {
+        fprintf(stderr, "cnotes: cnotes ssh runs the session in tmux, which is not installed\n"
+                        "  Fedora/RHEL:   sudo dnf install tmux\n"
+                        "  Debian/Ubuntu: sudo apt install tmux\n");
+        return 1;
+    }
+    /* the host's note, in the hosts folder or one under it (work/web01) */
+    long found = hosts_find(v, s->ssh_folder, w.name);
+    if (found >= 0)
+        snprintf(w.rel, sizeof w.rel, "%s", v->notes[found].rel);
+    else
+        join_rel(w.rel, sizeof w.rel, s->ssh_folder, w.name);
+
+    /* what ssh is given: the arguments typed, or else the note's session */
+    StrVec args = {0};
+    HostSession hs;
+    if (c->argc == 1 && found >= 0 && props_get(&v->notes[found].props, "host")) {
+        char err[600];
+        if (hosts_session(&v->notes[found], w.name, &hs, err, sizeof err) != 0) {
+            fprintf(stderr, "cnotes: %s\n", err);
+            return 2;
+        }
+        const char *prog = strrchr(s->ssh_command, '/');
+        prog = prog ? prog + 1 : s->ssh_command;
+        if (strncmp(prog, "ssh", 3) != 0 || (prog[3] && prog[3] != ' ' && prog[3] != '\t')) {
+            if (hs.port[0] || hs.identity[0] || hs.jump[0]) {
+                fprintf(stderr, "cnotes: %s's port, identity and jump are ssh options, and "
+                        "ssh_command is not ssh\n", w.rel);
+                return 2;
+            }
+        }
+        hosts_session_args(&hs, &args);
+        w.dest = hs.target;
+    } else {
+        for (int i = 0; i < c->argc; i++)
+            sv_push(&args, xstrdup(c->argv[i]));
+    }
+
+    int rc = ssh_go(c, v, &w, &args);
+    sv_free(&args);
+    return rc;
+}
+
 
 static const struct {
     const char *name;

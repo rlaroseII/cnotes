@@ -19,6 +19,8 @@ open(os.path.join(vault, "Server.md"), "w").write(
     + "".join("row %02d\n" % i for i in range(1, 41)) + "\nLinks: [[Other]]\n")
 open(os.path.join(vault, "Other.md"), "w").write("# Other\n")
 open(os.path.join(vault, "Third.md"), "w").write("# Third\n")
+os.makedirs(os.path.join(vault, "hosts"))
+open(os.path.join(vault, "hosts", "web01.md"), "w").write("---\nhost: web01\n---\n# web01\n")
 clip = os.path.join(tmp, "clip.txt")
 conf = os.path.join(tmp, "conf")
 open(conf, "w").write("clipboard = cat > '%s'\n" % clip)
@@ -71,6 +73,14 @@ def find(text, start=0):
             pre = l[:i]
             return sum(2 if ord(ch) > 0x2e7f else 1 for ch in pre), y
     raise SystemExit("not on screen: %r\n%s" % (text, screen()))
+
+def find_in_list(text):
+    """Column and row of `text` in the left list (the first 36 columns)."""
+    for y, l in enumerate(lines()):
+        i = l[:36].find(text)
+        if i >= 0 and y > 0:
+            return i, y
+    raise SystemExit("not in the list: %r\n%s" % (text, screen()))
 
 def reversed_text(y):
     """The reverse-video text on row y."""
@@ -232,6 +242,46 @@ for enc in ("x10", "sgr"):
     check(enc + ": a double-click on a note opens it", edited.strip().endswith("Third.md"), edited)
     if os.path.exists(os.path.join(tmp, "edited")):
         os.remove(os.path.join(tmp, "edited"))
+    # right-click a note in the list: its menu
+    key("Escape", 0.2)
+    x, y = find_in_list("Third")
+    mouse(2, x, y)
+    mouse(2, x, y, release=True)
+    time.sleep(0.4)
+    s = screen()
+    check(enc + ": right-click on a note opens its menu", "Read" in s and "Edit" in s and
+          "Rename" in s and "Delete" in s and "Connect" not in s, s)
+    check(enc + ": and selects that note", "Third" in lines()[0][36:], lines()[0])
+    key("Escape", 0.3)
+    check(enc + ": Esc closes it", "Rename" not in screen(), screen())
+    mouse(2, x, y)
+    mouse(2, x, y, release=True)
+    time.sleep(0.4)
+    mx, my = find("Rename")
+    click(mx, my)
+    time.sleep(0.4)
+    check(enc + ": clicking Rename does it", "Rename 'Third'" in screen(), screen())
+    key("Escape", 0.3)
+    mouse(2, x, y)
+    mouse(2, x, y, release=True)
+    time.sleep(0.4)
+    click(100, 30)
+    time.sleep(0.3)
+    check(enc + ": a click elsewhere closes it, doing nothing",
+          "Rename" not in screen() and "Delete '" not in screen(), screen())
+    hx, hy = find_in_list("web01")
+    mouse(2, hx, hy)
+    mouse(2, hx, hy, release=True)
+    time.sleep(0.4)
+    menu = [l for l in lines() if "Connect" in l or "Read" in l]
+    check(enc + ": a host note's menu starts with Connect",
+          len(menu) == 2 and "Connect" in menu[0], menu)
+    key("Down", 0.2)
+    key("Enter", 0.6)
+    check(enc + ": keys work in it (Down, Enter: Read, into the note)",
+          "Connect" not in screen() and "\u2190 back" in status(), status())
+    key("Escape", 0.2)
+    key("Escape", 0.2)
     key("Escape", 0.2)
     key("C-c", 0.6)
     gone = "m:" not in tm("list-sessions")

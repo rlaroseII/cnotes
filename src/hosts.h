@@ -17,8 +17,41 @@
 void hosts_name(const char *dest, char *out, size_t n);
 
 /* Host names from an ssh config file (Host lines, without patterns) and
- * from the notes in `folder` (not its subfolders), sorted, no repeats. */
+ * from the host notes in `folder` and its subfolders (not logs/), sorted,
+ * no repeats. */
 void hosts_list(const char *ssh_config, const Vault *v, const char *folder, StrVec *out);
+
+/* A saved session: how to reach a host, from its note's properties
+ * (host: [user@]host, user:, port:, identity:, jump:). A vault may come
+ * from someone else, so every value is checked: host and user names of
+ * letters, digits and . _ - (and : [ ] for IPv6), a port number, a key file
+ * without control characters; none may start with '-', and they reach ssh
+ * as separate arguments, never through a shell, so a note cannot add an
+ * ssh option (such as ProxyCommand) or a command. */
+typedef struct {
+    char target[300];       /* [user@]host, as ssh takes it */
+    char port[8];           /* "" for ssh's default */
+    char identity[1024];    /* a key file, or "" */
+    char jump[600];         /* ProxyJump: [user@]host[:port],... or "" */
+} HostSession;
+
+/* Is `n` a host note: in `folder` or a subfolder (other than logs/, where
+ * recordings go), with a host property? */
+int hosts_is_session(const Note *n, const char *folder);
+/* The host note called `name` in `folder` or its subfolders, or -1. */
+long hosts_find(const Vault *v, const char *folder, const char *name);
+/* `n`'s session (`name` is the host when the note has no host property).
+ * 0, or -1 with a message saying which value is not allowed. */
+int hosts_session(const Note *n, const char *name, HostSession *s, char *err, size_t errlen);
+/* ssh's arguments for it: -p, -i, -J as set, then the target. */
+void hosts_session_args(const HostSession *s, StrVec *out);
+/* Is "[user@]host" allowed as a target? */
+int hosts_target_ok(const char *t);
+/* Splits what someone types for a new session, "[folder/][user@]host[:port]",
+ * into the note's folder (under the hosts folder; may be ""), the host's
+ * name, the target and the port. 0, or -1 with a message. */
+int hosts_parse_new(const char *in, char *folder, size_t fn, char *name, size_t nn,
+                    char *target, size_t tn, char *port, size_t pn, char *err, size_t errlen);
 
 /* `text` with the frontmatter property `name` set to `value` (replacing
  * it, or adding it, or adding frontmatter). Caller frees. */
@@ -63,6 +96,8 @@ void logclean_end(LogClean *c, Buf *out);                            /* the rest
  * discarded; stderr is discarded. Returns its exit status, -1 if it could
  * not run. */
 int hosts_run(char *const argv[], Buf *out);
+/* hosts_run that also collects what the program writes to stderr. */
+int hosts_run_all(char *const argv[], Buf *out);
 
 /* Quotes `s` for sh: 'it'\''s'. */
 void hosts_shell_quote(Buf *b, const char *s);

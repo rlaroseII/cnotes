@@ -27,7 +27,7 @@ void key_agenda(App *a, int ch)
     case '\n': case KEY_ENTER:
         if (a->agsel < a->agenda.len) {
             size_t note = a->agenda.items[a->agsel].note;
-            a->tagview = 0;
+            a->tagview = a->sessview = 0;
             a->query[0] = '\0';
             refilter(a);
             select_note(a, note);
@@ -63,6 +63,14 @@ static int prompt_key(char *buf, size_t cap, int ch)
     return 0;
 }
 
+/* In S, the preview shows the host note under the bar, if it has one. */
+static void show_session(App *a)
+{
+    const Session *s = session_cur(a);
+    if (s && s->note >= 0)
+        select_note(a, (size_t)s->note);
+}
+
 static void move_selection(App *a, int delta)
 {
     size_t *sel, count;
@@ -74,6 +82,9 @@ static void move_selection(App *a, int delta)
         if (a->trashview) {
             sel = &a->trsel;
             count = a->trash.len;
+        } else if (a->sessview) {
+            sel = &a->sesssel;
+            count = a->nsess;
         } else if (a->propview) {
             sel = &a->prsel;
             count = a->propnames.len;
@@ -94,6 +105,8 @@ static void move_selection(App *a, int delta)
         *sel = *sel + (size_t)delta < count ? *sel + (size_t)delta : count - 1;
     if (a->focus == FOCUS_LIST && a->trashview)
         trash_load(a);
+    else if (a->focus == FOCUS_LIST && a->sessview)
+        show_session(a);
     else if (a->focus == FOCUS_LIST && !a->tagview && !a->propview)
         recompute(a);
 }
@@ -119,7 +132,7 @@ void key_switch(App *a, int ch)
         a->mode = MODE_NORMAL;
         if (a->swsel < a->sw.len) {
             size_t idx = a->sw.items[a->swsel];
-            a->tagview = 0;
+            a->tagview = a->sessview = 0;
             a->query[0] = '\0';
             refilter(a);
             select_note(a, idx);
@@ -236,7 +249,11 @@ void key_prompt(App *a, int ch)
             goto_lines(a, a->input);
         return;
     }
-    if (m == MODE_NEW) {
+    if (m == MODE_NEW && a->newsess) {
+        a->newsess = 0;
+        if (r == 1 && a->input[0])
+            session_create(a, a->input);
+    } else if (m == MODE_NEW) {
         if (r == 1 && open_or_create(a, a->input) && current(a))
             edit_note(a, current(a));
         a->tpl[0] = '\0';
@@ -276,10 +293,11 @@ static void enter_preview(App *a, int zoom)
     cursor_to_top(a);
 }
 
-/* Opens a text prompt: search, new note, :lines. */
+/* Opens a text prompt: search, new note (in S: a new session), :lines. */
 static void start_prompt(App *a, int mode)
 {
     a->mode = mode;
+    a->newsess = mode == MODE_NEW && a->sessview && a->focus == FOCUS_LIST;
     a->tabbing = 0;
     a->tabhint[0] = '\0';
     if (mode == MODE_SEARCH)
@@ -348,15 +366,22 @@ static void ask_rename(App *a)
 /* t, p, T: the tag, property and trash lists, each on and off. */
 static void toggle_view(App *a, int ch)
 {
-    int *v = ch == 't' ? &a->tagview : ch == 'p' ? &a->propview : &a->trashview;
-    int on = !*v;
-    a->tagview = a->propview = a->trashview = 0;
+    int *v = ch == 't' ? &a->tagview : ch == 'p' ? &a->propview
+           : ch == 'S' ? &a->sessview : &a->trashview;
+    int on = !*v, was_trash = a->trashview;
+    a->tagview = a->propview = a->trashview = a->sessview = 0;
     *v = on;
     a->focus = FOCUS_LIST;
     if (ch == 'T' && on)
         trash_refresh(a);
-    else if (ch == 'T')
+    else if (was_trash)
         recompute(a);
+    if (ch == 'S' && on) {
+        sessions_load(a);
+        show_session(a);
+        if (!a->nsess)
+            snprintf(a->msg, sizeof a->msg, "no sessions yet: n adds one (or cnotes ssh HOST)");
+    }
 }
 
 /* Esc: leave the trash, property or tag list, else clear the filter. */
@@ -365,6 +390,8 @@ static void key_escape(App *a)
     if (a->trashview) {
         a->trashview = 0;
         recompute(a);
+    } else if (a->sessview) {
+        a->sessview = 0;
     } else if (a->propview) {
         a->propview = 0;
     } else if (a->tagview) {
@@ -427,13 +454,18 @@ int key_normal(App *a, int ch)
     case 'D':                  key_delete(a); break;
     case 'R':                  ask_rename(a); break;
     case 'L':                  link_mention(a); break;
-    case 't': case 'p': case 'T': toggle_view(a, ch); break;
+    case 't': case 'p': case 'T': case 'S': toggle_view(a, ch); break;
+    case 'C':                  connect_session(a); break;
     case 'u':                  undo_delete(a); break;
     case 'd':                  open_daily(a); break;
     case 'c':                  capture_screen(a); break;
     case 27:                   key_escape(a); break;
     case 'e':
-        if (current(a))
+        if (a->sessview && a->focus == FOCUS_LIST && !session_note(a))
+            snprintf(a->msg, sizeof a->msg, "no note for this host yet: C connects and makes one");
+        else if (a->sessview && a->focus == FOCUS_LIST)
+            edit_note(a, session_note(a));
+        else if (current(a))
             edit_note(a, current(a));
         break;
     case '!':
@@ -473,7 +505,7 @@ int key_normal(App *a, int ch)
         a->mode = MODE_AGENDA;
         break;
     case 'r':
-        reload(a, current(a) ? current(a)->rel : NULL);
+        reload(a, current(a) ? current(a)->rel : NULL);     /* (and S's list) */
         snprintf(a->msg, sizeof a->msg, "reloaded %zu notes", a->vault.count);
         break;
     }

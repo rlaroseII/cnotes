@@ -784,6 +784,47 @@ Anything you would type after `ssh` works: `cnotes ssh ann@web01`, or
 `cnotes ssh` on its own lists the hosts it knows, from `~/.ssh/config` and
 from your host notes, and `Tab` completes them on the command line.
 
+### Saved sessions: connect from inside cnotes
+
+You don't have to go back to the shell to connect. Every host note is a
+saved session, and cnotes can connect to it for you:
+
+- Press `S` for **Sessions**: every host you have a note for, and every host
+  in `~/.ssh/config`, the one you used last at the top. A `●` marks hosts
+  open in a tmux window right now; the bottom line shows where the one
+  under the bar connects. `Enter` (or a double-click) connects.
+- `C` (capital: "big C to Connect") does the same from any list: put the
+  bar on a host note and press it.
+- With the mouse on, **right-click** a note in the list for a menu: Connect
+  (on a host note), Read, Edit, Rename, Delete.
+- `n` in Sessions saves a new one: type `admin@web01:2222`, or
+  `work/admin@web01:2222` to put it in a `work` folder.
+
+To remember how to reach a host, give its note properties (`e` in Sessions
+opens it):
+
+```markdown
+---
+host: admin@10.0.0.5
+port: 2222
+identity: ~/.ssh/work_ed25519
+jump: bastion.corp
+---
+```
+
+`host` is who and where (the note can be called something friendlier, like
+`web01`), `identity` is the key file, and `jump` a host to go through
+first. Passwords never go in notes: use a key (`ssh-keygen`, then
+`ssh-copy-id`) or ssh-agent. Because a vault might come from someone
+else, cnotes checks these values before ssh sees them: a note that tries to
+sneak an ssh option in (say `host: -oProxyCommand=...`) is refused with a
+message naming the note.
+
+If cnotes is running inside tmux (for example beside another session),
+connecting opens a new tmux window and takes you there; your first window
+stays as it was (`Ctrl-b` and a number switches windows). Outside tmux, the
+session takes over the terminal and cnotes comes back when you log out.
+
 tmux keys you will want: `Ctrl-b` then an arrow moves between the two sides,
 and `Ctrl-b z` makes one side fill the window (again to go back). For the
 mouse, put `set -g mouse on` in `~/.tmux.conf`: then a click moves between the

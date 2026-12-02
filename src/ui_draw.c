@@ -33,7 +33,8 @@ static const char *const HELP[] = {
     "  PgUp, PgDn       scroll the preview",
     "  mouse            click: select; double-click: open; wheel: scroll; in the",
     "                   text, drag copies exactly what it covers, double-click a word",
-    "                   (Shift+drag: your terminal's own selection)",
+    "                   (Shift+drag: your terminal's own selection); right-click",
+    "                   a note in the list: Connect, Read, Edit, Rename, Delete",
     "  Ctrl-C           copy what is selected (right-click too); nothing: quit",
     "  o, Ctrl-P        quick switcher: type to fuzzy-find a note",
     "  Enter            notes: edit   backlinks: jump   links: follow",
@@ -51,7 +52,10 @@ static const char *const HELP[] = {
     "  D                delete (moves it to the vault's .trash folder)",
     "  r                reload from disk",
     "  q                quit",
-    "SSH (cnotes ssh HOST)",
+    "SSH",
+    "  S                sessions: every saved host, last used first; Enter",
+    "                   connects, e edits its settings, n saves a new one",
+    "  C                connect to the host note under the bar (from any list)",
     "  c                capture the session's screen into the host's note",
     "  !                in the note's text: run the command block under the bar",
     "                   (or the selected lines) in the session, after asking",
@@ -458,6 +462,20 @@ static const char *label_prop(const App *a, size_t i, int *style)
     return buf;
 }
 
+static const char *label_sess(const App *a, size_t i, int *style)
+{
+    static char buf[700];
+    const Session *s = &a->sess[i];
+    char age[32] = "";
+    if (s->last)
+        age_of(s->last, age, sizeof age);
+    snprintf(buf, sizeof buf, "%s%s%s%s%s%s", s->live ? "\xE2\x97\x8F " : "  ",
+             s->folder, s->folder[0] ? "/" : "", s->name, age[0] ? "  " : "", age);
+    if (s->note < 0)
+        *style = STYLE_ATTACH;              /* (dim: no note yet) */
+    return buf;
+}
+
 static void draw_pane(const App *a, int y, int x, int w, int h, const char *title,
                       size_t count, size_t sel, int focused, LabelFn label)
 {
@@ -772,12 +790,16 @@ static void draw_input(const App *a, int rows, int cols, int *cy, int *cx)
             snprintf(info, sizeof info, "%zu note%s link%s here; %s updated.", a->delback,
                      a->delback == 1 ? "" : "s", a->delback == 1 ? "s" : "",
                      a->delback == 1 ? "its link will be" : "their links will be");
+    } else if (a->newsess) {
+        snprintf(title, sizeof title, " New session ");
     } else if (a->tpl[0]) {
         snprintf(title, sizeof title, " New note from %s ", a->tpl);
     } else {
         snprintf(title, sizeof title, " New note ");
     }
-    if (a->mode == MODE_NEW)
+    if (a->mode == MODE_NEW && a->newsess)
+        snprintf(info, sizeof info, "user@host, with :port or a folder/ if you like (work/admin@web01:2222)");
+    else if (a->mode == MODE_NEW)
         snprintf(info, sizeof info, "Title, or folder/title (Tab: folders). An existing note opens.");
     if (a->tabhint[0])
         snprintf(info, sizeof info, "Tab: %s", a->tabhint);
@@ -869,6 +891,8 @@ static void draw_left(const App *a, int rows, const Layout *L)
     int f = a->focus == FOCUS_LIST, h = rows - 1;
     if (a->trashview)
         draw_pane(a, 0, 0, L->lw, h, "Trash", a->trash.len, a->trsel, f, label_trash);
+    else if (a->sessview)
+        draw_pane(a, 0, 0, L->lw, h, "Sessions", a->nsess, a->sesssel, f, label_sess);
     else if (a->propview)
         draw_pane(a, 0, 0, L->lw, h, "Properties", a->propnames.len, a->prsel, f, label_prop);
     else if (a->tagview)
@@ -1022,6 +1046,11 @@ static void status_text(const App *a, char *bar, size_t n)
                  "z full screen  \xE2\x86\x90 back  Enter edit");
     else if (a->trashview && a->focus == FOCUS_LIST)
         snprintf(bar, n, " trash: Enter put back  D delete for good  Esc back to notes");
+    else if (a->sessview && a->focus == FOCUS_LIST && session_cur(a))
+        snprintf(bar, n, " %s  \xC2\xB7  Enter connect  e edit  n new  r refresh  Esc back",
+                 session_cur(a)->where);
+    else if (a->sessview && a->focus == FOCUS_LIST)
+        snprintf(bar, n, " sessions: n adds one  Esc back");
     else if (a->propview && a->focus == FOCUS_LIST)
         snprintf(bar, n, " properties: Enter notes with it  R rename it everywhere  Esc back");
     else if (a->focus == FOCUS_BACK && a->bsel >= a->back.len && a->ment.len)
@@ -1069,6 +1098,7 @@ static void draw_overlay(App *a, const char *bar, int rows, int cols, int *cy, i
     case MODE_AGENDA: draw_agenda(a, rows, cols); break;
     case MODE_DELETE: draw_delete(a, rows, cols); break;
     case MODE_RUN:    draw_run(a, rows, cols); break;
+    case MODE_MENU:   draw_menu(a, rows, cols); break;
     }
 }
 

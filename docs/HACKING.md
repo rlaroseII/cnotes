@@ -47,9 +47,9 @@ for the current `a.mode` handles it. Nothing is drawn anywhere else, so
 | `ui_draw.c` | Everything drawn: `draw` and its parts, `draw_preview`'s Markdown styling, panes, boxes, the help screen (`HELP`), the status line |
 | `ui_preview.c` | Reading in the preview: wrapping and positions (`wrap_row`, `wrap_pos`, `text_at`), scrolling, the cursor bar, `:5-15`, selections and kept chunks, copying |
 | `ui_keys.c` | Prompts with Tab completion, the switcher, the template picker, the task list, and `key_normal` with one small function per bigger key |
-| `ui_mouse.c` | Mouse reports: where one landed (`mouse_spot`), the wheel, selecting text, clicks in panes |
+| `ui_mouse.c` | Mouse reports: where one landed (`mouse_spot`), the wheel, selecting text, clicks in panes, the right-click menu (`MODE_MENU`: each item presses a key through `key_normal`) |
 | `ui_notes.c` | Actions on notes: open in the editor, create, follow links, rename, delete and undo, daily notes, tasks, the clipboard |
-| `ui_ssh.c` | Beside a `cnotes ssh` session: `c` captures, `!` runs a block after showing it |
+| `ui_ssh.c` | Beside a `cnotes ssh` session: `c` captures, `!` runs a block after showing it; connecting from the UI (`C`, the Sessions view `S`) by running `cnotes ssh NAME`, and `n` there |
 
 `ui_app.h` declares only what one of these files calls in another; the
 rest stays `static` in its file. `ui.h` is all that `main.c` sees.

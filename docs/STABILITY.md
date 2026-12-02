@@ -34,7 +34,8 @@ changelog, never in a patch release.
 **Your notes.** cnotes reads and writes plain Markdown that Obsidian also
 reads. What it writes into notes keeps its format: `[[links]]` or
 Markdown links (as `link_style` says), frontmatter properties, task
-lines with `[due:: ]` and `[repeat:: ]`, host notes and their dated visits,
+lines with `[due:: ]` and `[repeat:: ]`, host notes (their `host`, `user`,
+`port`, `identity`, `jump` and `last_connected` properties) and their dated visits,
 `.trash/`. A newer cnotes always reads what an older one wrote.
 
 **Environment variables.** `CNOTES_VAULT`, `CNOTES_CONFIG`,

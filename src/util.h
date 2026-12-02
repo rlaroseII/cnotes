@@ -93,6 +93,10 @@ void fsync_dirs_of(const char *const *paths, size_t n);
  * the drive's cache, so this asks for F_FULLFSYNC where there is one. */
 int cn_fsync(int fd);
 
+/* This program's own path (to start it again: cnotes ssh beside a session,
+ * the UI connecting to one); "cnotes" if it cannot tell. Caller frees. */
+char *cn_self_exe(void);
+
 /* Flushes the folder that holds `path` to disk, so a file just created,
  * renamed or removed there stays that way after a power cut (the file's own
  * data being on disk is not enough). 0, or -1; filesystems that cannot do

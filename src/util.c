@@ -4,6 +4,10 @@
 #include "casefold.h"
 
 #include <ctype.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>                    /* _NSGetExecutablePath() */
+#include <stdint.h>
+#endif
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -267,6 +271,25 @@ char *write_file_stage(const char *path_in, const char *data, size_t len)
         return NULL;
     }
     return tmp;
+}
+
+/* This program's own path, so cnotes ssh can start it beside the session. */
+char *cn_self_exe(void)
+{
+    char buf[4096];
+#ifdef __APPLE__
+    uint32_t size = sizeof buf;
+    if (_NSGetExecutablePath(buf, &size) != 0)
+        return xstrdup("cnotes");
+    char *real = realpath(buf, NULL);
+    return real ? real : xstrdup(buf);
+#else
+    ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
+    if (n <= 0)
+        return xstrdup("cnotes");
+    buf[n] = '\0';
+    return xstrdup(buf);
+#endif
 }
 
 int cn_fsync(int fd)

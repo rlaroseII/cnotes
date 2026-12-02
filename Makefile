@@ -163,6 +163,7 @@ coverage:
 	CNOTES_NO_BUILD=1 sh tests/test_policy.sh
 	-python3 tests/drive_tui.py
 	-python3 tests/test_access.py
+	-python3 tests/test_sessions.py
 	-python3 tests/test_ssh.py
 	-python3 tests/test_mouse.py
 	@gcov -n -o src $(SRC) 2>/dev/null | awk '/^File/{f=$$2; next} /^Lines/ && f {print f, $$2, $$3, $$4; f=""}' | \

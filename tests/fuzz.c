@@ -47,6 +47,8 @@ static const char *const SEEDS[] = {
     "# M\n[b](B.md) [b2](./B.md#Part) [up](../B.md) [top](/B.md#%5Eblk) [enc](B%20x%zz.md)\n"
     "[ang](<B.md#Part> \"title\") ![](B.md#Part)\n![e](<A.md>)\n[w](https://x.org/B.md) "
     "[a [n] b](B.md) - [x] (done) \\[no](B.md) [r][ref]\n[ref]: B.md\n",
+    "---\nhost: admin@10.0.0.5\nuser: ann\nport: 2222\nidentity: ~/.ssh/k\n"
+    "jump: gw,ops@b:2200\nlast_connected: 2026-12-01T10:00\n---\n# web01\n",
 };
 #define NSEEDS (sizeof SEEDS / sizeof SEEDS[0])
 
@@ -167,6 +169,36 @@ static void run_text(const char *t)
     sv_free(&parts);
     PropVec pv = {0};
     props_parse(t, t + n, 1, &pv);
+    {                                       /* a saved session: never an option */
+        Note hn;
+        memset(&hn, 0, sizeof hn);
+        hn.rel = "hosts/x";
+        hn.props = pv;
+        HostSession hs;
+        char e[300];
+        if (hosts_session(&hn, "x", &hs, e, sizeof e) == 0) {
+            StrVec av = {0};
+            hosts_session_args(&hs, &av);
+            for (size_t i = 0; i < av.len; i++) {
+                int flag = !strcmp(av.items[i], "-p") || !strcmp(av.items[i], "-i") ||
+                           !strcmp(av.items[i], "-J");
+                if (flag)
+                    i++;                    /* its value follows */
+                else if (av.items[i][0] == '-' || !hosts_target_ok(av.items[i]))
+                    abort();                /* the target could be read as an option */
+                if (flag && (i >= av.len || av.items[i][0] == '-'))
+                    abort();
+            }
+            sv_free(&av);
+        }
+        char fo[100], nm[100], tg[300], po[8];
+        char line[120];
+        snprintf(line, sizeof line, "%.100s", t);
+        if (hosts_parse_new(line, fo, sizeof fo, nm, sizeof nm, tg, sizeof tg, po, sizeof po,
+                            e, sizeof e) == 0 &&
+            (!hosts_target_ok(tg) || strstr(fo, "..") || fo[0] == '/' || nm[0] == '-'))
+            abort();
+    }
     props_get(&pv, "tags");
     props_free(&pv);
     free(links_clean_target(t, n < 200 ? n : 200));

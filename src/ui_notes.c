@@ -99,7 +99,7 @@ int open_or_create(App *a, const char *raw)
         return 0;
     }
     a->query[0] = '\0';
-    a->tagview = 0;
+    a->tagview = a->sessview = 0;
     reload(a, idx >= 0 ? a->vault.notes[idx].rel : rel);
     free(name);
     return 1;
@@ -374,7 +374,7 @@ void open_daily(App *a)
         snprintf(a->msg, sizeof a->msg, "daily note: %s", err);
         return;
     }
-    a->tagview = 0;
+    a->tagview = a->sessview = 0;
     a->query[0] = '\0';
     reload(a, rel);
     if (current(a))
@@ -589,7 +589,9 @@ void activate(App *a)
             edit_note(a, n);
         break;
     case FOCUS_LIST:
-        if (a->trashview) {                 /* Enter on a deleted note: put it back */
+        if (a->sessview) {                  /* Enter on a session connects */
+            connect_session(a);
+        } else if (a->trashview) {          /* Enter on a deleted note: put it back */
             const TrashItem *t = trash_cur(a);
             if (t) {
                 snprintf(a->delname, sizeof a->delname, "%s", t->rel);

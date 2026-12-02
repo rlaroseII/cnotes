@@ -4,6 +4,26 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added (saved SSH sessions)
+- Every host note is a saved session, connected to from inside cnotes:
+  `S` lists them (host notes and `~/.ssh/config` hosts, last used first,
+  with their folders and a mark on those open now), `Enter` or `C`
+  (Shift+C, from any list) connects, `e` edits the settings, `n` saves a
+  new one from `[folder/][user@]host[:port]`. Inside tmux, connecting
+  opens a new window; outside, the session takes the terminal and cnotes
+  comes back after.
+- A host note remembers how to connect: `host`, `user`, `port`,
+  `identity` (key file) and `jump` properties, used by `cnotes ssh NAME`
+  too. Each value is checked (names of letters, digits and `. _ -`, a port
+  number, a key file; none starting with `-`) and passed to ssh as its own
+  argument, so a shared vault cannot slip in an ssh option such as
+  ProxyCommand; a bad value stops the connection and names the note.
+- Host notes may live in folders under the hosts folder
+  (`hosts/work/web01`); cnotes ssh finds them by name.
+- Right-click a note in the list (mouse on) for a menu: Connect (host
+  notes), Read, Edit, Rename, Delete, each showing its key. Right-click in
+  the note's text still copies.
+
 ### Added
 - Packages: an RPM spec, Debian packaging, an Arch PKGBUILD and a Homebrew
   formula (`packaging/`). Tagged releases are built by a workflow that
