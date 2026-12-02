@@ -178,10 +178,15 @@ static void run_text(const char *t)
         char e[300];
         if (hosts_session(&hn, "x", &hs, e, sizeof e) == 0) {
             StrVec av = {0};
-            hosts_session_args(&hs, &av);
+            if (hs.proto == PROTO_SSH)
+                hosts_session_args(&hs, &av);
+            else
+                hosts_sftp_args(&hs, &av);
             for (size_t i = 0; i < av.len; i++) {
-                int flag = !strcmp(av.items[i], "-p") || !strcmp(av.items[i], "-i") ||
-                           !strcmp(av.items[i], "-J");
+                int flag = !strcmp(av.items[i], "-p") || !strcmp(av.items[i], "-P") ||
+                           !strcmp(av.items[i], "-i") || !strcmp(av.items[i], "-J");
+                if (!strcmp(av.items[i], "-X"))
+                    continue;
                 if (flag)
                     i++;                    /* its value follows */
                 else if (av.items[i][0] == '-' || !hosts_target_ok(av.items[i]))
@@ -190,13 +195,38 @@ static void run_text(const char *t)
                     abort();
             }
             sv_free(&av);
+            static const char *tools[] = { "telnet", "picocom", "minicom", "screen",
+                                           "xfreerdp", "remmina", "vncviewer" };
+            for (size_t k = 0; hs.proto != PROTO_SSH && k < sizeof tools / sizeof *tools; k++) {
+                StrVec cv = {0};
+                if (hosts_session_command(&hs, tools[k], &cv, e, sizeof e) == 0)
+                    for (size_t i = 1; i < cv.len; i++) {
+                        const char *w = cv.items[i];   /* only cnotes's own flags */
+                        if (w[0] == '-' && strcmp(w, "-l") && strcmp(w, "-b") &&
+                            strcmp(w, "-D") && strcmp(w, "-c"))
+                            abort();
+                        if (w[0] == '-')
+                            i++;
+                        if (i < cv.len && cv.items[i][0] == '-')
+                            abort();        /* a value that reads as an option */
+                        if (i < cv.len && strpbrk(cv.items[i], " \t\n;$`|&<>'\"\\"))
+                            abort();
+                    }
+                sv_free(&cv);
+            }
+            char where[700];
+            hosts_session_where(&hs, where, sizeof where);
+            for (const char *q = where; *q; q++)
+                if ((unsigned char)*q < 0x20)
+                    abort();                /* (shown on screen and in notes) */
         }
-        char fo[100], nm[100], tg[300], po[8];
+        NewSession ns;
         char line[120];
         snprintf(line, sizeof line, "%.100s", t);
-        if (hosts_parse_new(line, fo, sizeof fo, nm, sizeof nm, tg, sizeof tg, po, sizeof po,
-                            e, sizeof e) == 0 &&
-            (!hosts_target_ok(tg) || strstr(fo, "..") || fo[0] == '/' || nm[0] == '-'))
+        if (hosts_parse_new(line, &ns, e, sizeof e) == 0 &&
+            ((ns.proto != PROTO_SERIAL && !hosts_target_ok(ns.target)) ||
+             strstr(ns.folder, "..") || ns.folder[0] == '/' || ns.name[0] == '-' ||
+             (ns.proto == PROTO_SERIAL && strncmp(ns.device, "/dev/", 5))))
             abort();
     }
     props_get(&pv, "tags");

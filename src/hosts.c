@@ -32,7 +32,8 @@ static int in_hosts(const char *rel, const char *folder)
 
 int hosts_is_session(const Note *n, const char *folder)
 {
-    return in_hosts(n->rel, folder) && props_get(&n->props, "host") != NULL;
+    return in_hosts(n->rel, folder) && (props_get(&n->props, "host") ||
+           props_get(&n->props, "device") || props_get(&n->props, "protocol"));
 }
 
 long hosts_find(const Vault *v, const char *folder, const char *name)
@@ -40,12 +41,27 @@ long hosts_find(const Vault *v, const char *folder, const char *name)
     long found = -1;
     for (size_t i = 0; i < v->count; i++)
         if (in_hosts(v->notes[i].rel, folder) && str_ieq(v->notes[i].title, name)) {
-            if (props_get(&v->notes[i].props, "host"))
+            if (hosts_is_session(&v->notes[i], folder))
                 return (long)i;             /* one with settings first */
             if (found < 0)
                 found = (long)i;
         }
     return found;
+}
+
+static const char *const PROTO_NAMES[PROTO_COUNT] = { "ssh", "telnet", "serial", "rdp", "vnc" };
+
+const char *hosts_proto_name(int proto)
+{
+    return proto >= 0 && proto < PROTO_COUNT ? PROTO_NAMES[proto] : "?";
+}
+
+int hosts_proto_parse(const char *s)
+{
+    for (int i = 0; i < PROTO_COUNT; i++)
+        if (str_ieq(s, PROTO_NAMES[i]))
+            return i;
+    return -1;
 }
 
 /* Letters, digits and . _ - (and, for hosts, : [ ] for IPv6), not starting
@@ -72,21 +88,69 @@ int hosts_target_ok(const char *t)
     return name_ok(h, strlen(h), 253, 1);
 }
 
+/* A port: digits only, 1-65535. Writes it without leading zeros. */
+static int port_ok(const char *p, char *out, size_t n)
+{
+    size_t l = strlen(p);
+    if (!l || l > 5 || strspn(p, "0123456789") != l)
+        return 0;
+    long v = atol(p);
+    if (v < 1 || v > 65535)
+        return 0;
+    snprintf(out, n, "%ld", v);
+    return 1;
+}
+
+/* A serial device: /dev/ then letters, digits and . _ - / : + (so
+ * /dev/ttyUSB0, /dev/serial/by-id/usb-FTDI_...-if00-port0, /dev/cu.usbserial),
+ * with no empty, "." or ".." parts. */
+static int device_ok(const char *d)
+{
+    size_t l = strlen(d);
+    if (l < 6 || l >= 256 || strncmp(d, "/dev/", 5) != 0)
+        return 0;
+    for (const char *p = d + 5; *p; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (!isalnum(c) && !strchr("._-/:+", c))
+            return 0;
+    }
+    for (const char *p = d + 4; *p; ) {     /* each part after a '/' */
+        const char *e = strchr(p + 1, '/');
+        size_t n = e ? (size_t)(e - p - 1) : strlen(p + 1);
+        if (n == 0 || (n == 1 && p[1] == '.') || (n == 2 && p[1] == '.' && p[2] == '.') ||
+            p[1] == '-')
+            return 0;
+        if (!e)
+            break;
+        p = e;
+    }
+    return 1;
+}
+
+/* A baud rate: digits, 50 to 4000000. */
+static int baud_ok(const char *b)
+{
+    size_t l = strlen(b);
+    if (!l || l > 7 || strspn(b, "0123456789") != l)
+        return 0;
+    long v = atol(b);
+    return v >= 50 && v <= 4000000;
+}
+
 /* A jump list: [user@]host[:port] items, comma-separated. */
 static int jump_ok(const char *j)
 {
     for (const char *p = j; ; ) {
         const char *e = strchr(p, ',');
         size_t n = e ? (size_t)(e - p) : strlen(p);
-        char item[300];
+        char item[300], port[8];
         if (n == 0 || n >= sizeof item)
             return 0;
         memcpy(item, p, n);
         item[n] = '\0';
         char *colon = strrchr(item, ':');   /* a port, if digits follow it */
         if (colon && colon[1] && strspn(colon + 1, "0123456789") == strlen(colon + 1)) {
-            long port = atol(colon + 1);
-            if (port < 1 || port > 65535)
+            if (!port_ok(colon + 1, port, sizeof port))
                 return 0;
             *colon = '\0';
         }
@@ -108,9 +172,32 @@ static const char *one_value(const Note *n, const char *key)
 int hosts_session(const Note *n, const char *name, HostSession *s, char *err, size_t errlen)
 {
     memset(s, 0, sizeof *s);
+    const char *proto = one_value(n, "protocol");
+    s->proto = *proto ? hosts_proto_parse(proto) : PROTO_SSH;
+    if (s->proto < 0) {
+        snprintf(err, errlen, "%s: protocol '%s' is not ssh, telnet, serial, rdp or vnc",
+                 n->rel, proto);
+        return -1;
+    }
+    if (s->proto == PROTO_SERIAL) {
+        const char *dev = one_value(n, "device"), *baud = one_value(n, "baud");
+        if (!device_ok(dev)) {
+            snprintf(err, errlen, "%s: device '%s' is not a serial device (/dev/ttyUSB0, "
+                     "/dev/serial/by-id/...)", n->rel, dev);
+            return -1;
+        }
+        if (*baud && !baud_ok(baud)) {
+            snprintf(err, errlen, "%s: baud '%s' is not a baud rate (such as 9600 or 115200)",
+                     n->rel, baud);
+            return -1;
+        }
+        snprintf(s->device, sizeof s->device, "%s", dev);
+        snprintf(s->baud, sizeof s->baud, "%s", *baud ? baud : "9600");
+        return 0;
+    }
     const char *host = one_value(n, "host"), *user = one_value(n, "user");
     const char *port = one_value(n, "port"), *key = one_value(n, "identity");
-    const char *jump = one_value(n, "jump");
+    const char *jump = one_value(n, "jump"), *x11 = one_value(n, "x11");
     if (!*host)
         host = name;
     if (*user && !strchr(host, '@'))
@@ -122,13 +209,19 @@ int hosts_session(const Note *n, const char *name, HostSession *s, char *err, si
                  n->rel, s->target);
         return -1;
     }
-    if (*port) {
-        long pv = strspn(port, "0123456789") == strlen(port) && strlen(port) <= 5 ? atol(port) : 0;
-        if (pv < 1 || pv > 65535) {
-            snprintf(err, errlen, "%s: port '%s' is not a port number (1-65535)", n->rel, port);
-            return -1;
-        }
-        snprintf(s->port, sizeof s->port, "%ld", pv);
+    const char *at = strchr(s->target, '@');
+    snprintf(s->host, sizeof s->host, "%.255s", at ? at + 1 : s->target);
+    if (at)
+        snprintf(s->user, sizeof s->user, "%.*s", (int)(at - s->target), s->target);
+    if (*port && !port_ok(port, s->port, sizeof s->port)) {
+        snprintf(err, errlen, "%s: port '%s' is not a port number (1-65535)", n->rel, port);
+        return -1;
+    }
+    if (s->proto != PROTO_SSH) {            /* the rest are ssh's */
+        if (s->proto == PROTO_VNC)
+            s->user[0] = '\0';                /* (VNC has no user) */
+        snprintf(s->target, sizeof s->target, "%s", s->host);
+        return 0;
     }
     if (*key) {
         int bad = *key == '-' || strlen(key) >= sizeof s->identity;
@@ -148,29 +241,180 @@ int hosts_session(const Note *n, const char *name, HostSession *s, char *err, si
         }
         snprintf(s->jump, sizeof s->jump, "%s", jump);
     }
+    if (*x11) {
+        if (str_ieq(x11, "yes") || str_ieq(x11, "true") || str_ieq(x11, "on"))
+            s->x11 = 1;
+        else if (!str_ieq(x11, "no") && !str_ieq(x11, "false") && !str_ieq(x11, "off")) {
+            snprintf(err, errlen, "%s: x11 '%s' is not yes or no", n->rel, x11);
+            return -1;
+        }
+    }
     return 0;
+}
+
+static void push2(StrVec *v, const char *a, const char *b)
+{
+    sv_push(v, xstrdup(a));
+    sv_push(v, xstrdup(b));
 }
 
 void hosts_session_args(const HostSession *s, StrVec *out)
 {
-    if (s->port[0]) {
-        sv_push(out, xstrdup("-p"));
-        sv_push(out, xstrdup(s->port));
-    }
-    if (s->identity[0]) {
-        sv_push(out, xstrdup("-i"));
-        sv_push(out, xstrdup(s->identity));
-    }
-    if (s->jump[0]) {
-        sv_push(out, xstrdup("-J"));
-        sv_push(out, xstrdup(s->jump));
-    }
+    if (s->port[0])
+        push2(out, "-p", s->port);
+    if (s->identity[0])
+        push2(out, "-i", s->identity);
+    if (s->jump[0])
+        push2(out, "-J", s->jump);
+    if (s->x11)
+        sv_push(out, xstrdup("-X"));
     sv_push(out, xstrdup(s->target));
 }
 
-int hosts_parse_new(const char *in, char *folder, size_t fn, char *name, size_t nn,
-                    char *target, size_t tn, char *port, size_t pn, char *err, size_t errlen)
+void hosts_sftp_args(const HostSession *s, StrVec *out)
 {
+    if (s->port[0])
+        push2(out, "-P", s->port);          /* (sftp's port is -P) */
+    if (s->identity[0])
+        push2(out, "-i", s->identity);
+    if (s->jump[0])
+        push2(out, "-J", s->jump);
+    sv_push(out, xstrdup(s->target));
+}
+
+/* Is `prog` (a name, or a path) a program that can be run? */
+static int installed(const char *prog)
+{
+    if (strchr(prog, '/'))
+        return access(prog, X_OK) == 0;
+    const char *path = getenv("PATH");
+    for (const char *p = path ? path : "/usr/bin:/bin"; *p; ) {
+        const char *e = strchr(p, ':');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        char full[1100];
+        snprintf(full, sizeof full, "%.*s/%s", (int)n, n ? p : ".", prog);
+        if (access(full, X_OK) == 0)
+            return 1;
+        if (!e)
+            break;
+        p = e + 1;
+    }
+    return 0;
+}
+
+/* The programs tried, in order, when a *_command setting is empty. */
+static const char *const TOOLS[PROTO_COUNT][7] = {
+    [PROTO_TELNET] = { "telnet", NULL },
+    [PROTO_SERIAL] = { "picocom", "tio", "minicom", "screen", NULL },
+    [PROTO_RDP] = { "xfreerdp3", "xfreerdp", "sdl-freerdp3", "wlfreerdp3", "wlfreerdp",
+                    "remmina", NULL },
+    [PROTO_VNC] = { "vncviewer", "remmina", NULL },
+};
+static const char *const INSTALL[PROTO_COUNT] = {
+    [PROTO_TELNET] = "telnet (sudo dnf install telnet, or apt install telnet)",
+    [PROTO_SERIAL] = "picocom (sudo dnf install picocom, or apt install picocom)",
+    [PROTO_RDP] = "FreeRDP (sudo dnf install freerdp, or apt install freerdp3-x11)",
+    [PROTO_VNC] = "a VNC viewer (sudo dnf install tigervnc, or apt install tigervnc-viewer)",
+};
+
+int hosts_session_command(const HostSession *s, const char *tool, StrVec *out,
+                          char *err, size_t errlen)
+{
+    if (s->proto <= PROTO_SSH || s->proto >= PROTO_COUNT) {
+        snprintf(err, errlen, "not a telnet, serial, rdp or vnc session");
+        return -1;
+    }
+    size_t start = out->len;
+    if (tool && *tool) {                    /* the setting: a program and its own words */
+        char *words = xstrdup(tool);
+        for (char *t = strtok(words, " \t"); t; t = strtok(NULL, " \t"))
+            sv_push(out, xstrdup(t));
+        free(words);
+    }
+    if (out->len == start) {
+        for (int i = 0; TOOLS[s->proto][i]; i++)
+            if (installed(TOOLS[s->proto][i])) {
+                sv_push(out, xstrdup(TOOLS[s->proto][i]));
+                break;
+            }
+        if (out->len == start) {
+            snprintf(err, errlen, "no %s program is installed: install %s",
+                     hosts_proto_name(s->proto), INSTALL[s->proto]);
+            return -1;
+        }
+    }
+    const char *prog = strrchr(out->items[start], '/');
+    prog = prog ? prog + 1 : out->items[start];
+    char hp[300];                           /* host[:port], IPv6 in brackets */
+    int v6 = strchr(s->host, ':') && s->host[0] != '[';
+    snprintf(hp, sizeof hp, "%s%s%s%s%s", v6 ? "[" : "", s->host, v6 ? "]" : "",
+             s->port[0] ? ":" : "", s->port);
+    char buf[700];
+    switch (s->proto) {
+    case PROTO_TELNET:
+        if (s->user[0])
+            push2(out, "-l", s->user);
+        sv_push(out, xstrdup(s->host));
+        if (s->port[0])
+            sv_push(out, xstrdup(s->port));
+        break;
+    case PROTO_SERIAL:
+        if (!strcmp(prog, "minicom")) {
+            push2(out, "-D", s->device);
+            push2(out, "-b", s->baud);
+        } else if (!strcmp(prog, "screen")) {
+            push2(out, s->device, s->baud);
+        } else {                            /* picocom, tio, and the like */
+            push2(out, "-b", s->baud);
+            sv_push(out, xstrdup(s->device));
+        }
+        break;
+    case PROTO_RDP:
+        if (!strcmp(prog, "remmina")) {
+            snprintf(buf, sizeof buf, "rdp://%s%s%s", s->user, s->user[0] ? "@" : "", hp);
+            push2(out, "-c", buf);
+        } else {                            /* FreeRDP: /v:host:port /u:user */
+            snprintf(buf, sizeof buf, "/v:%s", hp);
+            sv_push(out, xstrdup(buf));
+            if (s->user[0]) {
+                snprintf(buf, sizeof buf, "/u:%s", s->user);
+                sv_push(out, xstrdup(buf));
+            }
+        }
+        break;
+    case PROTO_VNC:
+        if (!strcmp(prog, "remmina")) {
+            snprintf(buf, sizeof buf, "vnc://%s", hp);
+            push2(out, "-c", buf);
+        } else {                            /* TigerVNC and RealVNC: host::port */
+            snprintf(buf, sizeof buf, "%s%s%s", s->host, s->port[0] ? "::" : "", s->port);
+            sv_push(out, xstrdup(buf));
+        }
+        break;
+    }
+    return 0;
+}
+
+void hosts_session_where(const HostSession *s, char *out, size_t n)
+{
+    switch (s->proto) {
+    case PROTO_SERIAL:
+        snprintf(out, n, "%s at %s", s->device, s->baud);
+        break;
+    case PROTO_SSH:
+        snprintf(out, n, "%s%s%s%s%s%s", s->target, s->port[0] ? ":" : "", s->port,
+                 s->jump[0] ? " via " : "", s->jump, s->x11 ? " (X11)" : "");
+        break;
+    default:
+        snprintf(out, n, "%s%s%s%s%s by %s%s", s->user, s->user[0] ? "@" : "", s->host,
+                 s->port[0] ? ":" : "", s->port, hosts_proto_name(s->proto),
+                 s->proto == PROTO_TELNET ? " (unencrypted)" : "");
+    }
+}
+
+int hosts_parse_new(const char *in, NewSession *ns, char *err, size_t errlen)
+{
+    memset(ns, 0, sizeof *ns);
     while (*in == ' ')
         in++;
     char buf[600];
@@ -178,11 +422,24 @@ int hosts_parse_new(const char *in, char *folder, size_t fn, char *name, size_t 
     size_t bl = strlen(buf);
     while (bl && buf[bl - 1] == ' ')
         buf[--bl] = '\0';
-    char *slash = strrchr(buf, '/'), *t = buf;
-    folder[0] = port[0] = '\0';
-    if (slash) {                            /* work/web01: a folder for it */
-        *slash = '\0';
-        t = slash + 1;
+    /* where the session part starts: serial:..., scheme://..., or after the
+     * last '/' (what comes before is the folder) */
+    char *spec = strstr(buf, "serial:"), *scheme_end = strstr(buf, "://");
+    if (!spec && scheme_end) {
+        spec = scheme_end;
+        while (spec > buf && isalpha((unsigned char)spec[-1]))
+            spec--;
+    }
+    if (!spec) {
+        char *slash = strrchr(buf, '/');
+        spec = slash ? slash + 1 : buf;
+    }
+    if (spec > buf) {                       /* work/...: a folder for it */
+        if (spec[-1] != '/') {
+            snprintf(err, errlen, "'%s': put a / between the folder and the session", buf);
+            return -1;
+        }
+        spec[-1] = '\0';
         for (char *seg = buf; *seg; ) {
             char *e = strchr(seg, '/');
             size_t l = e ? (size_t)(e - seg) : strlen(seg);
@@ -192,25 +449,62 @@ int hosts_parse_new(const char *in, char *folder, size_t fn, char *name, size_t 
             }
             seg = e ? e + 1 : seg + l;
         }
-        snprintf(folder, fn, "%s", buf);
+        if (strlen(buf) >= sizeof ns->folder) {
+            snprintf(err, errlen, "the folder is too long");
+            return -1;
+        }
+        snprintf(ns->folder, sizeof ns->folder, "%.199s", buf);
+    }
+    if (!strncmp(spec, "serial:", 7)) {
+        ns->proto = PROTO_SERIAL;
+        char *dev = spec + 7, *at = strrchr(dev, '@');
+        if (at) {
+            *at = '\0';
+            if (!baud_ok(at + 1)) {
+                snprintf(err, errlen, "'%s' is not a baud rate (such as 9600)", at + 1);
+                return -1;
+            }
+            snprintf(ns->baud, sizeof ns->baud, "%s", at + 1);
+        }
+        if (!device_ok(dev)) {
+            snprintf(err, errlen, "'%s' is not a serial device (/dev/ttyUSB0)", dev);
+            return -1;
+        }
+        snprintf(ns->device, sizeof ns->device, "%s", dev);
+        const char *base = strrchr(dev, '/');
+        snprintf(ns->name, sizeof ns->name, "%s", base + 1);
+        return 0;
+    }
+    char *t = spec, *se = strstr(spec, "://");
+    ns->proto = PROTO_SSH;
+    if (se) {
+        *se = '\0';
+        ns->proto = hosts_proto_parse(spec);
+        if (ns->proto < 0 || ns->proto == PROTO_SERIAL) {
+            snprintf(err, errlen, "'%s' is not ssh, telnet, rdp or vnc", spec);
+            return -1;
+        }
+        t = se + 3;
     }
     char *colon = strrchr(t, ':');          /* host:2222 (not an IPv6 address) */
     if (colon && colon[1] && strspn(colon + 1, "0123456789") == strlen(colon + 1) &&
-        !strchr(colon + 1, ':') && strchr(t, ':') == colon) {
-        long pv = atol(colon + 1);
-        if (pv < 1 || pv > 65535) {
+        strchr(t, ':') == colon) {
+        if (!port_ok(colon + 1, ns->port, sizeof ns->port)) {
             snprintf(err, errlen, "port %s is not 1-65535", colon + 1);
             return -1;
         }
-        snprintf(port, pn, "%ld", pv);
         *colon = '\0';
     }
     if (!hosts_target_ok(t)) {
         snprintf(err, errlen, "'%s' is not [user@]host (letters, digits, . _ -)", t);
         return -1;
     }
-    snprintf(target, tn, "%s", t);
-    hosts_name(t, name, nn);
+    if (strlen(t) >= sizeof ns->target) {
+        snprintf(err, errlen, "the host is too long");
+        return -1;
+    }
+    snprintf(ns->target, sizeof ns->target, "%.299s", t);
+    hosts_name(t, ns->name, sizeof ns->name);
     return 0;
 }
 

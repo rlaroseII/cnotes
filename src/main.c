@@ -4,6 +4,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <time.h>
@@ -28,6 +29,7 @@ typedef struct {
     int at;                 /* --at HH:MM for remind, minutes; -1 if not given */
     const char *tpl;
     int record;             /* --record 1, --no-record 0, else -1 */
+    const char *pane;       /* --pane %N for sftp: split that tmux pane */
     int argc;               /* arguments after the command name */
     char **argv;
 } Ctx;
@@ -62,7 +64,10 @@ static void usage(FILE *f)
           "                            times, and the morning summary (default 08:00)\n"
           "  ssh [HOST [ssh args]]     SSH to HOST in tmux with its note beside it (a dated\n"
           "                            entry per visit); no HOST: list known hosts.\n"
-          "                            --record keeps the session, --no-record doesn't\n"
+          "                            --record keeps the session, --no-record doesn't.\n"
+          "                            A note's protocol: ssh, telnet, serial, rdp, vnc\n"
+          "  connect [HOST]            the same as ssh\n"
+          "  sftp [--pane %N] HOST     sftp to HOST with its note's settings\n"
           "  config                    show the settings in effect\n"
           "  dump                      everything, for debugging\n"
           "\n"
@@ -1337,6 +1342,13 @@ static int cmd_config(const Ctx *c)
     static const char *const loc[] = { "root", "folder", "current" };
     const Settings *s = c->set;
     const char *no_color = getenv("NO_COLOR");
+    char protocols[64] = "";
+    for (int p = 0; p < PROTO_COUNT; p++)
+        if (s->protocols & (1 << p))
+            snprintf(protocols + strlen(protocols), sizeof protocols - strlen(protocols),
+                     "%s%s", protocols[0] ? ", " : "", hosts_proto_name(p));
+    if (!protocols[0])
+        snprintf(protocols, sizeof protocols, "(none)");
     struct { const char *k, *v; } rows[] = {
         { "config_file", s->config_path[0] ? s->config_path : "(none)" },
         { "vault", c->root },
@@ -1365,6 +1377,14 @@ static int cmd_config(const Ctx *c)
         { "ssh_runbooks", s->ssh_runbooks ? "on" : "off" },
         { "ssh_capture", s->ssh_capture ? "on" : "off" },
         { "ssh_redact_builtin", s->ssh_redact_builtin ? "on" : "off" },
+        { "protocols", protocols },
+        { "telnet_command", s->telnet_command[0] ? s->telnet_command : "(telnet if found)" },
+        { "serial_command", s->serial_command[0] ? s->serial_command
+                            : "(picocom, tio, minicom or screen if found)" },
+        { "rdp_command", s->rdp_command[0] ? s->rdp_command
+                         : "(xfreerdp, sdl-freerdp3, wlfreerdp or remmina if found)" },
+        { "vnc_command", s->vnc_command[0] ? s->vnc_command
+                         : "(vncviewer or remmina if found)" },
         { "theme", s->theme == THEME_MONO ? "mono" : s->theme == THEME_COLORBLIND ? "colorblind"
                    : s->theme_chosen || !no_color || !*no_color
                    ? "default" : "mono (NO_COLOR is set)" },
@@ -1707,10 +1727,11 @@ static const char SSH_WRAPPER[] =
     "if [ $s -ne 0 ]; then printf '\\n[ssh ended with status %s: "
     "press Enter to close this side]' $s; read r; fi";
 
-/* ssh in a new tmux window (inside tmux) or a detached session, inside
- * SSH_WRAPPER, with `args` after ssh_command. When recording, ssh first
- * waits on `chan` for the recorder. Fills sess and pane. */
-static int ssh_start(const Ctx *c, const Visit *w, const StrVec *args, int inside,
+/* The session's program (`cmd`: ssh, telnet or a serial program, with its
+ * arguments) in a new tmux window (inside tmux) or a detached session,
+ * inside SSH_WRAPPER. When recording, it first waits on `chan` for the
+ * recorder. Fills sess and pane. */
+static int ssh_start(const Ctx *c, const Visit *w, const StrVec *cmd, int inside,
                      const char *chan, char sess[64], char pane[64])
 {
     StrVec a = {0};
@@ -1730,11 +1751,8 @@ static int ssh_start(const Ctx *c, const Visit *w, const StrVec *args, int insid
     sv_push(&a, xstrdup(w->record ? chan : "-"));
     sv_push(&a, xstrdup(w->name));
     sv_push(&a, xstrdup(w->dest));
-    StrVec cmd = {0};
-    ssh_argv(c, args, &cmd);
-    for (size_t i = 0; i < cmd.len; i++)
-        sv_push(&a, xstrdup(cmd.items[i]));
-    sv_free(&cmd);
+    for (size_t i = 0; i < cmd->len; i++)
+        sv_push(&a, xstrdup(cmd->items[i]));
     Buf out = {0};
     int rc = tmux_do(c, &a, &out, inside ? "%1" : "$1 %1");
     sv_free(&a);
@@ -1811,16 +1829,75 @@ static int ssh_record(const Ctx *c, const Visit *w, const char *pane, const char
 /* cnotes ssh HOST: note the visit in the host's note, then ssh in tmux with
  * cnotes beside it on that note. */
 /* The rest of cnotes ssh, once the note and ssh's arguments are known. */
-static int ssh_go(const Ctx *c, const Vault *v, Visit *wp, const StrVec *args)
+/* RDP and VNC: the viewer in a window of its own, started apart from
+ * cnotes (so it outlives it), stdin and stdout away from the terminal.
+ * Says so, or why it could not start. */
+static int launch_viewer(const Ctx *c, const Visit *w, const StrVec *cmd)
+{
+    if (!cmd->len)
+        return 1;
+    if (c->dry) {
+        printf("run:");
+        for (size_t i = 0; i < cmd->len; i++) {
+            putchar(' ');
+            Buf q = {0};
+            hosts_shell_quote(&q, cmd->items[i]);
+            fputs(q.s, stdout);
+            buf_free(&q);
+        }
+        putchar('\n');
+        return 0;
+    }
+    int fd[2];                              /* the child says if exec failed */
+    if (pipe(fd) != 0)
+        return 1;
+    fcntl(fd[1], F_SETFD, FD_CLOEXEC);
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(fd[0]);
+        setsid();                           /* its own: not stopped with cnotes */
+        int null = open("/dev/null", O_RDWR);
+        dup2(null, 0);
+        dup2(null, 1);
+        dup2(null, 2);
+        char **argv = xmalloc((cmd->len + 1) * sizeof *argv);
+        for (size_t i = 0; i < cmd->len; i++)
+            argv[i] = cmd->items[i];
+        argv[cmd->len] = NULL;
+        execvp(argv[0], argv);
+        int e = errno;
+        if (write(fd[1], &e, sizeof e) < 0)
+            _exit(127);
+        _exit(127);
+    }
+    close(fd[1]);
+    int e = 0;
+    ssize_t got = pid > 0 ? read(fd[0], &e, sizeof e) : -1;
+    close(fd[0]);
+    if (pid < 0 || got > 0) {
+        fprintf(stderr, "cnotes: could not start %s: %s\n", cmd->items[0],
+                strerror(pid < 0 ? errno : e));
+        return 1;
+    }
+    printf("%s: opened in %s (its own window)\n", w->name, cmd->items[0]);
+    return 0;
+}
+
+static int ssh_go(const Ctx *c, const Vault *v, Visit *wp, const StrVec *cmd, int viewer)
 {
     const Settings *s = c->set;
     Visit w = *wp;
+    if (viewer && (c->record > 0 || (s->ssh_record && settings_locked(s, "ssh_record")))) {
+        fprintf(stderr, "cnotes: %s opens a desktop in a window, which cannot be recorded%s\n",
+                w.name, c->record > 0 ? "" : " (this system's policy asks for recordings)");
+        return 2;
+    }
     if (c->record >= 0 && c->record != s->ssh_record && settings_locked(s, "ssh_record")) {
         fprintf(stderr, "cnotes: recording is %s by this system's policy (ssh_record in %s)\n",
                 s->ssh_record ? "required" : "turned off", s->policy_path);
         return 2;
     }
-    w.record = c->record >= 0 ? c->record : s->ssh_record;
+    w.record = viewer ? 0 : c->record >= 0 ? c->record : s->ssh_record;
     if (w.record) {                         /* a bad pattern: stop before, not after */
         Redactor rd;
         char err[400];
@@ -1855,6 +1932,8 @@ static int ssh_go(const Ctx *c, const Vault *v, Visit *wp, const StrVec *args)
     buf_free(&w.heading);
     if (failed)
         return 1;
+    if (viewer)
+        return launch_viewer(c, &w, cmd);
 
     char *exe = cn_self_exe();
     char *root = realpath(v->root, NULL);
@@ -1864,7 +1943,7 @@ static int ssh_go(const Ctx *c, const Vault *v, Visit *wp, const StrVec *args)
     int inside = tmux_env && *tmux_env;
     char chan[64], sess[64], pane[64];
     snprintf(chan, sizeof chan, "cnotes-ssh-%ld", (long)getpid());
-    if (ssh_start(c, &w, args, inside, chan, sess, pane) != 0) {
+    if (ssh_start(c, &w, cmd, inside, chan, sess, pane) != 0) {
         free(exe);
         free(root);
         return 1;
@@ -1891,6 +1970,132 @@ static int ssh_go(const Ctx *c, const Vault *v, Visit *wp, const StrVec *args)
     return 1;
 }
 
+/* Runs sftp's arguments in sh, which waits for Enter when sftp fails, so
+ * its error stays readable before the pane or window closes. */
+static const char SFTP_WRAPPER[] =
+    "\"$@\" || { printf '\\n[sftp ended: press Enter] '; read x; }";
+
+/* cnotes sftp HOST: sftp to a host with its note's settings (user, port,
+ * identity, jump). With --pane, in a pane under that one (the session
+ * cnotes ssh opened); in tmux, a window of its own; else right here. */
+static int cmd_sftp(const Ctx *c, const Vault *v)
+{
+    const Settings *s = c->set;
+    if (c->argc != 1) {
+        fprintf(stderr, "usage: cnotes sftp HOST\n");
+        return 2;
+    }
+    char name[256];
+    hosts_name(c->argv[0], name, sizeof name);
+    if (c->argv[0][0] == '-' || !name[0] || name[0] == '.' || strchr(name, '/')) {
+        fprintf(stderr, "cnotes: '%s' is not a host name\n", c->argv[0]);
+        return 2;
+    }
+    if (!(s->protocols & (1 << PROTO_SSH))) {
+        fprintf(stderr, "cnotes: sftp goes over ssh, and ssh is turned off (protocols%s)\n",
+                settings_locked(s, "protocols") ? ", this system's policy" : "");
+        return 2;
+    }
+    if (s->ssh_record && settings_locked(s, "ssh_record")) {
+        fprintf(stderr, "cnotes: this system's policy asks for recordings, and sftp "
+                        "cannot be recorded\n");
+        return 2;
+    }
+    HostSession hs;
+    memset(&hs, 0, sizeof hs);
+    char err[600];
+    long found = hosts_find(v, s->ssh_folder, name);
+    StrVec cmd = {0};
+    sv_push(&cmd, xstrdup("sftp"));
+    const char *prog = strrchr(s->ssh_command, '/');
+    prog = prog ? prog + 1 : s->ssh_command;
+    if (strcmp(prog, "ssh") != 0) {         /* sftp -S: the ssh program to use */
+        if (strpbrk(s->ssh_command, " \t") || !s->ssh_command[0]) {
+            fprintf(stderr, "cnotes: ssh_command has arguments (%s), which sftp cannot "
+                            "pass on\n", s->ssh_command);
+            sv_free(&cmd);
+            return 2;
+        }
+        push2(&cmd, "-S", s->ssh_command);
+    }
+    if (found >= 0 && hosts_is_session(&v->notes[found], s->ssh_folder)) {
+        if (hosts_session(&v->notes[found], name, &hs, err, sizeof err) != 0) {
+            fprintf(stderr, "cnotes: %s\n", err);
+            sv_free(&cmd);
+            return 2;
+        }
+        if (hs.proto != PROTO_SSH) {
+            fprintf(stderr, "cnotes: %s is a %s session: sftp needs ssh\n", name,
+                    hosts_proto_name(hs.proto));
+            sv_free(&cmd);
+            return 2;
+        }
+        hosts_sftp_args(&hs, &cmd);
+    } else if (hosts_target_ok(c->argv[0])) { /* ~/.ssh/config, or ssh's defaults */
+        sv_push(&cmd, xstrdup(c->argv[0]));
+    } else {
+        fprintf(stderr, "cnotes: '%s' is not [user@]host\n", c->argv[0]);
+        sv_free(&cmd);
+        return 2;
+    }
+
+    const char *tmux = getenv("TMUX");
+    StrVec a = {0};
+    if (c->pane || (tmux && *tmux)) {
+        char title[300];
+        snprintf(title, sizeof title, "sftp:%s", name);
+        sv_push(&a, xstrdup("tmux"));
+        if (c->pane) {
+            push2(&a, "split-window", "-v");
+            push2(&a, "-l", "40%");
+            push2(&a, "-t", c->pane);
+        } else {
+            sv_push(&a, xstrdup("new-window"));
+            push2(&a, "-n", title);
+        }
+        sv_push(&a, xstrdup("--"));
+        push2(&a, "sh", "-c");
+        push2(&a, SFTP_WRAPPER, "sftp");
+    }
+    for (size_t i = 0; i < cmd.len; i++)
+        sv_push(&a, xstrdup(cmd.items[i]));
+    sv_free(&cmd);
+    int rc = 0;
+    if (c->dry) {
+        printf("run:");
+        for (size_t i = 0; i < a.len; i++) {
+            Buf q = {0};
+            hosts_shell_quote(&q, a.items[i]);
+            printf(" %s", q.s);
+            buf_free(&q);
+        }
+        putchar('\n');
+    } else if (a.len && strcmp(a.items[0], "tmux") == 0) {
+        sv_push(&a, NULL);
+        Buf out = {0};
+        rc = hosts_run_all(a.items, &out) != 0;
+        a.len--;
+        if (rc)
+            fprintf(stderr, "cnotes: tmux could not open sftp: %s", out.s ? out.s : "\n");
+        else
+            printf("%s: sftp %s\n", name, c->pane ? "opened under the session" :
+                                               "opened in a new tmux window");
+        buf_free(&out);
+    } else {
+        sv_push(&a, NULL);
+        fflush(stdout);
+        execvp("sftp", a.items);
+        fprintf(stderr, "cnotes: could not run sftp: %s\n", strerror(errno));
+        a.len--;
+        rc = 1;
+    }
+    sv_free(&a);
+    return rc;
+}
+
+/* cnotes ssh (or connect) HOST: the host's note gets a visit, then the
+ * session: ssh, telnet or a serial console in tmux with cnotes beside it
+ * on that note, or an RDP or VNC viewer in its own window. */
 static int cmd_ssh(const Ctx *c, const Vault *v)
 {
     const Settings *s = c->set;
@@ -1902,13 +2107,6 @@ static int cmd_ssh(const Ctx *c, const Vault *v)
         fprintf(stderr, "cnotes: '%s' is not a host name\n", w.dest);
         return 2;
     }
-    char *tv[] = { "tmux", "-V", NULL };
-    if (!c->dry && hosts_run(tv, NULL) != 0) {
-        fprintf(stderr, "cnotes: cnotes ssh runs the session in tmux, which is not installed\n"
-                        "  Fedora/RHEL:   sudo dnf install tmux\n"
-                        "  Debian/Ubuntu: sudo apt install tmux\n");
-        return 1;
-    }
     /* the host's note, in the hosts folder or one under it (work/web01) */
     long found = hosts_find(v, s->ssh_folder, w.name);
     if (found >= 0)
@@ -1916,33 +2114,71 @@ static int cmd_ssh(const Ctx *c, const Vault *v)
     else
         join_rel(w.rel, sizeof w.rel, s->ssh_folder, w.name);
 
-    /* what ssh is given: the arguments typed, or else the note's session */
-    StrVec args = {0};
+    /* the session: the note's settings, unless arguments were typed */
     HostSession hs;
-    if (c->argc == 1 && found >= 0 && props_get(&v->notes[found].props, "host")) {
-        char err[600];
-        if (hosts_session(&v->notes[found], w.name, &hs, err, sizeof err) != 0) {
-            fprintf(stderr, "cnotes: %s\n", err);
-            return 2;
-        }
-        const char *prog = strrchr(s->ssh_command, '/');
-        prog = prog ? prog + 1 : s->ssh_command;
-        if (strncmp(prog, "ssh", 3) != 0 || (prog[3] && prog[3] != ' ' && prog[3] != '\t')) {
-            if (hs.port[0] || hs.identity[0] || hs.jump[0]) {
-                fprintf(stderr, "cnotes: %s's port, identity and jump are ssh options, and "
-                        "ssh_command is not ssh\n", w.rel);
-                return 2;
-            }
-        }
-        hosts_session_args(&hs, &args);
-        w.dest = hs.target;
-    } else {
-        for (int i = 0; i < c->argc; i++)
-            sv_push(&args, xstrdup(c->argv[i]));
+    memset(&hs, 0, sizeof hs);
+    char err[600], where[700];
+    int saved = c->argc == 1 && found >= 0 && hosts_is_session(&v->notes[found], s->ssh_folder);
+    if (saved && hosts_session(&v->notes[found], w.name, &hs, err, sizeof err) != 0) {
+        fprintf(stderr, "cnotes: %s\n", err);
+        return 2;
+    }
+    if (!(s->protocols & (1 << hs.proto))) {
+        fprintf(stderr, "cnotes: %s is a %s session, and %s is turned off (protocols%s)\n",
+                w.name, hosts_proto_name(hs.proto), hosts_proto_name(hs.proto),
+                settings_locked(s, "protocols") ? ", this system's policy" : "");
+        return 2;
+    }
+    int viewer = hs.proto == PROTO_RDP || hs.proto == PROTO_VNC;
+#ifndef __APPLE__
+    const char *x = getenv("DISPLAY"), *wl = getenv("WAYLAND_DISPLAY");
+    if (viewer && !c->dry && (!x || !*x) && (!wl || !*wl)) {
+        fprintf(stderr, "cnotes: %s opens a window, and there is no desktop here (no DISPLAY): "
+                "run it from a graphical session\n", w.name);
+        return 1;
+    }
+#endif
+    char *tv[] = { "tmux", "-V", NULL };
+    if (!viewer && !c->dry && hosts_run(tv, NULL) != 0) {
+        fprintf(stderr, "cnotes: cnotes ssh runs the session in tmux, which is not installed\n"
+                        "  Fedora/RHEL:   sudo dnf install tmux\n"
+                        "  Debian/Ubuntu: sudo apt install tmux\n");
+        return 1;
     }
 
-    int rc = ssh_go(c, v, &w, &args);
+    StrVec args = {0}, cmd = {0};
+    int rc = 0;
+    if (!saved) {                           /* ssh, with what was typed */
+        for (int i = 0; i < c->argc; i++)
+            sv_push(&args, xstrdup(c->argv[i]));
+        ssh_argv(c, &args, &cmd);
+    } else if (hs.proto == PROTO_SSH) {
+        const char *prog = strrchr(s->ssh_command, '/');
+        prog = prog ? prog + 1 : s->ssh_command;
+        if ((strncmp(prog, "ssh", 3) != 0 || (prog[3] && prog[3] != ' ' && prog[3] != '\t')) &&
+            (hs.port[0] || hs.identity[0] || hs.jump[0] || hs.x11)) {
+            fprintf(stderr, "cnotes: %s's port, identity, jump and x11 are ssh options, and "
+                    "ssh_command is not ssh\n", w.rel);
+            rc = 2;
+        }
+        hosts_session_args(&hs, &args);
+        ssh_argv(c, &args, &cmd);
+        w.dest = hs.target;
+    } else {
+        const char *tool = hs.proto == PROTO_TELNET ? s->telnet_command
+                         : hs.proto == PROTO_SERIAL ? s->serial_command
+                         : hs.proto == PROTO_RDP ? s->rdp_command : s->vnc_command;
+        if (hosts_session_command(&hs, tool, &cmd, err, sizeof err) != 0) {
+            fprintf(stderr, "cnotes: %s: %s\n", w.name, err);
+            rc = 1;
+        }
+        hosts_session_where(&hs, where, sizeof where);
+        w.dest = where;
+    }
+    if (rc == 0)
+        rc = ssh_go(c, v, &w, &cmd, viewer);
     sv_free(&args);
+    sv_free(&cmd);
     return rc;
 }
 
@@ -1951,7 +2187,8 @@ static const struct {
     const char *name;
     CmdFn fn;
 } COMMANDS[] = {
-    { "ssh", cmd_ssh },
+    { "ssh", cmd_ssh },           { "connect", cmd_ssh },
+    { "sftp", cmd_sftp },
     { "list", cmd_list },         { "search", cmd_search },
     { "links", cmd_links },       { "backlinks", cmd_backlinks },
     { "mentions", cmd_mentions }, { "headings", cmd_headings },
@@ -2065,7 +2302,7 @@ static void safe_close_all(void)
 
 int main(int argc, char **argv)
 {
-    const char *vault_opt = NULL, *tpl = NULL;
+    const char *vault_opt = NULL, *tpl = NULL, *pane = NULL;
     int scheduled = 0, at = -1;
     int json = 0, dry = 0, all = 0, opts_done = 0, record = -1;
     char **pos = calloc((size_t)argc + 1, sizeof *pos);
@@ -2079,7 +2316,7 @@ int main(int argc, char **argv)
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
-        if (npos >= 2 && !strcmp(pos[0], "ssh"))
+        if (npos >= 2 && (!strcmp(pos[0], "ssh") || !strcmp(pos[0], "connect")))
             opts_done = 1;                  /* after the host: ssh's own options */
         if (opts_done || a[0] != '-' || !a[1]) {
             pos[npos++] = argv[i];
@@ -2102,6 +2339,15 @@ int main(int argc, char **argv)
             record = 1;
         } else if (!strcmp(a, "--no-record")) {
             record = 0;
+        } else if (!strcmp(a, "--pane")) {
+            const char *pv = i + 1 < argc ? argv[i + 1] : "";
+            if (pv[0] != '%' || !pv[1] || strspn(pv + 1, "0123456789") != strlen(pv + 1) ||
+                strlen(pv) > 12) {
+                fprintf(stderr, "cnotes: --pane needs a tmux pane id like %%3\n");
+                free(pos);
+                return 2;
+            }
+            pane = argv[++i];
         } else if (!strcmp(a, "--all")) {
             all = 1;
         } else if (!strcmp(a, "--dry-run")) {
@@ -2193,7 +2439,7 @@ int main(int argc, char **argv)
         }
     }
 
-    Ctx c = { root, &set, json, dry, all, scheduled, at, tpl, record, cmd >= 0 ? npos - 1 : 0,
+    Ctx c = { root, &set, json, dry, all, scheduled, at, tpl, record, pane, cmd >= 0 ? npos - 1 : 0,
               cmd >= 0 ? pos + 1 : pos };
     int rc;
     cn_log("cnotes %s: %s, vault %s", VERSION, cmd < 0 ? "the terminal UI" : COMMANDS[cmd].name,

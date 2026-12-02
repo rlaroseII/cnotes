@@ -133,7 +133,7 @@ void capture_screen(App *a)
     if (hosts_run(argv, &out) != 0) {
         buf_free(&out);
         redactor_free(&rd);
-        snprintf(a->msg, sizeof a->msg, "the SSH session to %s has ended", a->ssh_host);
+        snprintf(a->msg, sizeof a->msg, "the session to %s has ended", a->ssh_host);
         return;
     }
     Buf clean = {0};                        /* without trailing spaces or blank lines */
@@ -266,7 +266,7 @@ void run_commands(App *a)
         sent++;
     }
     if (sent < a->run.len) {
-        snprintf(a->msg, sizeof a->msg, "the SSH session to %s has ended%s", a->ssh_host,
+        snprintf(a->msg, sizeof a->msg, "the session to %s has ended%s", a->ssh_host,
                  sent ? " part way" : "");
     } else {
         char *sel[] = { "tmux", "select-pane", "-t", a->ssh_pane, NULL };
@@ -290,26 +290,12 @@ const Note *session_note(const App *a)
     return n && hosts_is_session(n, a->set->ssh_folder) ? n : NULL;
 }
 
-/* C: cnotes ssh to the host under the bar. Inside tmux it opens a new
- * window and cnotes stays as it is; outside, the session takes the
- * terminal (as the editor does) and cnotes comes back when it ends. */
-void connect_session(App *a)
+/* Runs cnotes itself (argv[0], from cn_self_exe) for C and F. Inside
+ * tmux it opens what it opens in a new window or pane, and its first line
+ * becomes the message; outside, it takes the terminal (as the editor
+ * does) and cnotes comes back when it ends. */
+static void run_self(App *a, char **argv, const char *fallback)
 {
-    const Note *n = session_note(a);
-    const Session *se = a->sessview ? session_cur(a) : NULL;
-    if (!n && !se) {
-        snprintf(a->msg, sizeof a->msg, "C connects to a host: put the bar on a host note "
-                 "(S lists them)");
-        return;
-    }
-    char name[256];
-    snprintf(name, sizeof name, "%s", n ? n->title : se->name);
-    if (name[0] == '-') {                   /* (a file called -x.md: not a host) */
-        snprintf(a->msg, sizeof a->msg, "'%s' is not a host name", name);
-        return;
-    }
-    char *exe = cn_self_exe();              /* "--": the name is never an option */
-    char *argv[] = { exe, "--vault", a->root, "ssh", "--", name, NULL };
     const char *tmux = getenv("TMUX");
     if (tmux && *tmux) {
         Buf out = {0};
@@ -323,39 +309,99 @@ void connect_session(App *a)
         for (char *q = said; *q; q++)       /* no escape sequences on our screen */
             if ((unsigned char)*q < 0x20 || *q == 0x7f)
                 *q = '?';
-        if (rc == 0)
-            snprintf(a->msg, sizeof a->msg, "%s: connected in a new tmux window", name);
+        if (rc == 0 && fallback[0])
+            snprintf(a->msg, sizeof a->msg, "%s", fallback);
         else
-            snprintf(a->msg, sizeof a->msg, "%s", said[0] ? said : "cnotes ssh failed");
+            snprintf(a->msg, sizeof a->msg, "%s", said[0] ? said : "cnotes failed");
         buf_free(&out);
-    } else {
-        def_prog_mode();
-        mouse_drags(0);
-        endwin();
-        pid_t pid = fork();
-        if (pid == 0) {
-            execv(exe, argv);
-            _exit(127);
-        }
-        int status = 0;
-        if (pid > 0)
-            waitpid(pid, &status, 0);
-        if (pid < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-            fputs("\n[press Enter to go back to cnotes]", stdout);
-            fflush(stdout);
-            int ch;
-            while ((ch = getchar()) != EOF && ch != '\n')
-                ;
-        }
-        reset_prog_mode();
-        clearok(stdscr, TRUE);
-        refresh();
-        mouse_drags(1);
+        return;
     }
+    def_prog_mode();
+    mouse_drags(0);
+    endwin();
+    pid_t pid = fork();
+    if (pid == 0) {
+        execv(argv[0], argv);
+        _exit(127);
+    }
+    int status = 0;
+    if (pid > 0)
+        waitpid(pid, &status, 0);
+    if (pid < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        fputs("\n[press Enter to go back to cnotes]", stdout);
+        fflush(stdout);
+        int ch;
+        while ((ch = getchar()) != EOF && ch != '\n')
+            ;
+    }
+    reset_prog_mode();
+    clearok(stdscr, TRUE);
+    refresh();
+    mouse_drags(1);
+}
+
+/* The host under the bar (its note's title, or the Sessions row's name),
+ * into name. Says why not and returns -1 if there is none. */
+static int bar_host(App *a, char *name, size_t n, const char *key_says)
+{
+    const Note *note = session_note(a);
+    const Session *se = a->sessview ? session_cur(a) : NULL;
+    if (!note && !se) {
+        snprintf(a->msg, sizeof a->msg, "%s: put the bar on a host note (S lists them)",
+                 key_says);
+        return -1;
+    }
+    snprintf(name, n, "%s", note ? note->title : se->name);
+    if (name[0] == '-') {                   /* (a file called -x.md: not a host) */
+        snprintf(a->msg, sizeof a->msg, "'%s' is not a host name", name);
+        return -1;
+    }
+    return 0;
+}
+
+/* C: cnotes connect to the host under the bar. */
+void connect_session(App *a)
+{
+    char name[256], ok[400];
+    if (bar_host(a, name, sizeof name, "C connects to a host") != 0)
+        return;
+    char *exe = cn_self_exe();              /* "--": the name is never an option */
+    char *argv[] = { exe, "--vault", a->root, "connect", "--", name, NULL };
+    snprintf(ok, sizeof ok, "%s: connected in a new tmux window", name);
+    const Note *n = session_note(a);        /* RDP, VNC: cnotes says where it opened */
+    HostSession hs;
+    char err[400];
+    int viewer = n && hosts_session(n, name, &hs, err, sizeof err) == 0 &&
+                 (hs.proto == PROTO_RDP || hs.proto == PROTO_VNC);
+    run_self(a, argv, viewer ? "" : ok);
     free(exe);
     char rel[600];
     snprintf(rel, sizeof rel, "%s", current(a) ? current(a)->rel : "");
     reload(a, rel[0] ? rel : NULL);         /* the visit is in the note now */
+}
+
+/* F: sftp to a host: under the live session's pane when cnotes ssh opened
+ * this cnotes and the bar is on that host (or on no host), else to the
+ * host under the bar, as C would connect. */
+void sftp_session(App *a)
+{
+    char name[256];
+    const Note *note = session_note(a);
+    const Session *se = a->sessview ? session_cur(a) : NULL;
+    int beside = 0;
+    if (a->ssh_pane[0] && !note && !se) {
+        snprintf(name, sizeof name, "%s", a->ssh_host);
+        beside = 1;
+    } else if (bar_host(a, name, sizeof name, "F opens sftp to a host") != 0) {
+        return;
+    } else {
+        beside = a->ssh_pane[0] && strcmp(name, a->ssh_host) == 0;
+    }
+    char *exe = cn_self_exe();
+    char *with[] = { exe, "--vault", a->root, "sftp", "--pane", a->ssh_pane, "--", name, NULL };
+    char *alone[] = { exe, "--vault", a->root, "sftp", "--", name, NULL };
+    run_self(a, beside ? with : alone, "");
+    free(exe);
 }
 
 /* folder/name, or name when the folder is "" (the vault's top). */
@@ -365,37 +411,50 @@ static void join_rel(char *out, size_t n, const char *folder, const char *name)
 }
 
 /* n in S: saves a new session as a host note, from what was typed:
- * [folder/][user@]host[:port]. */
+ * [folder/][scheme://][user@]host[:port] or [folder/]serial:/dev/x[@baud]. */
 void session_create(App *a, const char *typed)
 {
-    char folder[200], name[256], target[300], port[8], err[400];
-    if (hosts_parse_new(typed, folder, sizeof folder, name, sizeof name, target, sizeof target,
-                        port, sizeof port, err, sizeof err) != 0) {
+    NewSession ns;
+    char err[400];
+    if (hosts_parse_new(typed, &ns, err, sizeof err) != 0) {
         snprintf(a->msg, sizeof a->msg, "not saved: %s", err);
         return;
     }
-    long had = hosts_find(&a->vault, a->set->ssh_folder, name);
+    long had = hosts_find(&a->vault, a->set->ssh_folder, ns.name);
     if (had >= 0) {
-        snprintf(a->msg, sizeof a->msg, "%s is already saved (%s): e edits it", name,
+        snprintf(a->msg, sizeof a->msg, "%s is already saved (%s): e edits it", ns.name,
                  a->vault.notes[had].rel);
         reload(a, a->vault.notes[had].rel);
         return;
     }
     char sub[460], rel[720];
-    if (folder[0])
-        join_rel(sub, sizeof sub, a->set->ssh_folder, folder);
+    if (ns.folder[0])
+        join_rel(sub, sizeof sub, a->set->ssh_folder, ns.folder);
     else
         snprintf(sub, sizeof sub, "%s", a->set->ssh_folder);
-    join_rel(rel, sizeof rel, sub, name);
-    Buf b = {0};
-    buf_adds(&b, "---\nhost: ");
-    buf_adds(&b, target);
-    if (port[0]) {
-        buf_adds(&b, "\nport: ");
-        buf_adds(&b, port);
+    join_rel(rel, sizeof rel, sub, ns.name);
+    Buf b = {0};                            /* every value was checked by the parser */
+    buf_adds(&b, "---\n");
+    if (ns.proto != PROTO_SSH) {
+        buf_adds(&b, "protocol: ");
+        buf_adds(&b, hosts_proto_name(ns.proto));
+        buf_adds(&b, "\n");
+    }
+    if (ns.proto == PROTO_SERIAL) {
+        buf_adds(&b, "device: ");
+        buf_adds(&b, ns.device);
+        buf_adds(&b, "\nbaud: ");
+        buf_adds(&b, ns.baud[0] ? ns.baud : "9600");
+    } else {
+        buf_adds(&b, "host: ");
+        buf_adds(&b, ns.target);
+        if (ns.port[0]) {
+            buf_adds(&b, "\nport: ");
+            buf_adds(&b, ns.port);
+        }
     }
     buf_adds(&b, "\n---\n# ");
-    buf_adds(&b, name);
+    buf_adds(&b, ns.name);
     buf_adds(&b, "\n");
     int rc = ops_create_note(a->root, rel, b.s, err, sizeof err);
     buf_free(&b);
@@ -405,7 +464,7 @@ void session_create(App *a, const char *typed)
     }
     reload(a, rel);
     for (size_t i = 0; i < a->nsess; i++)   /* the bar on the new one */
-        if (!strcmp(a->sess[i].name, name))
+        if (!strcmp(a->sess[i].name, ns.name))
             a->sesssel = i;
-    snprintf(a->msg, sizeof a->msg, "saved %s: Enter connects, e adds user, port, key, jump", name);
+    snprintf(a->msg, sizeof a->msg, "saved %s: Enter connects, e edits its settings", ns.name);
 }

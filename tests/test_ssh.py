@@ -209,7 +209,7 @@ check("the recording hides secrets", "hunter2" not in log and "AKIAIOSFODNN7" no
 check("after logout the window says closed", window_panes("web01 (closed)") != [],
       tm("list-windows", "-a", "-F", "#{window_name}"))
 keys(notes, "c", wait=0.5)
-check("c after the session ends says so", "the SSH session to web01 has ended" in status(notes),
+check("c after the session ends says so", "the session to web01 has ended" in status(notes),
       status(notes))
 keys(notes, "q", wait=0.5)
 

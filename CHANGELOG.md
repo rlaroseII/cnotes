@@ -24,6 +24,26 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   notes), Read, Edit, Rename, Delete, each showing its key. Right-click in
   the note's text still copies.
 
+### Added (more kinds of session)
+- A host note's `protocol` property: `ssh` (the default), `telnet`,
+  `serial`, `rdp` or `vnc`. Telnet (`host`, `port`, a `user@`) and serial
+  consoles (`device` under `/dev`, `baud`, default 9600; through picocom,
+  tio, minicom or screen) run in tmux beside the note like ssh, so `c`,
+  runbooks and recording work with them. Telnet is marked unencrypted
+  wherever it is shown. RDP and VNC open in a window of their own
+  (xfreerdp, sdl-freerdp3, wlfreerdp, remmina or vncviewer) and log the
+  visit; cnotes keeps no passwords for them.
+- `x11: yes` in a host note adds `ssh -X`.
+- `F`, and `cnotes sftp HOST`: sftp with the host note's user, port, key
+  and jump host; beside a live session it opens in a pane under it.
+- `cnotes connect`, the same command as `cnotes ssh`.
+- Settings: `telnet_command`, `serial_command`, `rdp_command`,
+  `vnc_command` (empty: the first program found), and `protocols`, the
+  kinds of session allowed (a policy can turn telnet off).
+- The Sessions view shows each host's protocol; `n` there also takes
+  `telnet://`, `rdp://`, `vnc://` and `serial:/dev/x[@baud]`; the
+  right-click menu has Files (sftp) for ssh hosts.
+
 ### Added
 - Packages: an RPM spec, Debian packaging, an Arch PKGBUILD and a Homebrew
   formula (`packaging/`). Tagged releases are built by a workflow that

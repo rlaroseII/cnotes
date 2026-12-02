@@ -412,10 +412,10 @@ void sessions_load(App *a)
             const Note *n = &a->vault.notes[s->note];
             HostSession hs;
             char err[400];
-            if (hosts_session(n, s->name, &hs, err, sizeof err) == 0)
-                snprintf(s->where, sizeof s->where, "%s%s%s%s%s", hs.target,
-                         hs.port[0] ? ":" : "", hs.port, hs.jump[0] ? " via " : "", hs.jump);
-            else
+            if (hosts_session(n, s->name, &hs, err, sizeof err) == 0) {
+                hosts_session_where(&hs, s->where, sizeof s->where);
+                s->proto = hs.proto;
+            } else
                 snprintf(s->where, sizeof s->where, "a setting is not allowed: e to fix it");
             const Property *lc = props_get(&n->props, "last_connected");
             s->last = lc && lc->values.len ? iso_time(lc->values.items[0]) : 0;

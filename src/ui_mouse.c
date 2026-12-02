@@ -4,6 +4,7 @@
  */
 #define _XOPEN_SOURCE 700         /* POSIX and X/Open (wcwidth) */
 #include "ui_app.h"
+#include "hosts.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -330,10 +331,18 @@ void menu_open(App *a, int y, int x)
     const Note *note = a->sessview ? session_note(a) : current(a);
     if (a->trashview || a->tagview || a->propview)
         return;                             /* (their rows are not notes) */
-    if (a->sessview || session_note(a))
+    const Note *host = session_note(a);
+    if (a->sessview || host)
         a->menu[n++] = (MenuItem){ "Connect", 'C' };
+    const Property *pp = host ? props_get(&host->props, "protocol") : NULL;
+    int files = 0;
+    if ((a->sessview && !host) || (host && (!pp || !pp->values.len ||
+                                            hosts_proto_parse(pp->values.items[0]) == PROTO_SSH)))
+        files = 1;
     if (note && !a->sessview)
         a->menu[n++] = (MenuItem){ "Read", 'l' };
+    if (files)
+        a->menu[n++] = (MenuItem){ "Files (sftp)", 'F' };
     if (note) {
         a->menu[n++] = (MenuItem){ "Edit", 'e' };
         a->menu[n++] = (MenuItem){ "Rename", 'R' };

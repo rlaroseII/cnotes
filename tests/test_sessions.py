@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Saved SSH sessions from inside cnotes: S lists them, Enter or C connects
+"""Saved sessions from inside cnotes: S lists them, Enter or C connects
 (a new tmux window when cnotes runs in tmux; otherwise the session takes the
 terminal and cnotes comes back), n saves a new one, and a host note's
-settings are checked before ssh sees them. Uses a private tmux and a
-stand-in ssh that prints its arguments. From the project root, after
+settings are checked before ssh sees them. Then the other protocols:
+telnet and serial in tmux like ssh, RDP in a window of its own, x11, F for
+sftp under a live session, and the protocols setting. Uses a private tmux
+and stand-ins for ssh, sftp, telnet, picocom and xfreerdp that print what
+they got. From the project root, after
 `make debug`: python3 tests/test_sessions.py   (needs tmux)"""
 import os, shutil, subprocess, sys, tempfile, time
 
@@ -144,6 +147,119 @@ check("  and when it ends, cnotes is back", wait_for(lambda: "Sessions" in scree
       screen("outer"))
 keys("q", t="outer", wait=0.5)
 tm("kill-server")
+
+# the other protocols, with stand-ins that write down what they got
+v2 = os.path.join(tmp, "vault2")
+os.makedirs(os.path.join(v2, "hosts", "net"))
+os.makedirs(os.path.join(v2, "hosts", "win"))
+got = os.path.join(tmp, "got")
+os.makedirs(got)
+def stand_in(name, then):
+    path = os.path.join(tmp, "bin", name)
+    open(path, "w").write('#!/bin/sh\n[ "$1" = -G ] && exit 0\necho "$*" > %s/%s\n'
+                          'echo "ARGS: $*"\n%s\n' % (got, name, then))
+    os.chmod(path, 0o755)
+    return path
+for n in ("telnet", "picocom", "sftp"):
+    stand_in(n, 'PS1="%s$ " exec sh -i' % n)
+stand_in("xfreerdp", "sleep 2")
+ssh2 = stand_in("ssh", 'PS1="remote$ " exec sh -i')
+def write(rel, text):
+    open(os.path.join(v2, "hosts", rel), "w").write(text)
+write("net/con7.md", "---\nprotocol: telnet\nhost: admin@con1\nport: 7003\n---\n")
+write("net/sw01.md", "---\nprotocol: serial\ndevice: /dev/null\nbaud: 115200\n---\n")
+write("win/win01.md", "---\nprotocol: rdp\nhost: CORP-ann@win01\n---\n")
+write("lab1.md", "---\nhost: ops@lab1\nx11: yes\n---\n")
+bindir = os.path.join(tmp, "bin")
+conf2 = os.path.join(tmp, "conf2")
+open(conf2, "w").write("ssh_command = %s\ntelnet_command = %s/telnet\nserial_command = %s/picocom\n"
+                       "rdp_command = %s/xfreerdp\n" % (ssh2, bindir, bindir, bindir))
+env["CNOTES_CONFIG"] = conf2
+env["PATH"] = bindir + ":" + os.environ["PATH"]
+env["DISPLAY"] = ":99"
+def got_args(name):
+    try:
+        return open(os.path.join(got, name)).read().strip()
+    except OSError:
+        return ""
+
+def pick(where):
+    """The bar onto the Sessions row whose status line says `where`."""
+    keys(*["k"] * 8, wait=0.05)
+    for _ in range(10):
+        if where in status():
+            return
+        keys("j", wait=0.15)
+
+tm("new-session", "-d", "-x", "150", "-y", "35", "-s", "ui", "-n", "notes", cnotes, "--vault", v2)
+time.sleep(1.2)
+keys("S")
+s = "\n".join(l.split("│")[0] for l in screen().split("\n"))
+rows = {l.split()[0]: l.split()[1:] for l in s.split("\n")[1:] if l.strip()}
+check("S shows each session's protocol", rows.get("net/con7") == ["telnet"] and
+      rows.get("net/sw01") == ["serial"] and rows.get("win/win01") == ["rdp"] and
+      rows.get("lab1") == [], rows)
+pick("con1:7003")
+check("telnet is called unencrypted", "unencrypted" in status(), status())
+keys("F")
+check("F on a telnet session says sftp needs ssh", "sftp needs ssh" in status(), status())
+keys("Enter", wait=1.5)
+check("telnet connects in a tmux window", wait_for(lambda: "con7" in windows()), windows())
+check("  with the user and port", wait_for(lambda: got_args("telnet") == "-l admin con1 7003"),
+      got_args("telnet"))
+tm("select-window", "-t", "ui:notes")
+pick("/dev/null")
+check("serial: the device and speed", "/dev/null at 115200" in status(), status())
+keys("Enter", wait=1.5)
+check("serial connects in a tmux window", wait_for(lambda: "sw01" in windows()), windows())
+check("  with picocom's arguments", wait_for(lambda: got_args("picocom") == "-b 115200 /dev/null"),
+      got_args("picocom"))
+tm("select-window", "-t", "ui:notes")
+pick("CORP-ann@win01")
+before = len(windows())
+keys("Enter", wait=1.5)
+check("rdp opens a window of its own, not a tmux one", len(windows()) == before and
+      "opened in" in status(), status())
+check("  with FreeRDP's arguments", wait_for(lambda: got_args("xfreerdp") == "/v:win01 /u:CORP-ann"),
+      got_args("xfreerdp"))
+check("  and the visit is in its note", "\n## " in open(os.path.join(v2, "hosts", "win",
+                                                                    "win01.md")).read())
+pick("ops@lab1")
+keys("Enter", wait=1.5)
+check("x11: yes adds -X", wait_for(lambda: got_args("ssh") == "-X ops@lab1"), got_args("ssh"))
+panes = lambda: [p for p in tm("list-panes", "-t", "ui:lab1", "-F",
+                               "#{pane_id} #{pane_current_command}").split("\n") if p]
+side = [p.split()[0] for p in panes() if p.endswith("cnotes")]
+check("the session has cnotes beside it", len(side) == 1, panes())
+if side:
+    keys("F", t=side[0], wait=1.5)
+    check("F beside a session opens sftp under it", wait_for(lambda: len(panes()) == 3), panes())
+    check("  with the note's settings, and no -X", wait_for(lambda: got_args("sftp") == "ops@lab1"),
+          got_args("sftp"))
+    check("  and says so", "sftp opened under the session" in status(side[0]), status(side[0]))
+tm("select-window", "-t", "ui:notes")
+keys("n", wait=0.4)
+keys("net/serial:/dev/ttyUSB1@57600", "Enter", wait=0.6)
+made = os.path.join(v2, "hosts", "net", "ttyUSB1.md")
+text = open(made).read() if os.path.exists(made) else ""
+check("n saves a serial session", "protocol: serial" in text and "device: /dev/ttyUSB1" in text and
+      "baud: 57600" in text, text)
+keys("n", wait=0.4)
+keys("serial:/etc/passwd", "Enter", wait=0.6)
+check("n refuses a device outside /dev", "not saved" in status(), status())
+keys("Escape", "q", wait=0.4)
+tm("kill-server")
+time.sleep(0.5)
+
+# protocols: what this machine allows
+open(conf2, "a").write("protocols = ssh, serial\n")
+r = subprocess.run([cnotes, "--vault", v2, "connect", "--dry-run", "con7"], env=env,
+                   capture_output=True, text=True)
+check("protocols turns telnet off", r.returncode == 2 and "telnet is turned off" in r.stderr,
+      r.stderr)
+r = subprocess.run([cnotes, "--vault", v2, "sftp", "--pane", "%1;x", "lab1"], env=env,
+                   capture_output=True, text=True)
+check("sftp --pane takes only a pane id", r.returncode == 2, r.stderr)
 
 reports = [f for f in os.listdir(tmp) if f.startswith(("asan", "ubsan"))]
 check("no sanitizer reports", not reports, reports)

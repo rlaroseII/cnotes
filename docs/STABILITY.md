@@ -35,7 +35,9 @@ changelog, never in a patch release.
 reads. What it writes into notes keeps its format: `[[links]]` or
 Markdown links (as `link_style` says), frontmatter properties, task
 lines with `[due:: ]` and `[repeat:: ]`, host notes (their `host`, `user`,
-`port`, `identity`, `jump` and `last_connected` properties) and their dated visits,
+`port`, `identity`, `jump`, `x11`, `protocol`, `device`, `baud` and
+`last_connected` properties, and the protocol names `ssh`, `telnet`,
+`serial`, `rdp`, `vnc`) and their dated visits,
 `.trash/`. A newer cnotes always reads what an older one wrote.
 
 **Environment variables.** `CNOTES_VAULT`, `CNOTES_CONFIG`,

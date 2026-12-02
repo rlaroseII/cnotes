@@ -2,7 +2,7 @@
 # ~/.bashrc:  . /path/to/cnotes/contrib/completion/cnotes.bash
 # Completes commands, options, note names, tags and the vault directory.
 
-_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind ssh config dump"
+_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind ssh connect sftp config dump"
 
 # The --vault given so far on the line, as arguments for cnotes.
 _cnotes_vault_args() {
@@ -65,7 +65,8 @@ _cnotes() {
         local opts="--vault --json --help --version"
         case $cmd in
             rename|delete|rename-property|restore) opts+=" --dry-run" ;;
-            ssh) ((nargs == 0)) && opts+=" --record --no-record --dry-run" ;;
+            ssh|connect) ((nargs == 0)) && opts+=" --record --no-record --dry-run" ;;
+            sftp) ((nargs == 0)) && opts+=" --pane --dry-run" ;;
             tasks) opts+=" --all" ;;
             new) opts+=" --template" ;;
             remind) opts+=" --scheduled --at" ;;
@@ -87,7 +88,7 @@ _cnotes() {
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" properties 2>/dev/null | cut -f1)" "$cur" ;;
         restore)
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" trash 2>/dev/null | cut -f3 | sed 's|^\.trash/||; s|\.md$||')" "$cur" ;;
-        ssh)                                # a host; user@ kept in front
+        ssh|connect|sftp)                   # a host; user@ kept in front
             if ((nargs == 0)); then
                 local user=
                 [[ $cur == *@* ]] && user=${cur%@*}@

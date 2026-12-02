@@ -36,6 +36,7 @@ void settings_defaults(Settings *s)
     s->auto_reload = 1;
     COPY(s->ssh_folder, "hosts");
     COPY(s->ssh_command, "ssh");
+    s->protocols = 0x1f;                    /* ssh, telnet, serial, rdp, vnc */
     COPY(s->daily_format, "YYYY-MM-DD");
     COPY(s->template_folder, "templates");
     COPY(s->date_format, "YYYY-MM-DD");
@@ -167,7 +168,30 @@ static int set_key(Settings *s, const char *k, const char *v)
         { "new_note_folder",   s->new_folder,        sizeof s->new_folder, 1 },
         { "ssh_folder",        s->ssh_folder,        sizeof s->ssh_folder, 1 },
         { "ssh_command",       s->ssh_command,       sizeof s->ssh_command, 0 },
+        { "telnet_command",    s->telnet_command,    sizeof s->telnet_command, 0 },
+        { "serial_command",    s->serial_command,    sizeof s->serial_command, 0 },
+        { "rdp_command",       s->rdp_command,       sizeof s->rdp_command, 0 },
+        { "vnc_command",       s->vnc_command,       sizeof s->vnc_command, 0 },
     };
+    if (!strcmp(k, "protocols")) {          /* "ssh, serial": only those */
+        int mask = 0;
+        char *words = xstrdup(v);
+        for (char *t = strtok(words, " ,\t"); t; t = strtok(NULL, " ,\t")) {
+            static const char *const names[] = { "ssh", "telnet", "serial", "rdp", "vnc" };
+            int found = -1;
+            for (int i = 0; i < 5; i++)
+                if (!strcmp(t, names[i]))
+                    found = i;
+            if (found < 0) {
+                free(words);
+                return -12;
+            }
+            mask |= 1 << found;
+        }
+        free(words);
+        s->protocols = mask;
+        return 0;
+    }
     if (!strcmp(k, "new_note_location"))
         return parse_location(v, &s->new_location) == 0 ? 0 : -2;
     if (!strcmp(k, "remind_at")) {
@@ -392,6 +416,10 @@ static int read_settings_file(Settings *s, const char *path, int must, char *key
             rc = -1;
         } else if (r == -4) {
             snprintf(err, errlen, "%s:%d: %s must be trash or permanent", path, line, k);
+            rc = -1;
+        } else if (r == -12) {
+            snprintf(err, errlen, "%s:%d: protocols lists some of: ssh, telnet, serial, rdp, vnc",
+                     path, line);
             rc = -1;
         } else if (r == -10) {
             snprintf(err, errlen, "%s:%d: %s must be default, colorblind or mono", path, line, k);

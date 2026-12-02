@@ -49,6 +49,7 @@ typedef struct {
     char folder[200];       /* its folder under the hosts folder, or "" */
     long long last;         /* when last connected (Unix time), or 0 */
     int live;               /* a tmux window has it open now */
+    int proto;              /* PROTO_SSH, PROTO_TELNET, ... (hosts.h) */
 } Session;
 
 /* deletes u can undo, newest first */
@@ -80,7 +81,7 @@ typedef struct {
     Session *sess;          /* its rows, last used first */
     size_t nsess, sesssel;
     int newsess;            /* the new-note prompt makes a session */
-    MenuItem menu[6];       /* the right-click menu (MODE_MENU) */
+    MenuItem menu[8];       /* the right-click menu (MODE_MENU) */
     int nmenu, menusel, menuy, menux;
     int renaming_prop;      /* the rename box renames the selected property */
     TrashVec trash;         /* the trash pane: deleted notes, newest first */
@@ -260,6 +261,7 @@ void sessions_load(App *a);
 const Session *session_cur(const App *a);
 const Note *session_note(const App *a);
 void connect_session(App *a);
+void sftp_session(App *a);
 void session_create(App *a, const char *typed);
 
 /* The right-click menu (ui_mouse.c, ui_draw.c) */

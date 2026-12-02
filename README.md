@@ -26,7 +26,9 @@ in the note, `!` runs a command block from a runbook note in the session
 (after showing it), and `--record` keeps the whole session as plain text.
 Every host note is also a saved session, MobaXterm style: `S` lists them
 (last used first), and `Enter`, `C` or a right-click connects, with the
-user, port, key and jump host the note remembers.
+user, port, key and jump host the note remembers. A note's `protocol` makes
+it a serial console, a telnet console server, or an RDP or VNC desktop in a
+window of its own, and `F` opens sftp in a pane under the session.
 See [the guide](docs/GUIDE.md#15-notes-while-you-ssh).
 
 **New to cnotes?** The [beginner's guide](docs/GUIDE.md) goes from install to a
@@ -53,7 +55,8 @@ Recipes for Arch (`packaging/arch/PKGBUILD`) and Homebrew
     sudo dnf install gcc make ncurses-devel        # Fedora / RHEL
     sudo apt install gcc make libncurses-dev       # Debian / Ubuntu
     # optional, for some features: xclip or wl-clipboard (copying),
-    # tmux (cnotes ssh), notify-send (reminders)
+    # tmux (cnotes ssh), notify-send (reminders), picocom (serial consoles),
+    # xfreerdp or remmina (RDP), a VNC viewer
 
     git clone https://github.com/rlaroseII/cnotes.git
     cd cnotes
@@ -97,6 +100,7 @@ program (needs pyte and Pillow).
     u             undo deletes, newest first   T                trash: Enter put back, D for good
     L             backlinks pane: link the selected unlinked mention
     c / !         beside cnotes ssh: capture the session's screen / run the code block
+    S / C / F     sessions / connect to the host under the bar / sftp
     mouse         drag in the text copies exactly that; double-click: a word or open
                   a note; wheel scrolls; Shift+drag is the terminal's own selection
     Ctrl-C        copy what is selected (right-click too); nothing selected: quit
@@ -134,6 +138,8 @@ new-note boxes, Tab completes tags, operators, folders and file names.
       ssh [HOST [ssh args]]      SSH to HOST in tmux, its note beside it (needs tmux);
                                  no HOST: hosts from ~/.ssh/config and host notes
                                  [--record | --no-record] [--dry-run]
+      connect HOST               the same, for telnet, serial, RDP and VNC hosts too
+      sftp [--pane %N] HOST      sftp with the host note's user, port, key, jump
       config                     settings in effect and where they came from
 Tab completion for bash and zsh (commands, options, note names, tags) is
 installed by `make install`; the scripts are in `contrib/completion/`.
@@ -252,6 +258,7 @@ named by `$CNOTES_CONFIG`). `key = value`, `#` comments:
     ssh_capture       = on              # off: c never saves the screen
     ssh_redact_builtin = on             # hide passwords, keys, tokens in what is saved
     ssh_redact        = (id=)[0-9]+     # more to hide (may repeat)
+    protocols         = ssh, serial     # the kinds of session allowed here
     mouse             = on              # off: the terminal keeps the mouse
     link_style        = wiki            # L writes [[Note]]; markdown: [Note](Note.md)
     auto_reload       = on              # reload when files change on disk
@@ -286,7 +293,9 @@ keys are an error, so typos are caught.
 cnotes never connects to the network on its own: no telemetry, no update
 checks, no accounts. Your notes stay plain files in your folder. The
 programs it runs are the ones you use it for: your editor, the clipboard
-tool, `notify-send` for reminders, and `tmux` and `ssh` for `cnotes ssh`.
+tool, `notify-send` for reminders, and `tmux` and `ssh` for `cnotes ssh`
+(or telnet, sftp, a serial program or an RDP or VNC viewer, when you
+connect with one).
 
 ## Contributing
 Bug reports and changes are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md),

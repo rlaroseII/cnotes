@@ -39,6 +39,11 @@ typedef struct {
     int  line_numbers;           /* 1 on, 0 off, -1 not chosen (off; Vim keeps its own) */
     char ssh_folder[256];        /* cnotes ssh: a note per host in this folder */
     char ssh_command[256];       /* what cnotes ssh runs, "ssh" */
+    char telnet_command[256];    /* the programs for the other protocols; */
+    char serial_command[256];    /* "" picks the first installed of the */
+    char rdp_command[256];       /* usual ones (picocom, xfreerdp, ...) */
+    char vnc_command[256];
+    int  protocols;              /* allowed: bit (1 << PROTO_*) for each */
     int  ssh_record;             /* cnotes ssh records sessions */
     int  ssh_left;               /* the session left of the notes (else right) */
     int  mouse;                  /* the UI takes the mouse (Shift+drag: the terminal's) */

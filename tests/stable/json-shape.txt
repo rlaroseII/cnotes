@@ -97,7 +97,10 @@ config: .new_note_template string
 config: .obsidian string
 config: .policy string
 config: .properties string
+config: .protocols string
+config: .rdp_command string
 config: .remind_at string
+config: .serial_command string
 config: .ssh_capture string
 config: .ssh_command string
 config: .ssh_folder string
@@ -107,10 +110,12 @@ config: .ssh_redact_builtin string
 config: .ssh_runbooks string
 config: .ssh_side string
 config: .system_config string
+config: .telnet_command string
 config: .template_folder string
 config: .theme string
 config: .time_format string
 config: .vault string
+config: .vnc_command string
 ssh: . array
 new: . object
 new: .created bool

@@ -5,6 +5,7 @@
  */
 #define _XOPEN_SOURCE 700         /* POSIX and X/Open (wcwidth) */
 #include "ui_app.h"
+#include "hosts.h"
 
 #include <ctype.h>
 #include <string.h>
@@ -34,7 +35,7 @@ static const char *const HELP[] = {
     "  mouse            click: select; double-click: open; wheel: scroll; in the",
     "                   text, drag copies exactly what it covers, double-click a word",
     "                   (Shift+drag: your terminal's own selection); right-click",
-    "                   a note in the list: Connect, Read, Edit, Rename, Delete",
+    "                   a note in the list: Connect, Read, Files, Edit, Rename, Delete",
     "  Ctrl-C           copy what is selected (right-click too); nothing: quit",
     "  o, Ctrl-P        quick switcher: type to fuzzy-find a note",
     "  Enter            notes: edit   backlinks: jump   links: follow",
@@ -55,7 +56,10 @@ static const char *const HELP[] = {
     "SSH",
     "  S                sessions: every saved host, last used first; Enter",
     "                   connects, e edits its settings, n saves a new one",
-    "  C                connect to the host note under the bar (from any list)",
+    "  C                connect to the host note under the bar (from any list);",
+    "                   a note's protocol: ssh, telnet, serial (in tmux), rdp, vnc",
+    "  F                sftp: under the session beside cnotes, or to the host",
+    "                   under the bar",
     "  c                capture the session's screen into the host's note",
     "  !                in the note's text: run the command block under the bar",
     "                   (or the selected lines) in the session, after asking",
@@ -469,8 +473,10 @@ static const char *label_sess(const App *a, size_t i, int *style)
     char age[32] = "";
     if (s->last)
         age_of(s->last, age, sizeof age);
-    snprintf(buf, sizeof buf, "%s%s%s%s%s%s", s->live ? "\xE2\x97\x8F " : "  ",
-             s->folder, s->folder[0] ? "/" : "", s->name, age[0] ? "  " : "", age);
+    const char *proto = s->proto != PROTO_SSH ? hosts_proto_name(s->proto) : "";
+    snprintf(buf, sizeof buf, "%s%s%s%s%s%s%s%s", s->live ? "\xE2\x97\x8F " : "  ",
+             s->folder, s->folder[0] ? "/" : "", s->name, proto[0] ? "  " : "", proto,
+             age[0] ? "  " : "", age);
     if (s->note < 0)
         *style = STYLE_ATTACH;              /* (dim: no note yet) */
     return buf;

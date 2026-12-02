@@ -952,25 +952,55 @@ static void test_hosts(void)
 
     /* saved sessions: what a host note may say, and what it may not */
     {
-        static const struct { const char *fm; int ok; const char *args; } cases[] = {
-            { "host: web01", 1, "web01" },
-            { "host: ann@web01.corp\nport: 2222", 1, "-p 2222 ann@web01.corp" },
+        /* tool: NULL for ssh's arguments, else that program's command line */
+        static const struct { const char *fm; int ok; const char *tool, *args; } cases[] = {
+            { "host: web01", 1, NULL, "web01" },
+            { "host: ann@web01.corp\nport: 2222", 1, NULL, "-p 2222 ann@web01.corp" },
             { "host: 10.0.0.5\nuser: admin\nidentity: ~/.ssh/id work\njump: bastion,ops@gw:2200",
-              1, "-i ~/.ssh/id work -J bastion,ops@gw:2200 admin@10.0.0.5" },
-            { "host: \"fe80::1\"\nport: 22", 1, "-p 22 fe80::1" },
-            { "host: -oProxyCommand=sh", 0, NULL },
-            { "host: web01 -oProxyCommand=sh", 0, NULL },
-            { "host: web01\nuser: -l", 0, NULL },
-            { "host: \"web01;reboot\"", 0, NULL },
-            { "host: web$(id)", 0, NULL },
-            { "host: web01\nport: 0", 0, NULL },
-            { "host: web01\nport: 65536", 0, NULL },
-            { "host: web01\nport: 22 -o", 0, NULL },
-            { "host: web01\nidentity: -F/tmp/evil", 0, NULL },
-            { "host: web01\njump: -oProxyCommand=x", 0, NULL },
-            { "host: web01\njump: gw,,x", 0, NULL },
-            { "host: web01\njump: gw:99999", 0, NULL },
-            { "host: .hidden", 0, NULL },
+              1, NULL, "-i ~/.ssh/id work -J bastion,ops@gw:2200 admin@10.0.0.5" },
+            { "host: \"fe80::1\"\nport: 22", 1, NULL, "-p 22 fe80::1" },
+            { "host: lab1\nx11: yes", 1, NULL, "-X lab1" },
+            { "host: lab1\nx11: off", 1, NULL, "lab1" },
+            { "host: lab1\nx11: maybe", 0, NULL, NULL },
+            { "host: -oProxyCommand=sh", 0, NULL, NULL },
+            { "host: web01 -oProxyCommand=sh", 0, NULL, NULL },
+            { "host: web01\nuser: -l", 0, NULL, NULL },
+            { "host: \"web01;reboot\"", 0, NULL, NULL },
+            { "host: web$(id)", 0, NULL, NULL },
+            { "host: web01\nport: 0", 0, NULL, NULL },
+            { "host: web01\nport: 65536", 0, NULL, NULL },
+            { "host: web01\nport: 22 -o", 0, NULL, NULL },
+            { "host: web01\nidentity: -F/tmp/evil", 0, NULL, NULL },
+            { "host: web01\njump: -oProxyCommand=x", 0, NULL, NULL },
+            { "host: web01\njump: gw,,x", 0, NULL, NULL },
+            { "host: web01\njump: gw:99999", 0, NULL, NULL },
+            { "host: .hidden", 0, NULL, NULL },
+            { "protocol: gopher\nhost: x", 0, NULL, NULL },
+            { "protocol: telnet\nhost: admin@con1\nport: 7003", 1, "telnet",
+              "telnet -l admin con1 7003" },
+            { "protocol: TELNET\nhost: con1", 1, "telnet", "telnet con1" },
+            { "protocol: telnet\nhost: -x", 0, NULL, NULL },
+            { "protocol: serial\ndevice: /dev/ttyUSB0\nbaud: 115200", 1, "picocom",
+              "picocom -b 115200 /dev/ttyUSB0" },
+            { "protocol: serial\ndevice: /dev/ttyS0", 1, "minicom", "minicom -D /dev/ttyS0 -b 9600" },
+            { "protocol: serial\ndevice: /dev/ttyS0", 1, "screen", "screen /dev/ttyS0 9600" },
+            { "protocol: serial\ndevice: /dev/serial/by-id/usb-FTDI_A1-if00\nbaud: 9600", 1,
+              "/usr/bin/tio", "/usr/bin/tio -b 9600 /dev/serial/by-id/usb-FTDI_A1-if00" },
+            { "protocol: serial", 0, NULL, NULL },
+            { "protocol: serial\ndevice: /etc/passwd", 0, NULL, NULL },
+            { "protocol: serial\ndevice: /dev/../etc/shadow", 0, NULL, NULL },
+            { "protocol: serial\ndevice: /dev/-x", 0, NULL, NULL },
+            { "protocol: serial\ndevice: /dev/tty$(id)", 0, NULL, NULL },
+            { "protocol: serial\ndevice: /dev/ttyS0\nbaud: 9600 -s", 0, NULL, NULL },
+            { "protocol: serial\ndevice: /dev/ttyS0\nbaud: 10", 0, NULL, NULL },
+            { "protocol: serial\ndevice: /dev/ttyS0\nbaud: 9999999", 0, NULL, NULL },
+            { "protocol: rdp\nhost: CORP-admin@win01\nport: 3390", 1, "xfreerdp",
+              "xfreerdp /v:win01:3390 /u:CORP-admin" },
+            { "protocol: rdp\nhost: ann@win01", 1, "remmina", "remmina -c rdp://ann@win01" },
+            { "protocol: rdp\nhost: \"fe80::5\"", 1, "xfreerdp", "xfreerdp /v:[fe80::5]" },
+            { "protocol: rdp\nhost: \"win;calc\"", 0, NULL, NULL },
+            { "protocol: vnc\nhost: kiosk3\nport: 5901", 1, "vncviewer", "vncviewer kiosk3::5901" },
+            { "protocol: vnc\nhost: kiosk3", 1, "remmina", "remmina -c vnc://kiosk3" },
         };
         size_t wrong = 0;
         for (size_t k = 0; k < sizeof cases / sizeof cases[0]; k++) {
@@ -986,14 +1016,18 @@ static void test_hosts(void)
                 wrong++;
             } else if (ok) {
                 StrVec av = {0};
-                hosts_session_args(&hs, &av);
+                if (cases[k].tool && hosts_session_command(&hs, cases[k].tool, &av, e2,
+                                                           sizeof e2) != 0)
+                    sv_push(&av, xstrdup(e2));
+                else if (!cases[k].tool)
+                    hosts_session_args(&hs, &av);
                 Buf j = {0};
                 for (size_t i = 0; i < av.len; i++) {
                     buf_adds(&j, i ? " " : "");
                     buf_adds(&j, av.items[i]);
                 }
-                if (strcmp(j.s, cases[k].args)) {
-                    printf("  session case %zu: args [%s]\n", k, j.s);
+                if (strcmp(j.s ? j.s : "", cases[k].args)) {
+                    printf("  session case %zu: args [%s]\n", k, j.s ? j.s : "");
                     wrong++;
                 }
                 buf_free(&j);
@@ -1006,25 +1040,68 @@ static void test_hosts(void)
         CHECK(wrong == 0, "hosts_session: %zu of %zu cases wrong", wrong,
               sizeof cases / sizeof cases[0]);
 
-        char fo[100], nm[100], tg[300], po[8], e3[200];
-        CHECK(hosts_parse_new("work/admin@web01:2222", fo, sizeof fo, nm, sizeof nm, tg, sizeof tg,
-                              po, sizeof po, e3, sizeof e3) == 0 && !strcmp(fo, "work") &&
-              !strcmp(nm, "web01") && !strcmp(tg, "admin@web01") && !strcmp(po, "2222"),
-              "hosts_parse_new: folder, user, host, port");
-        CHECK(hosts_parse_new(" db1 ", fo, sizeof fo, nm, sizeof nm, tg, sizeof tg, po, sizeof po,
-                              e3, sizeof e3) == 0 && !fo[0] && !strcmp(nm, "db1") && !po[0],
-              "hosts_parse_new: just a host");
-        CHECK(hosts_parse_new("fe80::1", fo, sizeof fo, nm, sizeof nm, tg, sizeof tg, po, sizeof po,
-                              e3, sizeof e3) == 0 && !po[0] && !strcmp(tg, "fe80::1"),
-              "hosts_parse_new: an IPv6 address is not host:port");
-        CHECK(hosts_parse_new("../x/web01", fo, sizeof fo, nm, sizeof nm, tg, sizeof tg, po,
-                              sizeof po, e3, sizeof e3) == -1, "hosts_parse_new: no .. folders");
-        CHECK(hosts_parse_new("logs/web01", fo, sizeof fo, nm, sizeof nm, tg, sizeof tg, po,
-                              sizeof po, e3, sizeof e3) == -1, "hosts_parse_new: not into logs/");
-        CHECK(hosts_parse_new("-oX=y", fo, sizeof fo, nm, sizeof nm, tg, sizeof tg, po, sizeof po,
-                              e3, sizeof e3) == -1, "hosts_parse_new: no options");
-        CHECK(hosts_parse_new("web01:70000", fo, sizeof fo, nm, sizeof nm, tg, sizeof tg, po,
-                              sizeof po, e3, sizeof e3) == -1, "hosts_parse_new: port range");
+        {                                   /* what the Sessions view says */
+            Note n;
+            memset(&n, 0, sizeof n);
+            n.rel = "hosts/x";
+            const char *fm = "protocol: telnet\nhost: con1\nport: 7003";
+            props_parse(fm, fm + strlen(fm), 2, &n.props);
+            HostSession hs;
+            char e2[300], where[700];
+            CHECK(hosts_session(&n, "x", &hs, e2, sizeof e2) == 0, "telnet session (%s)", e2);
+            hosts_session_where(&hs, where, sizeof where);
+            CHECK(strstr(where, "con1:7003") && strstr(where, "unencrypted"),
+                  "telnet is called unencrypted (%s)", where);
+            props_free(&n.props);
+            fm = "host: ops@lab1\njump: gw\nx11: yes";
+            props_parse(fm, fm + strlen(fm), 2, &n.props);
+            CHECK(hosts_session(&n, "x", &hs, e2, sizeof e2) == 0, "x11 session (%s)", e2);
+            hosts_session_where(&hs, where, sizeof where);
+            CHECK(strstr(where, "ops@lab1") && strstr(where, "gw") && strstr(where, "X11"),
+                  "ssh where: target, jump, X11 (%s)", where);
+            StrVec sf = {0};
+            hosts_sftp_args(&hs, &sf);
+            CHECK(sf.len == 3 && !strcmp(sf.items[0], "-J") && !strcmp(sf.items[2], "ops@lab1"),
+                  "sftp: no -X, the jump and the target");
+            sv_free(&sf);
+            props_free(&n.props);
+            CHECK(hosts_proto_parse("Serial") == PROTO_SERIAL && hosts_proto_parse("ftp") < 0 &&
+                  !strcmp(hosts_proto_name(PROTO_VNC), "vnc"), "protocol names");
+        }
+
+        NewSession ns;
+        char e3[200];
+        CHECK(hosts_parse_new("work/admin@web01:2222", &ns, e3, sizeof e3) == 0 &&
+              !strcmp(ns.folder, "work") && !strcmp(ns.name, "web01") &&
+              !strcmp(ns.target, "admin@web01") && !strcmp(ns.port, "2222") &&
+              ns.proto == PROTO_SSH, "hosts_parse_new: folder, user, host, port");
+        CHECK(hosts_parse_new(" db1 ", &ns, e3, sizeof e3) == 0 && !ns.folder[0] &&
+              !strcmp(ns.name, "db1") && !ns.port[0], "hosts_parse_new: just a host");
+        CHECK(hosts_parse_new("fe80::1", &ns, e3, sizeof e3) == 0 && !ns.port[0] &&
+              !strcmp(ns.target, "fe80::1"), "hosts_parse_new: an IPv6 address is not host:port");
+        CHECK(hosts_parse_new("net/telnet://con1:7003", &ns, e3, sizeof e3) == 0 &&
+              ns.proto == PROTO_TELNET && !strcmp(ns.name, "con1") && !strcmp(ns.port, "7003") &&
+              !strcmp(ns.folder, "net"), "hosts_parse_new: telnet://");
+        CHECK(hosts_parse_new("rdp://CORP-ann@win01", &ns, e3, sizeof e3) == 0 &&
+              ns.proto == PROTO_RDP && !strcmp(ns.target, "CORP-ann@win01"),
+              "hosts_parse_new: rdp://");
+        CHECK(hosts_parse_new("net/serial:/dev/ttyUSB0@115200", &ns, e3, sizeof e3) == 0 &&
+              ns.proto == PROTO_SERIAL && !strcmp(ns.device, "/dev/ttyUSB0") &&
+              !strcmp(ns.baud, "115200") && !strcmp(ns.name, "ttyUSB0"),
+              "hosts_parse_new: serial:DEVICE@BAUD");
+        CHECK(hosts_parse_new("serial:/etc/passwd", &ns, e3, sizeof e3) == -1,
+              "hosts_parse_new: serial needs a /dev device");
+        CHECK(hosts_parse_new("serial:/dev/ttyS0@fast", &ns, e3, sizeof e3) == -1,
+              "hosts_parse_new: serial baud is a number");
+        CHECK(hosts_parse_new("gopher://x", &ns, e3, sizeof e3) == -1,
+              "hosts_parse_new: unknown scheme");
+        CHECK(hosts_parse_new("../x/web01", &ns, e3, sizeof e3) == -1,
+              "hosts_parse_new: no .. folders");
+        CHECK(hosts_parse_new("logs/web01", &ns, e3, sizeof e3) == -1,
+              "hosts_parse_new: not into logs/");
+        CHECK(hosts_parse_new("-oX=y", &ns, e3, sizeof e3) == -1, "hosts_parse_new: no options");
+        CHECK(hosts_parse_new("web01:70000", &ns, e3, sizeof e3) == -1,
+              "hosts_parse_new: port range");
     }
 
     /* redaction: secrets hidden, the rest kept */

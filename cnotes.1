@@ -222,6 +222,51 @@ a port number, a key file name; none starting with
 .BR \- )
 and passed to ssh as its own argument, so a note cannot add an ssh option
 or a command; a value that is not allowed stops cnotes ssh and names it.
+.B x11: yes
+adds
+.B \-X
+(X11 forwarding).
+.IP
+A host note's
+.B protocol
+property makes it another kind of session (the default is
+.BR ssh ):
+.B telnet
+.RB ( host ", " port ;
+a
+.IR user @
+in front becomes
+.BR "telnet \-l" ),
+run in tmux like ssh, with cnotes beside it; telnet sends everything,
+passwords included, unencrypted, and cnotes says so.
+.B serial
+.RB ( device ,
+a path under
+.I /dev
+such as
+.I /dev/ttyUSB0
+or
+.IR /dev/serial/by\-id/... ;
+.BR baud ,
+9600 if not given), a console cable in tmux, through
+.BR serial_command ,
+or the first of picocom, tio, minicom and screen installed.
+.B rdp
+and
+.B vnc
+.RB ( host ", " port ;
+a user for RDP) open the desktop in a window of its own, through
+.B rdp_command
+or
+.B vnc_command
+(else xfreerdp, sdl\-freerdp3, wlfreerdp or remmina; vncviewer or remmina),
+apart from cnotes and tmux; they need a desktop session, cannot be
+recorded, and cnotes keeps no passwords for them: the program asks.
+Every kind gets the visit in its note. The
+.B protocols
+setting lists the kinds allowed on this machine; a policy can turn telnet
+off for everyone.
+.IP
 Host notes may be in folders under
 .I ssh_folder
 .RI ( hosts/work/web01 ),
@@ -239,6 +284,28 @@ adds the session's screen to the host's note and
 .B !
 runs a code block in it; see
 .BR KEYS .
+.TP
+.B connect \fR[\fP\fIhost\fP \fR[\fP\fIssh-args\fP\fR]]\fP
+The same as
+.BR ssh ,
+for sessions that are not ssh.
+.TP
+.B sftp \fR[\fP\-\-pane \fIpane\fP\fR]\fP \fIhost\fP
+Transfers files with
+.BR sftp (1)
+to
+.IR host ,
+with its note's user, port, identity and jump (not x11), or as
+.I ~/.ssh/config
+says if it has no note. Inside tmux it opens a new window; with
+.B \-\-pane
+(a tmux pane id such as %3) it opens under that pane instead; outside tmux
+it runs in the terminal. If sftp fails its pane stays open until Enter. When
+.B ssh_command
+is not ssh, sftp uses it
+.RB ( "sftp \-S" ),
+which must then be a program without arguments. Refused for telnet, serial,
+RDP and VNC sessions, and when a policy asks for recordings.
 .TP
 .B config
 Shows the settings in effect.
@@ -486,8 +553,9 @@ leaves the mouse to the terminal.
 Sessions: the left pane lists every saved host (host notes, and the hosts
 in
 .IR ~/.ssh/config ),
-last connected first, with its folder; a host open in a tmux window right
-now is marked \(bu. The status line shows where it connects.
+last connected first, with its folder and, if it is not ssh, its protocol;
+a host open in a tmux window right now is marked \(bu. The status line
+shows where it connects.
 .B Enter
 (or
 .BR C ,
@@ -496,7 +564,10 @@ or a double-click) connects,
 edits the host's note (its settings),
 .B n
 saves a new session from
-.RI [ folder /][ user @] host [: port ],
+.RI [ folder /][ scheme ://][ user @] host [: port ]
+.RI ( scheme :
+ssh, telnet, rdp or vnc) or
+.RI [ folder /]serial: device [@ baud ],
 .B r
 refreshes,
 .B Esc
@@ -508,6 +579,12 @@ Connects to the host note under the bar, in any list: runs
 .IR host .
 Inside tmux that is a new window, and cnotes stays as it was in its own;
 otherwise the session takes the terminal and cnotes comes back when it ends.
+.TP
+.B F
+SFTP: in the cnotes beside a session, opens
+.B cnotes sftp
+in a pane under it, with the same settings; elsewhere, to the host note
+under the bar (a new window inside tmux; outside, it takes the terminal).
 .TP
 .B right-click
 On a note in the list: a menu of what can be done to it, each with its key
@@ -742,6 +819,11 @@ ssh_runbooks      = on            # off: ! never sends a note's commands
 ssh_capture       = on            # off: c never saves the screen
 ssh_redact_builtin = on           # hide passwords, keys, tokens when saving
 ssh_redact        = (id=)[0-9]+   # more to hide; may repeat
+protocols         = ssh, serial   # the kinds of session allowed
+telnet_command    = telnet        # telnet sessions
+serial_command    = picocom       # serial consoles (or tio, minicom, screen)
+rdp_command       = xfreerdp      # RDP (or remmina); empty: the first found
+vnc_command       = vncviewer     # VNC (or remmina)
 mouse             = on            # off: the terminal keeps the mouse
 link_style        = wiki          # how L links: wiki or markdown
 auto_reload       = on            # reload when files change on disk

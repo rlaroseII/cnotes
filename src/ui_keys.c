@@ -456,6 +456,7 @@ int key_normal(App *a, int ch)
     case 'L':                  link_mention(a); break;
     case 't': case 'p': case 'T': case 'S': toggle_view(a, ch); break;
     case 'C':                  connect_session(a); break;
+    case 'F':                  sftp_session(a); break;
     case 'u':                  undo_delete(a); break;
     case 'd':                  open_daily(a); break;
     case 'c':                  capture_screen(a); break;

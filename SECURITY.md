@@ -53,14 +53,27 @@ only after showing every command in full and asking; a command with a
 control character in it is refused. An administrator can turn `!` off
 (`ssh_runbooks = off` in the policy below).
 
+**Host notes** are checked before anything runs: each value (host, user,
+port, key file, jump host, serial device and speed) must look like what it
+is, none may start with `-`, a serial device must be under `/dev` with no
+`..`, and each goes to the program as an argument of its own, never
+through a shell. A shared vault can say where to connect, not what to run.
+
+**Telnet** sends everything, passwords included, unencrypted; cnotes says
+so wherever it shows a telnet session. **RDP and VNC** viewers run as
+separate programs in their own windows: cnotes keeps no passwords for
+them, and cannot record them, so a policy that asks for recordings stops
+them (and sftp) rather than letting them through unrecorded.
+
 **Recordings and captures** (`cnotes ssh --record`, `c`) hide passwords,
 private keys, access keys and tokens before saving (see `ssh_redact` in
 `man cnotes`). This is a safety net, not a guarantee: a secret in a shape
 no pattern knows is saved as it was shown.
 
 **Trusted:** your own config file, the system's files in `/etc/cnotes`,
-and the programs they name (your editor, `ssh_command`, the clipboard
-command), which run as you.
+and the programs they name (your editor, `ssh_command`, `telnet_command`,
+`serial_command`, `rdp_command`, `vnc_command`, the clipboard command),
+which run as you.
 
 **Out of scope:** someone who can already write your config file or run
 programs as you; the security of the SSH servers you connect to; Obsidian
@@ -81,12 +94,13 @@ be parsed stops cnotes rather than being skipped. For example:
     ssh_record = off            # sessions are never recorded
     ssh_redact_builtin = on     # hide secrets in captures
     ssh_redact = (ticket-)[0-9]+
+    protocols = ssh, serial, rdp   # no telnet, no VNC
 
 `/etc/cnotes/config` holds defaults for everyone that each user can still
 change. Packages built with another `SYSCONFDIR` use that instead of `/etc`.
 
 Both files can name programs that every user then runs (`editor`,
-`ssh_command`, `clipboard`), so, like sudo and sshd, cnotes reads them only
+`ssh_command`, the other `*_command` settings, `clipboard`), so, like sudo and sshd, cnotes reads them only
 if they and their folder belong to root and only root can write them
 (`chown root:root /etc/cnotes /etc/cnotes/*; chmod 755 /etc/cnotes;
 chmod 644 /etc/cnotes/*`). Otherwise it stops and says what to fix.

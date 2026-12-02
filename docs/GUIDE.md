@@ -796,9 +796,11 @@ saved session, and cnotes can connect to it for you:
 - `C` (capital: "big C to Connect") does the same from any list: put the
   bar on a host note and press it.
 - With the mouse on, **right-click** a note in the list for a menu: Connect
-  (on a host note), Read, Edit, Rename, Delete.
+  (on a host note), Read, Files (sftp, on an ssh host), Edit, Rename, Delete.
 - `n` in Sessions saves a new one: type `admin@web01:2222`, or
-  `work/admin@web01:2222` to put it in a `work` folder.
+  `work/admin@web01:2222` to put it in a `work` folder. `telnet://con1:7003`,
+  `rdp://ann@win01`, `vnc://kiosk3` and `serial:/dev/ttyUSB0@115200` save
+  the other kinds (below).
 
 To remember how to reach a host, give its note properties (`e` in Sessions
 opens it):
@@ -814,11 +816,58 @@ jump: bastion.corp
 
 `host` is who and where (the note can be called something friendlier, like
 `web01`), `identity` is the key file, and `jump` a host to go through
-first. Passwords never go in notes: use a key (`ssh-keygen`, then
+first. `x11: yes` forwards X11 (`ssh -X`), so a graphical program on the
+server opens a window on your desktop. Passwords never go in notes: use a key (`ssh-keygen`, then
 `ssh-copy-id`) or ssh-agent. Because a vault might come from someone
 else, cnotes checks these values before ssh sees them: a note that tries to
 sneak an ssh option in (say `host: -oProxyCommand=...`) is refused with a
 message naming the note.
+
+### Consoles, telnet, RDP and VNC
+
+Not everything speaks ssh. A `protocol` property makes a host note another
+kind of session; everything else (Sessions, `C`, the visit in the note,
+`c`, runbooks with `!`, recording) works the same way:
+
+```markdown
+---
+protocol: serial
+device: /dev/ttyUSB0
+baud: 115200
+---
+```
+
+- **serial** is a console cable: a switch, a firewall, a server's serial
+  port. `device` is under `/dev` (`/dev/serial/by-id/...` names stay the
+  same when you plug the cable into another port), `baud` defaults to
+  9600. cnotes runs picocom, tio, minicom or screen, whichever is
+  installed (`serial_command` picks one). You may need to be in the
+  `dialout` group (Debian, Ubuntu) or `dialout`/`uucp` (Fedora, Arch) to
+  open the device. picocom leaves with `Ctrl-a Ctrl-x`.
+- **telnet** (`host`, `port`, a `user@` in front if the device wants one)
+  is for console servers and old network gear. Everything you type goes
+  over the network unencrypted, passwords included, and cnotes says so on
+  the status line: use it only on a management network.
+- **rdp** and **vnc** (`host`, `port`; a user for RDP, such as
+  `CORP-ann@win01`) open the remote desktop in a window of its own, with
+  xfreerdp or remmina (RDP) and vncviewer or remmina (VNC). cnotes logs
+  the visit in the note and goes on; the desktop can't be recorded, and
+  cnotes keeps no passwords for it: the program asks. These need a
+  graphical desktop, not a plain terminal.
+
+`protocols` in the settings lists the kinds allowed; a company can set it
+in `/etc/cnotes/policy` to turn telnet off for everyone.
+
+### Moving files: sftp
+
+`F` opens sftp to a host, with its note's user, port, key and jump host.
+Pressed in the cnotes beside a session, sftp opens in a pane under that
+session, so you can `put` a file in one pane and use it in the other;
+`bye` closes it. Pressed on a host note in a list, it opens in a new
+tmux window (or takes the terminal outside tmux). From the shell:
+`cnotes sftp web01`.
+
+### Where sessions open
 
 If cnotes is running inside tmux (for example beside another session),
 connecting opens a new tmux window and takes you there; your first window
@@ -972,6 +1021,7 @@ what you expected, and what happened.
 | `+`, `:5-15 20-25` | keep chunks; `y` copies them all, a blank line between |
 | `#` | line numbers on or off, in the preview and in Vim |
 | `cnotes ssh HOST` | SSH beside the host's note; `c` captures the screen, `!` runs a code block |
+| `S`, `C`, `F` | Sessions; connect (ssh, telnet, serial, RDP, VNC); sftp |
 | `z` | the note fills the window (for copying with the mouse); `z` or `Esc` to go back |
 | `Enter` | notes: edit · backlinks: go there · links: follow or create |
 | `L` | backlinks: turn the selected unlinked mention into a link |
