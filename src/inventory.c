@@ -1327,11 +1327,15 @@ void inv_versions(const char *root, const char *rel, StrVec *out)
         return;
     size_t first = out->len;
     for (struct dirent *e; (e = readdir(d)) != NULL; ) {
-        int y, mo, da, h, mi, s;
+        int y, mo, da, h, mi, s, k;
         char tail[8] = "";
-        if (strlen(e->d_name) == 21 &&
-            sscanf(e->d_name, "%4d-%2d-%2d_%2d%2d%2d.%3s", &y, &mo, &da, &h, &mi, &s, tail) == 7 &&
-            !strcmp(tail, "txt")) {
+        size_t l = strlen(e->d_name);       /* STAMP.txt, or STAMP_NN.txt: a second */
+        if ((l == 21 && sscanf(e->d_name, "%4d-%2d-%2d_%2d%2d%2d.%3s", &y, &mo, &da, &h, &mi,
+                               &s, tail) == 7) ||
+            (l == 24 && sscanf(e->d_name, "%4d-%2d-%2d_%2d%2d%2d_%2d.%3s", &y, &mo, &da, &h,
+                               &mi, &s, &k, tail) == 8)) {
+            if (strcmp(tail, "txt"))
+                continue;
             Buf r = {0};
             buf_adds(&r, rel);
             buf_adds(&r, "/");

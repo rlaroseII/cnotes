@@ -1129,7 +1129,14 @@ static void test_hosts(void)
         "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n"
         "-----END OPENSSH PRIVATE KEY-----\n"
         "host internal-42 id=xyz uptime 3 days\n"
-        "the word password alone, and token count 3\n";
+        "the word password alone, and token count 3\n"
+        "snmp-server community s3cretRO RO\n"
+        "enable secret 5 $1$abcd$EFGHijkl\n"
+        "username admin privilege 15 secret 9 $9$xyzzy\n"
+        " password 7 0822455D0A16\n"
+        "tacacs-server key 7 1511021F0725\n"
+        "    encrypted-password \"$6$saltsalt$hashhash\";\n"
+        "Password expires in 5 days\n";
     size_t rl;
     char *red = redact(&rd, secrets, strlen(secrets), &rl);
     CHECK(!strstr(red, "Hunter2") && strstr(red, "--password=[redacted] db\n"),
@@ -1147,6 +1154,13 @@ static void test_hosts(void)
           "redact: the user's patterns, with a kept group: %s", red);
     CHECK(strstr(red, "the word password alone, and token count 3\n") != NULL,
           "redact: words without a value are left alone");
+    CHECK(!strstr(red, "s3cretRO") && strstr(red, "snmp-server community [redacted] RO\n") &&
+          !strstr(red, "EFGHijkl") && strstr(red, "enable secret 5 [redacted]\n") &&
+          !strstr(red, "xyzzy") && !strstr(red, "0822455D") && !strstr(red, "1511021F") &&
+          strstr(red, "encrypted-password \"[redacted]\";") && !strstr(red, "hashhash"),
+          "redact: a network device's secrets: %s", red);
+    CHECK(strstr(red, "Password expires in 5 days\n") != NULL,
+          "redact: a line that only starts with password is left alone");
     CHECK(rl == strlen(red), "redact: length");
     free(red);
     red = redact(&rd, "-----BEGIN RSA PRIVATE KEY-----\nMIIE", 37, &rl);

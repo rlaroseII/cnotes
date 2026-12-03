@@ -374,6 +374,8 @@ int tui_run(const char *root, const Settings *set)
         else if (ch == ERR)
             dirty = fresh ||
                     (set->auto_reload && a.mode == MODE_NORMAL && !a.mdrag && check_disk(&a));
+        if (ch == ERR && tut_idle(&a))
+            dirty = 1;                      /* (a step done in another window) */
         if (ch == KEY_RESIZE || ch == ERR)
             continue;
         if (ch != KEY_MOUSE)                /* letters are not logged: they may be */
@@ -415,6 +417,7 @@ int tui_run(const char *root, const Settings *set)
     char home[sizeof a.home];
     snprintf(home, sizeof home, "%s", a.kill_home ? a.home : "");
     app_free(&a);
+    tut_end();                              /* (a lesson's listeners) */
     if (home[0]) {                          /* its connections close with it */
         char target[80];
         snprintf(target, sizeof target, "=%s", home);

@@ -82,6 +82,26 @@ static void now_stamp(char *iso, size_t n1, char *file, size_t n2)
         strftime(file, n2, "%Y-%m-%d_%H%M%S", &tm);
 }
 
+/* dir/STAMP.txt; a second one in the same second (run twice at once, or from
+ * a script) is STAMP_02.txt, and so on, so neither is lost and the newest
+ * still sorts last. `old`: the versions there now. */
+static void stamp_name(char *rel, size_t n, const char *dir, const char *file,
+                       const StrVec *old)
+{
+    snprintf(rel, n, "%s/%s.txt", dir, file);
+    for (int k = 2; k < 100; k++) {
+        int taken = 0;
+        for (size_t i = 0; i < old->len && !taken; i++) {
+            const char *b = strrchr(old->items[i], '/');
+            b = b ? b + 1 : old->items[i];
+            taken = !strcmp(b, strrchr(rel, '/') + 1);
+        }
+        if (!taken)
+            return;
+        snprintf(rel, n, "%s/%s_%02d.txt", dir, file, k);
+    }
+}
+
 static int write_note(const Vault *v, const char *rel, const char *text)
 {
     char *path = ops_note_path(v->root, rel);
@@ -136,6 +156,17 @@ int cmd_import(const Ctx *c, const Vault *v)
         text = in.s ? buf_take(&in) : xstrdup("");
     } else {
         text = read_file(path);
+        if (!text && path[0] != '/') {      /* a file kept in the vault */
+            int e = errno;
+            Buf in = {0};
+            buf_adds(&in, v->root);
+            buf_adds(&in, "/");
+            buf_adds(&in, path);
+            text = read_file(in.s);
+            buf_free(&in);
+            if (!text)
+                errno = e;
+        }
     }
     if (!text) {
         fprintf(stderr, "cnotes: cannot read %s: %s\n", path, strerror(errno));
@@ -871,7 +902,7 @@ int cmd_backup(const Ctx *c, const Vault *v)
         } else {
             char dir[700], rel[800];
             inv_backup_dir(s->ssh_folder, key, dir, sizeof dir);
-            snprintf(rel, sizeof rel, "%s/%s.txt", dir, file);
+            stamp_name(rel, sizeof rel, dir, file, &old);
             Buf path = {0};
             buf_adds(&path, v->root);
             buf_adds(&path, "/");
@@ -1410,7 +1441,7 @@ int cmd_snapshot(const Ctx *c, const Vault *v)
             printf("same     %s %s\n", n->title, name);
             same++;
         } else {
-            snprintf(rel, sizeof rel, "%s/%s.txt", dir, file);
+            stamp_name(rel, sizeof rel, dir, file, &old);
             Buf path = {0};
             buf_adds(&path, v->root);
             buf_adds(&path, "/");

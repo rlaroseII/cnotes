@@ -5,7 +5,7 @@ about fifteen minutes. You only need to know how to open a terminal and type a
 command. For the complete reference, see `man cnotes`.
 
 **Rather learn by doing?** `cnotes tutorial` teaches the same things in
-fifteen short lessons, inside cnotes, on a vault of practice notes: a box
+short lessons, inside cnotes, on a vault of practice notes: a box
 at the bottom of the screen says what to press and moves on once you have.
 Each chapter below ends with the lesson that practises it. When you are done,
 this guide is in the practice vault too, a note per chapter: `cnotes guide`.
@@ -90,10 +90,36 @@ touched), so try anything. It walks you through, one step at a time:
 | 14. Sessions | `S`, `n`, `C`, on a pretend computer (needs tmux) | [15. Notes while you SSH](#15-notes-while-you-ssh) |
 | 15. The guide is yours | Start here | this guide |
 
+Then the admin sections: sessions of every kind, commands, your fleet, the
+network tools and the help desk. Nothing in them touches a real network:
+the lab's hosts answer from the pretend computer, and a practice listener
+and TLS server run on this computer while their lesson does.
+
+| Lesson | Practises | Chapter |
+|---|---|---|
+| **Sessions and protocols** | | |
+| 16. Every kind of session | session notes for ssh, telnet, serial, RDP and VNC; `:connect --dry-run` | [Consoles, telnet, RDP and VNC](#consoles-telnet-rdp-and-vnc) |
+| 17. Inside a session | `C`, `c` to capture the screen, `!` to send a note's commands (needs tmux) | [Saved sessions](#saved-sessions-connect-from-inside-cnotes) |
+| **Running commands** | | |
+| 18. Commands on this computer | `!` with no session, `Ctrl-C`, the output kept | [Runbooks, step by step](#runbooks-step-by-step) |
+| 19. Runbooks, step by step | `:runbook`: run, skip, the run recorded | [Runbooks, step by step](#runbooks-step-by-step) |
+| **Your fleet** | | |
+| 20. Your inventory | `:import csv`, `S`, `:inventory`, warranty tasks | [Your inventory](#your-inventory-hosts-in-bulk) |
+| 21. Many hosts at once | `:fanout`, `:backup`, `:backup-diff` | [Configuration backups](#configuration-backups) |
+| 22. Snapshots | `:snapshot`, `:snapshot-diff` | [Snapshots of any command](#snapshots-of-any-command) |
+| **Network tools** | | |
+| 23. Subnets and sweeps | `:subnet --split`, `:scan`, `--add` | [Finding hosts](#finding-hosts-a-subnet-sweep) |
+| 24. Certificates | `:certs`, renewal tasks (needs openssl) | [Certificates](#certificates-that-are-about-to-end) |
+| **The help desk** | | |
+| 25. A work log and tickets | `:log`, `:ticket`, `--spent`, `--copy`, `--close`, `:tickets` | [A work log, and tickets](#a-work-log-and-tickets) |
+| 26. Snippets | `:snip` | [Snippets](#snippets-canned-replies) |
+| **On a schedule** | | |
+| 27. Every night, by itself | the cron lines for backups, snapshots, certs and status | [Configuration backups](#configuration-backups) |
+
 `cnotes tutorial --lesson 8` starts at lesson 8; `--restart` starts again
 from lesson 1 with the practice notes as new (notes you added there stay).
-Lessons 12 and 14 need tmux: if it is missing, the lesson says so and
-offers to install it, as setup does (`i`; it shows the command, and sudo
+Lessons 12, 14 and 17 need tmux, and 24 openssl: if one is missing, the
+lesson says so and offers to install it, as setup does (`i`; it shows the command, and sudo
 asks for your password).
 
 When you finish, the practice vault stays: its `Guide` folder is this guide,
@@ -558,7 +584,7 @@ up. Inside cnotes, `:log TEXT` does the same, and in a ticket's note it
 goes to that ticket. `:ticket 4521 VPN down` makes one; `ticket_folder`
 in the settings says where they go.
 
-> **Practice it:** lesson 7 (`cnotes tutorial --lesson 7`).
+> **Practice it:** lesson 7 (`cnotes tutorial --lesson 7`); the work log and tickets, lesson 25.
 
 ## 9. Tasks and reminders
 
@@ -739,7 +765,7 @@ asked for at the terminal. Inside cnotes, `:snip password reset user=jdoe
 ticket=4521` copies it. `snippet_folder` in the settings says where they
 are.
 
-> **Practice it:** lesson 9 (`cnotes tutorial --lesson 9`).
+> **Practice it:** lesson 9 (`cnotes tutorial --lesson 9`); snippets, lesson 26.
 
 ## 11. Folders, renaming and deleting
 
@@ -1012,6 +1038,8 @@ baud: 115200
 `protocols` in the settings lists the kinds allowed; a company can set it
 in `/etc/cnotes/policy` to turn telnet off for everyone.
 
+> **Practice it:** lesson 16 (`cnotes tutorial --lesson 16`).
+
 ### Moving files: sftp
 
 `F` opens sftp to a host, with its note's user, port, key and jump host.
@@ -1048,6 +1076,8 @@ beside its model, OS and site. From the shell, `cnotes status` does the
 same (`--tsv` and `--json` for scripts; it ends with status 1 when a host
 does not answer, so cron can mail you). `host_status = off` turns the
 checks off.
+
+> **Practice it:** lesson 20 (`cnotes tutorial --lesson 20`).
 
 ### Running a command on many hosts
 
@@ -1092,6 +1122,8 @@ one (`backup_profile = linux: cat /etc/network/interfaces`). The command
 comes from your settings, never from a note, so a shared vault cannot make
 `cnotes backup` run something else on your devices.
 
+> **Practice it:** lessons 21 and 27 (`cnotes tutorial --lesson 21`).
+
 ### The subnet calculator
 
 ```sh
@@ -1122,6 +1154,8 @@ name; `--add` makes a host note for each with ssh, telnet, RDP or VNC open,
 its session set from the port. A /16 at most. Only sweep networks you look
 after.
 
+> **Practice it:** lesson 23 (`cnotes tutorial --lesson 23`).
+
 ### Snapshots of any command
 
 ```markdown
@@ -1145,6 +1179,8 @@ Built in: `disk` (df -hP), `routes` (ip route), `listening` (ss -tlnH),
 the settings. As with backups, a note only names a snapshot; what runs
 comes from the settings.
 
+> **Practice it:** lesson 22 (`cnotes tutorial --lesson 22`).
+
 ### Certificates that are about to end
 
 ```markdown
@@ -1165,6 +1201,8 @@ certificate that ends adds a task to the host's note, a month before:
 "Renew the certificate for web01:443: it ends 2027-03-05". `--ports 443`
 checks hosts whose notes do not say.
 
+> **Practice it:** lesson 24 (`cnotes tutorial --lesson 24`).
+
 ### Runbooks, step by step
 
 `:runbook` steps through the note's ```` ```sh ```` blocks one at a time: a
@@ -1181,6 +1219,8 @@ note: when, where, and each step ticked with the time it ran:
 
 Blocks marked as something else (```` ```yaml ````) are not steps, nor is
 output cnotes kept in the note before.
+
+> **Practice it:** lessons 18 and 19 (`cnotes tutorial --lesson 18`).
 
 ### Where sessions open
 

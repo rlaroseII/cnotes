@@ -53,6 +53,11 @@ static const Cmd CMDS[] = {
     { "backup-diff",     C_SHOW,   2, "what changed in a host's configuration" },
     { "subnet",          C_SHOW,   0, "a network's range: 10.0.0.0/22 (--split 24)" },
     { "import",          C_CHANGE, 0, "host notes from ssh-config, csv, ansible or nmap" },
+    { "scan",            C_CHANGE, 0, "who answers on a network: NET/PREFIX (--add: notes)" },
+    { "snapshot",        C_CHANGE, 2, "keep a host's snapshots (disk, routes...)" },
+    { "snapshots",       C_SHOW,   2, "a host's kept snapshots" },
+    { "snapshot-diff",   C_SHOW,   0, "what changed in a snapshot: HOST NAME" },
+    { "certs",           C_CHANGE, 2, "when a host's TLS certificates end" },
     { "fanout",          C_CHANGE, 0, "run a command on many hosts: HOSTS -- COMMAND" },
     { "backup",          C_CHANGE, 2, "keep the configuration of hosts (or this one)" },
     { "log",             C_CHANGE, 3, "a timestamped line in today's note (and this ticket's)" },
@@ -196,10 +201,38 @@ int run_colon(App *a, const char *line)
     }
     const char *name = w.items[0];
     const Cmd *c = find_cmd(name);
-    int keep = 1;
+    int keep = 1, dry = 0, copy = 0;
+    for (size_t i = 1; i < w.len; i++) {
+        dry |= !strcmp(w.items[i], "--dry-run");
+        copy |= !strcmp(w.items[i], "--copy");
+    }
+    static Cmd shown;                       /* :ssh --dry-run and the like: what it runs */
+    if (!c && dry && (!strcmp(name, "ssh") || !strcmp(name, "connect") ||
+                      !strcmp(name, "sftp"))) {
+        shown.name = name;
+        shown.kind = C_SHOW;
+        shown.note_arg = 2;
+        shown.what = "";
+        c = &shown;
+    }
+    static Cmd copied;                      /* --copy: the UI's clipboard, not the child's */
+    if (c && copy && (!strcmp(c->name, "ticket") || !strcmp(c->name, "snip"))) {
+        copied = *c;
+        copied.kind = C_COPY;
+        c = &copied;
+        size_t k = 0;
+        for (size_t i = 0; i < w.len; i++) {
+            if (i && !strcmp(w.items[i], "--copy"))
+                free(w.items[i]);
+            else
+                w.items[k++] = w.items[i];
+        }
+        w.len = k;
+        name = w.items[0];
+    }
     if (!c && (!strcmp(name, "ssh") || !strcmp(name, "connect") || !strcmp(name, "sftp"))) {
         snprintf(a->msg, sizeof a->msg, "%s: in cnotes, S lists your sessions, C connects, "
-                 "F opens sftp", name);
+                 "F opens sftp (:%s --dry-run HOST shows what it runs)", name, name);
     } else if (!c) {
         snprintf(a->msg, sizeof a->msg, "not a command: %.60s (: then Tab lists them)", name);
     } else if (c->kind == C_UI && !strcmp(c->name, "help")) {

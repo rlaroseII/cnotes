@@ -11,16 +11,47 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 const char *const TUTORIAL_MADE[] = {
-    "My first note.md", "My notes.md", "Inbox/Idea.md", "Today's plan.md", NULL
+    "My first note.md", "My notes.md", "Inbox/Idea.md", "Today's plan.md",
+    "hosts/practice.md", "hosts/mail01.md", "hosts/switch1.md", "hosts/ttyUSB0.md",
+    "hosts/desk01.md", "hosts/kiosk01.md", "hosts/tls-practice.md",
+    "hosts/lab/", "hosts/configs/", "hosts/snapshots/", "hosts/found/", "tickets/", NULL
 };
 
 char *tutorial_vault_path(void)
 {
     return setup_state_file("tutorial-vault");
+}
+
+/* Removes a folder and what is in it (not following links out of it). */
+static void rm_tree(const char *path)
+{
+    struct stat st;
+    if (lstat(path, &st) != 0)
+        return;
+    if (S_ISDIR(st.st_mode)) {
+        DIR *d = opendir(path);
+        if (d) {
+            for (struct dirent *e; (e = readdir(d)) != NULL; ) {
+                if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+                    continue;
+                Buf c = {0};
+                buf_adds(&c, path);
+                buf_adds(&c, "/");
+                buf_adds(&c, e->d_name);
+                rm_tree(c.s);
+                buf_free(&c);
+            }
+            closedir(d);
+        }
+        rmdir(path);
+    } else {
+        unlink(path);
+    }
 }
 
 static char *join(const char *dir, const char *rel)
@@ -57,7 +88,11 @@ int tutorial_write_vault(const char *dir, int fresh)
     if (fresh)
         for (const char *const *m = TUTORIAL_MADE; *m; m++) {
             char *path = join(dir, *m);
-            unlink(path);
+            size_t l = strlen(*m);
+            if (l && (*m)[l - 1] == '/')
+                rm_tree(path);              /* (a folder a lesson made) */
+            else
+                unlink(path);
             free(path);
         }
     return rc;
@@ -66,6 +101,12 @@ int tutorial_write_vault(const char *dir, int fresh)
 void tutorial_reset(const char *dir, const char *rel)
 {
     char *path = join(dir, rel);
+    size_t rl = strlen(rel);
+    if (rl && rel[rl - 1] == '/') {         /* a folder a lesson makes: gone */
+        rm_tree(path);
+        free(path);
+        return;
+    }
     const TutorialFile *f = TUTORIAL_FILES;
     while (f->path && strcmp(f->path, rel) != 0)
         f++;

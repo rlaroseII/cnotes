@@ -533,12 +533,17 @@ leaves installing to the administrators: setup then shows the command and
 does not offer to run it.
 .TP
 .B tutorial \fR[\fP\-\-lesson \fIN\fP\fR] [\fP\-\-restart\fR]\fP
-Fifteen short lessons in the terminal interface, each step done for real
-in a practice vault ($XDG_STATE_HOME/cnotes/tutorial-vault): moving
+Short lessons in the terminal interface, each step done for real in a
+practice vault ($XDG_STATE_HOME/cnotes/tutorial-vault). The basics: moving
 around, reading, notes, links, finding, tags and properties, daily notes,
 tasks, templates, folders and the trash, settings, a terminal beside the
-notes, scripts and Obsidian, sessions (with a pretend computer, so nothing
-leaves this one), and the guide. A box under the screen says what to
+notes, scripts and Obsidian, sessions, and the guide. Then sections for the
+admin: every kind of session (ssh, telnet, serial, RDP, VNC), capturing and
+sending commands, commands and runbooks on this computer, importing an
+inventory, fanout, backups and snapshots, the subnet calculator, a sweep
+and certificate checks, the work log, tickets and snippets, and cron. The
+hosts answer from a pretend computer, and a practice listener and TLS
+server run on this computer during their lessons, so nothing leaves it. A box under the screen says what to
 press, and moves on once it is done.
 .B Ctrl\-T
 lists the lessons: Enter jumps to one,
@@ -554,7 +559,7 @@ picks up there;
 starts at lesson N, and
 .B \-\-restart
 starts again with the practice notes as new (notes of your own there are
-kept). Lessons that need tmux check for it and offer to install it, as
+kept). Lessons that need tmux or openssl check for it and offer to install it, as
 setup does. Setup's last screen offers the tutorial.
 .TP
 .B guide

@@ -391,6 +391,8 @@ void tut_begin(App *a);                 /* at the start: $CNOTES_TUTORIAL */
 int tut_key(App *a, int ch);            /* 1: the key was the tutorial's */
 void tut_before(App *a, int ch);        /* the key, before it is handled */
 void tut_after(App *a, int ch);         /* and after */
+int tut_idle(App *a);                   /* no key for a while: 1 if the box changed */
+void tut_end(void);                     /* cnotes ends: what the lesson started stops */
 void tut_draw(App *a, int *cy, int *cx);
 /* What the tutorial's step is about, for drawing: the pane (FOCUS_*, or
  * -1), whether a list item is the one to go to, the keys it wants (words

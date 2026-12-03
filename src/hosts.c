@@ -901,6 +901,13 @@ static const struct {
     { "xox[abpr]-[A-Za-z0-9-]{10,}", 0 },                   /* Slack tokens */
     { "eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}", 0 },  /* JWTs */
     { "([a-z][a-z0-9+.-]*://[^/:@[:space:]]+:)[^/@[:space:]]+(@)", 1 },   /* user:pw@ */
+    /* a network device's configuration (Cisco, Juniper, ...): the keyword at
+     * the start of the line, its type number if any, then the secret */
+    { "^([[:space:]]*(snmp-server community|enable (secret|password)|username [^[:space:]]+"
+      "( privilege [0-9]+)? (secret|password)|(tacacs-server|radius-server) key|key-string|"
+      "crypto isakmp key|ppp (chap|pap) password|pre-shared-key( ascii-text| hex)?|"
+      "encrypted-password|authentication-key|wpa-psk ascii|(password|secret|key) [0-9])"
+      "[[:space:]]+([0-9][[:space:]]+)?[\"']?)[^[:space:]\"';]+", 1 },
 };
 
 int redactor_init(Redactor *r, int defaults, const char *patterns, char *err, size_t errlen)

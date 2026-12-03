@@ -1,0 +1,5 @@
+name,ip,model,serial,os,site,rack,warranty,tags,backup,snapshot
+r1,127.0.0.11,ISR 4331,FTX2024A1B2,IOS-XE 17.9,HQ,A3,2027-01-15,core,ios,
+r2,127.0.0.12,ISR 4331,FTX2024C3D4,IOS-XE 17.9,Branch,B1,2026-12-20,core,ios,
+web01,127.0.0.21,PowerEdge R650,7XK2JH3,Rocky Linux 9,HQ,A7,2028-06-01,web,,"disk, routes"
+ghost,no-such-host.invalid,,,,,,,,,

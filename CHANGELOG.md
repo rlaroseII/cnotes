@@ -4,6 +4,37 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added (the tutorial's admin sections)
+- Twelve more lessons, in sections after the basics: *Sessions and
+  protocols* (a session note for ssh, telnet, serial, RDP and VNC;
+  `:connect --dry-run`; `c` and `!` inside a session), *Running commands*
+  (`!` on this computer, `Ctrl-C`; `:runbook`), *Your fleet* (`:import
+  csv`, `:inventory`, `:fanout`, `:backup`, `:snapshot` and their diffs),
+  *Network tools* (`:subnet --split`, `:scan`, `:certs`), *The help desk*
+  (`:log`, `:ticket`, `:snip`) and *On a schedule* (cron). Nothing leaves
+  this computer: the lab's hosts answer from the pretend computer, whose
+  configurations and disks change between runs, and a practice listener
+  and a TLS server (a certificate ending in 20 days) run while their lesson
+  does. `Ctrl-T` lists the lessons under their sections.
+- `:connect`, `:ssh` and `:sftp` take `--dry-run` inside cnotes (what they
+  would run, in a box); `:ticket ID --copy` and `:snip` copy from inside
+  cnotes. `:import` finds a file kept in the vault.
+- A lesson's step can be done in another window (a capture in a
+  session's window): the box notices within a second.
+
+### Fixed (found by the new lessons)
+- Two backups or snapshots in the same second: the second replaced the
+  first and `backup-diff` said there was only one. The second is now
+  `..._02.txt`.
+- Configuration backups and captures kept a network device's secrets:
+  `snmp-server community`, `enable secret`, `username ... secret`,
+  `password 7 ...`, `tacacs-server key`, Juniper's `encrypted-password`
+  and the like are now hidden as the guide said.
+- `!` on the output cnotes kept under a visit's heading ran it as
+  commands; it now says that is output (select lines with `v` to run them
+  anyway), and a block tagged as another language (```` ```python ````) is
+  not run as shell commands.
+
 ### Added (the help desk, and more network tools)
 - `cnotes log TEXT`: a timestamped line in today's note under `## Log`;
   `--ticket ID` puts it in the ticket's note too (the day's line links

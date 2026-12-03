@@ -33,10 +33,11 @@ void tutorial_save(const TutorialProgress *p);
 void tutorial_forget(void);
 
 /* Puts one note back as the practice vault has it, or removes it if the
- * vault does not have it (a note a lesson made). */
+ * vault does not have it (a note a lesson made); "folder/" removes that
+ * folder and all in it. */
 void tutorial_reset(const char *dir, const char *rel);
 
-/* The notes the lessons make (removed when a lesson starts again). */
+/* The notes (and "folders/") the lessons make, removed by --restart. */
 extern const char *const TUTORIAL_MADE[];
 
 #endif

@@ -279,6 +279,44 @@ static void run_worklog(const char *t)
 }
 
 /* The subnet calculator on the first words of any text. */
+/* Hiding secrets: any text, the length it says, and a device's secret
+ * after its keyword never kept. */
+static void run_redact(const char *t)
+{
+    static Redactor rd;
+    static int ready;
+    char err[200];
+    if (!ready && redactor_init(&rd, 1, NULL, err, sizeof err) == 0)
+        ready = 1;
+    if (!ready)
+        return;
+    size_t ol;
+    char *r = redact(&rd, t, strlen(t), &ol);
+    if (ol != strlen(r))
+        abort();                            /* (its length is not what it says) */
+    free(r);
+    rd.in_key = 0;                          /* (a key block left open by the text) */
+    char word[40];
+    size_t k = 0;
+    for (const char *p = t; *p && k < sizeof word - 1; p++)
+        if ((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9'))
+            word[k++] = *p;
+    word[k] = '\0';
+    if (k < 4)
+        return;
+    static const char *const lines[] = { "snmp-server community %s RO", " password 7 %s",
+                                         "enable secret 5 %s", "tacacs-server key %s" };
+    for (size_t i = 0; i < sizeof lines / sizeof lines[0]; i++) {
+        char line[120], want[120];
+        snprintf(line, sizeof line, lines[i], word);
+        snprintf(want, sizeof want, lines[i], "[redacted]");
+        r = redact(&rd, line, strlen(line), &ol);
+        if (strcmp(r, want))
+            abort();                        /* (a device's secret kept) */
+        free(r);
+    }
+}
+
 static void run_netcalc(const char *t)
 {
     char w1[160], w2[160];
@@ -568,6 +606,7 @@ int main(int argc, char **argv)
         run_text(a.s);
         run_inventory(a.s, b.s);
         run_netcalc(a.s);
+        run_redact(a.s);
         run_tables(a.s);
         run_worklog(a.s);
         put(dir, "A.md", a.s);

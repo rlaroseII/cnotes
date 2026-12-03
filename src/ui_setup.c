@@ -638,7 +638,8 @@ int setup_run(const Settings *set, int first, SetupResult *res)
                             "a lesson per chapter of the guide; skip any lesson, stop and come "
                             "back. When it is done, those practice notes are the whole guide, "
                             "to look things up in.");
-            Choice c[2] = { { "Start the tutorial", "about 30 minutes, in short lessons" },
+            Choice c[2] = { { "Start the tutorial",
+                              "the basics in 30 minutes; then the admin tools" },
                             { "Open my notes", "cnotes tutorial starts it any time" } };
             go = ask("cnotes setup: done", "", text.s, c, 2, &sels[step], 0);
             buf_free(&text);

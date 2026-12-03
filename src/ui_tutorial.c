@@ -13,11 +13,19 @@
 #include "ui_app.h"
 #include "setup.h"
 #include "tutorial.h"
+#include "hosts.h"
 
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 typedef int (*Done)(const App *a, int ch);
@@ -25,7 +33,9 @@ typedef int (*Done)(const App *a, int ch);
 typedef struct {
     const char *say;        /* what to do */
     Done done;              /* NULL: Enter goes on */
-    int before;             /* done is asked before the key is handled */
+    int before;             /* done is asked before the key is handled (1); after it (0);
+                               or after it and every second too (2: what changes on disk,
+                               or in another window) */
     const char *mark;       /* the list item it is about (a ▶ on it), or NULL */
     int pane;               /* the pane it is about, 1 + FOCUS_*, or 0 */
     const char *keys;       /* the keys that belong to it (NULL: any) */
@@ -38,9 +48,16 @@ typedef struct {
     const char *const *reset;  /* notes put back as they were when it starts */
     int guide;              /* the Guide's notes in the list too */
     const char *learn;      /* what it practises, for its cards */
+    const char *section;    /* a section starts with it: its name */
+    int env;                /* ENV_*: what runs on this computer for it */
+    void (*prep)(App *a);   /* notes it needs, made if they are not there */
     const Step *steps;
     int nsteps;
 } Lesson;
+
+enum { ENV_NONE, ENV_SCAN, ENV_TLS };
+#define SCAN_PORT 5905                      /* the practice listener (VNC's range) */
+#define TLS_PORT 47443                      /* the practice TLS server */
 
 /* --- what the steps look for --------------------------------------------- */
 
@@ -185,6 +202,53 @@ KEY_STEP(h_connect,  normal(a) && a->sessview && is_key(ch, "C\n") &&
 
 /* 15. The guide is yours */
 KEY_STEP(g_start,    normal(a) && on_note(a, "Start here.md"))
+
+/* the admin sections */
+static int out_has(const App *a, const char *what)
+{
+    if (a->mode != MODE_HELP)
+        return 0;
+    for (size_t i = 0; i < a->out.len; i++)
+        if (a->out.items[i] && strstr(a->out.items[i], what))
+            return 1;
+    return 0;
+}
+
+KEY_STEP(s_mail,     normal(a) && has_file(a, "hosts/mail01.md"))
+KEY_STEP(s_switch,   normal(a) && has_file(a, "hosts/switch1.md"))
+KEY_STEP(s_tty,      normal(a) && has_file(a, "hosts/ttyUSB0.md"))
+KEY_STEP(s_desk,     normal(a) && has_file(a, "hosts/desk01.md") &&
+                     has_file(a, "hosts/kiosk01.md"))
+KEY_STEP(x_captured, file_has(a, "hosts/practice.md", "load average"))
+KEY_STEP(c_in_runbook, normal(a) && a->focus == FOCUS_PREVIEW &&
+                     on_note(a, "Practice runbook.md"))
+KEY_STEP(c_box,      a->mode == MODE_RUN)
+KEY_STEP(c_ran,      file_has(a, "Practice runbook.md", "on this computer (exit 0)"))
+KEY_STEP(c_stopped,  file_has(a, "Practice runbook.md", "on this computer (stopped)"))
+KEY_STEP(b_on,       a->mode == MODE_RUNBOOK)
+KEY_STEP(b_ran1,     a->mode == MODE_RUNBOOK && a->rb_at >= 1 && a->rb_done >= 1)
+KEY_STEP(b_skipped,  a->mode == MODE_RUNBOOK && a->rb_skipped >= 1)
+KEY_STEP(b_done,     normal(a) && file_has(a, "Practice runbook.md", "## Run "))
+KEY_STEP(f_imported, has_file(a, "hosts/lab/r1.md"))
+KEY_STEP(o_ran,      out_has(a, "ran cleanly"))
+KEY_STEP(o_first,    out_has(a, "first backup"))
+KEY_STEP(o_changed,  out_has(a, "changed:"))
+KEY_STEP(o_ntp,      out_has(a, "ntp server"))
+KEY_STEP(o_kept,     out_has(a, "the first"))
+KEY_STEP(o_disk,     out_has(a, "disk changed"))
+KEY_STEP(o_vda,      out_has(a, "/dev/vda1"))
+KEY_STEP(o_split,    out_has(a, "4 subnets"))
+KEY_STEP(o_vnc,      out_has(a, "vnc 5905"))
+KEY_STEP(f_found,    has_file(a, "hosts/found/127.0.0.1.md"))
+KEY_STEP(o_soon,     out_has(a, "soon"))
+KEY_STEP(w_logged,   strstr(a->msg, "logged in") != NULL)
+KEY_STEP(o_ticket,   out_has(a, "Ticket 4521"))
+KEY_STEP(w_on_ticket, normal(a) && on_note(a, "tickets/4521.md"))
+KEY_STEP(w_ticket_logged, strstr(a->msg, "logged in tickets/4521") != NULL)
+KEY_STEP(w_copied,   strstr(a->msg, "copied") != NULL)
+KEY_STEP(w_closed,   file_has(a, "tickets/4521.md", "status: closed"))
+KEY_STEP(o_closed,   out_has(a, "closed"))
+KEY_STEP(o_snips,    out_has(a, "Password reset"))
 
 /* --- the lessons --------------------------------------------------------- */
 
@@ -400,8 +464,257 @@ static const Step L15[] = {
       "Start here", PL, MOVE " o Ctrl-P" },
 };
 
+
+/* --- the admin sections: sessions, commands, the fleet, the network, the
+ * help desk. Everything happens on this computer: the pretend computer
+ * answers ssh, practice listeners answer the sweep and the certificate
+ * check, and they stop when the lesson does. */
+
+static const char *const R16[] = { "hosts/mail01.md", "hosts/switch1.md", "hosts/ttyUSB0.md",
+                                   "hosts/desk01.md", "hosts/kiosk01.md", NULL };
+static const Step L16[] = {
+    { "A session note says how to reach a computer: ssh, telnet, a serial console, RDP or VNC. "
+      "This lesson makes one of each and shows what cnotes would run; nothing connects.",
+      NULL, 0, NULL, 0, NULL },
+    { "`S` lists the sessions. Press `S`.", h_sess, 0, NULL, 0, "S" },
+    { "`n` adds one, and how you write it says what kind. Press `n`, type `ann@mail01:2222` "
+      "(ssh, as ann, port 2222), press `Enter`.", s_mail, 0, NULL, PL, "n " MOVE },
+    { "Telnet, for an old switch or a console server: `n`, then `telnet://switch1`, "
+      "`Enter`.", s_switch, 0, NULL, PL, "n " MOVE },
+    { "A serial console cable: `n`, then `serial:/dev/ttyUSB0@9600`, `Enter`.", s_tty, 0,
+      NULL, PL, "n " MOVE },
+    { "A Windows desktop and a VNC screen: `n` `rdp://desk01` `Enter`, then `n` "
+      "`vnc://kiosk01` `Enter`.", s_desk, 0, NULL, PL, "n " MOVE },
+    { "`:connect --dry-run` shows what `C` would run, and runs nothing. Press `:`, type "
+      "`connect --dry-run switch1`, press `Enter`.", o_output, 0, NULL, 0, ":" },
+    { "The program and its arguments, from the note. `q` closes it.", m_normal, 0, NULL, 0,
+      NULL },
+    { "And RDP: `:connect --dry-run desk01` (it opens in a window of its own).", o_output, 0,
+      NULL, 0, ":" },
+    { "`q` closes it.", m_normal, 0, NULL, 0, NULL },
+    { "Each is a note in hosts/; its properties say how to connect, and `Enter` edits them. "
+      "`C` connects for real once the program is installed (ssh, telnet, picocom, xfreerdp, "
+      "a VNC viewer); `F` opens sftp beside an ssh session. Press `Enter`.", NULL, 0, NULL,
+      0, NULL },
+};
+
+static const char *const R17[] = { "hosts/practice.md", NULL };
+static const Step L17[] = {
+    { "With a session open beside its note, `c` captures its screen into the note, and `!` "
+      "sends the note's commands to it. This uses the pretend computer, practice.", NULL, 0,
+      NULL, 0, NULL },
+    { "`S`, put the bar on practice, and press `C`.", h_connect, 1, "practice", PL,
+      "S C Enter " MOVE },
+    { "In practice's window type `uptime` and `Enter`. Then `Ctrl-b` `\xE2\x86\x90` to the notes "
+      "beside it and press `c`: the screen goes into practice's note. Then come back here "
+      "(`Ctrl-b` `0`).", x_captured, 2, NULL, 0, NULL },
+    { "Captured. Over there, the note has a ```sh block: put the bar on it (`\xE2\x86\x92`, "
+      "`\xE2\x86\x93`), press `!` and `y`, and watch it run in the session. Then come back "
+      "and press `Enter`.", NULL, 0, NULL, 0, NULL },
+    { "`exit` in practice's window ends the session, and its visit is written in the note. "
+      "Then press `Enter` here.", NULL, 0, NULL, 0, NULL },
+};
+
+static const char *const R18[] = { "Practice runbook.md", NULL };
+static const Step L18[] = {
+    { "With no session open, `!` runs a note's commands on this computer, with the terminal: "
+      "you see them run, `Ctrl-C` stops one, and what they print goes into the note.", NULL,
+      0, NULL, 0, NULL },
+    { "Go to Practice runbook (`o`, `runbook`, `Enter`) and press `\xE2\x86\x92` to go into its "
+      "text.", c_in_runbook, 0, "Practice runbook", PL, MOVE " o Ctrl-P \xE2\x86\x92 l" },
+    { "Put the bar on the first ```sh block (`\xE2\x86\x93`) and press `!`.", c_box, 0, NULL, PP,
+      "\xE2\x86\x93 \xE2\x86\x91 j k ! g G PgDn PgUp" },
+    { "The box shows what will run, and where. `y` runs it; when it is done, `Enter` comes "
+      "back.", c_ran, 0, NULL, 0, NULL },
+    { "Its output is at the end of the note. Now the second block: bar on it, `!`, `y`; it "
+      "waits 30 seconds, so `Ctrl-C` stops it; then `Enter`.", c_stopped, 0, NULL, PP,
+      "\xE2\x86\x93 \xE2\x86\x91 j k ! y g G PgDn PgUp" },
+    { "The rest of that block did not run, and the note says it was stopped. "
+      "`local_run = off` in the settings turns this off. Press `Enter`.", NULL, 0, NULL, 0,
+      NULL },
+};
+
+static const Step L19[] = {
+    { "`:runbook` goes through a note's ```sh blocks one at a time: run one, skip one, stop; "
+      "and the run is written down in the note.", NULL, 0, NULL, 0, NULL },
+    { "Go to Practice runbook (`o`, `runbook`, `Enter`), then press `:`, type `runbook`, "
+      "press `Enter`.", b_on, 0, "Practice runbook", PL, MOVE " o Ctrl-P :" },
+    { "Step 1 of 3: `y` runs it (then `Enter` to come back).", b_ran1, 0, NULL, 0, NULL },
+    { "Step 2 waits 30 seconds: `s` skips it.", b_skipped, 0, NULL, 0, NULL },
+    { "`y` runs the last one, and the run ends.", b_done, 0, NULL, 0, NULL },
+    { "At the end of the note: when it ran, where, and each step ticked with its time, or "
+      "not. Press `Enter`.", NULL, 0, NULL, 0, NULL },
+};
+
+static const char *const R20[] = { "hosts/lab/", NULL };
+static const Step L20[] = {
+    { "Host notes in bulk: from a CSV asset list, ~/.ssh/config, an Ansible inventory or an "
+      "nmap scan. The practice vault has a CSV of four devices: files/devices.csv.", NULL, 0,
+      NULL, 0, NULL },
+    { "Press `:`, type `import csv files/devices.csv --folder lab`, press `Enter`.", f_imported,
+      2, NULL, 0, ":" },
+    { "A note for each, its columns as properties. `q` closes it.", m_normal, 0, NULL, 0,
+      NULL },
+    { "`S`: the sessions, lab/ among them. Each shows \xE2\x96\xB2 up, \xE2\x96\xBC DOWN or ? no "
+      "such name (checked every minute), with its model and site. Press `S`.", h_sess, 0, NULL,
+      0, "S" },
+    { "`:inventory` lists them with every detail (`--csv` gives a sheet back). Press `:`, type "
+      "`inventory`, press `Enter`.", o_output, 0, NULL, 0, ":" },
+    { "`q` closes it.", m_normal, 0, NULL, 0, NULL },
+    { "r2's warranty ends soon, so the import added a task. `Esc` back to the notes, then `a` "
+      "lists the tasks.", t_agenda, 0, NULL, 0, "a Esc" },
+    { "`Esc` closes the list.", m_normal, 0, NULL, 0, NULL },
+};
+
+static const char *const R21[] = { "hosts/configs/", NULL };
+static const Step L21[] = {
+    { "`fanout` runs a command on every host of a folder or #tag at once, each answer into "
+      "its note. `backup` keeps a device's configuration, when it changed. The lab's hosts "
+      "answer from the pretend computer.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `fanout lab -- uptime`, press `Enter`.", o_ran, 0, NULL, 0, ":" },
+    { "Each host's answer, and it is in each one's note too. `q` closes it.", m_normal, 0,
+      NULL, 0, NULL },
+    { "r1 and r2 say backup: ios. Press `:`, type `backup lab`, press `Enter`.", o_first, 0,
+      NULL, 0, ":" },
+    { "Kept. `q`, then `:backup lab` again: the routers' configurations have changed since.",
+      o_changed, 0, NULL, 0, ":" },
+    { "`q`, then `:backup-diff lab/r1`: what changed.", o_ntp, 0, NULL, 0, ":" },
+    { "Lines that change every time are left out, and the SNMP community was hidden before it "
+      "was kept. `q` closes it.", m_normal, 0, NULL, 0, NULL },
+};
+
+static const char *const R22[] = { "hosts/snapshots/", NULL };
+static const Step L22[] = {
+    { "A snapshot keeps any command's output when it changes: disk space, routes, what "
+      "listens. web01's note says snapshot: disk, routes.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `snapshot lab`, press `Enter`.", o_kept, 0, NULL, 0, ":" },
+    { "`q`, then `:snapshot lab` again: web01's disk has filled up since.", o_disk, 0, NULL,
+      0, ":" },
+    { "`q`, then `:snapshot-diff lab/web01 disk`.", o_vda, 0, NULL, 0, ":" },
+    { "From cron every night, this shows what changed, and when. `q` closes it.", m_normal, 0,
+      NULL, 0, NULL },
+};
+
+static const char *const R23[] = { "hosts/found/", NULL };
+static const Step L23[] = {
+    { "The subnet calculator, and a sweep: who answers on a network, on which ports. A "
+      "practice listener answers on this computer (127.0.0.1, port 5905, as VNC would).",
+      NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `subnet 10.20.0.0/22 --split 24`, press `Enter`.", o_split, 0, NULL, 0,
+      ":" },
+    { "Its mask, broadcast and hosts, and its four /24s. `q` closes it.", m_normal, 0, NULL,
+      0, NULL },
+    { "Press `:`, type `scan 127.0.0.0/30 --ports 5905,5906`, press `Enter`.", o_vnc, 0, NULL,
+      0, ":" },
+    { "127.0.0.1 has 5905 open. `q`, then `:scan 127.0.0.1/32 --ports 5905 --add --folder "
+      "found`: a host note for it.", f_found, 2, NULL, 0, ":" },
+    { "Its session is VNC on port 5905, from the port it answered on. `q` closes it.",
+      m_normal, 0, NULL, 0, NULL },
+    { "Sweep only networks you look after: to whoever watches, a sweep looks like an attack. "
+      "Press `Enter`.", NULL, 0, NULL, 0, NULL },
+};
+
+static const char *const R24[] = { "hosts/tls-practice.md", NULL };
+static const Step L24[] = {
+    { "`certs` asks each TLS port for its certificate and says when it ends. A practice "
+      "server runs on this computer with one that ends in 20 days.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `certs tls-practice`, press `Enter`.", o_soon, 0, NULL, 0, ":" },
+    { "soon: it ends within 30 days. It also added a task to renew it, due a month before. "
+      "`q`, then `a`.", t_agenda, 0, NULL, 0, "a q" },
+    { "`Esc` closes the list.", m_normal, 0, NULL, 0, NULL },
+    { "cert: 443 in a host's note is all it takes, and cnotes certs all from cron tells you "
+      "in time. Press `Enter`.", NULL, 0, NULL, 0, NULL },
+};
+
+static const char *const R25[] = { "tickets/", NULL };
+static const Step L25[] = {
+    { "A work log: a line with the time in today's note for everything you do, and a note "
+      "per ticket with its own log and the time it took.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `log called Ann: printer offline`, press `Enter`.", w_logged, 0, NULL, 0,
+      ":" },
+    { "In today's note. Now a ticket: `:ticket 4521 Printer in B12`.", o_ticket, 0, NULL, 0,
+      ":" },
+    { "Its note is made, and this is its summary. `q` closes it.", m_normal, 0, NULL, 0, NULL },
+    { "Go to it: `o`, `4521`, `Enter`.", w_on_ticket, 0, NULL, 0, "o Ctrl-P " MOVE },
+    { "In a ticket's note, `:log` goes to the ticket (and to today's note): `:log --spent 20m "
+      "replaced the toner`.", w_ticket_logged, 0, NULL, 0, ":" },
+    { "`:ticket 4521 --copy` puts its summary on the clipboard, to paste into the ticketing "
+      "system.", w_copied, 0, NULL, 0, ":" },
+    { "Done with it: `:log --close Ann says it prints`.", w_closed, 2, NULL, 0, ":" },
+    { "`:tickets` lists the open ones; `:tickets --all` the closed too. Try `:tickets --all`.",
+      o_closed, 0, NULL, 0, ":" },
+    { "`q` closes it.", m_normal, 0, NULL, 0, NULL },
+};
+
+static const Step L26[] = {
+    { "A snippet is a reply you send again and again, with {{blanks}} for what changes: a "
+      "note in snippets/.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `snip`, press `Enter`: every snippet, and its blanks.", o_snips, 0,
+      NULL, 0, ":" },
+    { "`q`, then `:snip password reset user=ann ticket=4521`.", w_copied, 0, NULL, 0, ":" },
+    { "Filled in and on the clipboard, the date too. From the shell, cnotes snip asks for a "
+      "blank you leave out. Press `Enter`.", NULL, 0, NULL, 0, NULL },
+};
+
+static const Step L27[] = {
+    { "Backups, snapshots and certificate checks are best run every night, and cron does "
+      "that. These steps only show the lines.", NULL, 0, NULL, 0, NULL },
+    { "`crontab -e` opens your schedule. `0 2 * * * cnotes backup all` backs up every device "
+      "at 2:00 each night. Press `Enter`.", NULL, 0, NULL, 0, NULL },
+    { "Add `cnotes snapshot all` and `cnotes certs all` the same way: certs exits 1 when one "
+      "needs you, and cron mails what failed. Press `Enter`.", NULL, 0, NULL, 0, NULL },
+    { "`*/15 * * * * cnotes status all` checks every 15 minutes that every host answers. "
+      "Press `Enter`.", NULL, 0, NULL, 0, NULL },
+};
+
+/* --- what the lessons need made, or running ------------------------------- */
+
+static void write_if_missing(App *a, const char *rel, const char *text)
+{
+    if (has_file(a, rel))
+        return;
+    Buf b = {0};
+    buf_adds(&b, a->root);
+    buf_adds(&b, "/");
+    buf_adds(&b, rel);
+    cn_mkdir_parents(b.s);
+    write_file_atomic(b.s, text, strlen(text));
+    buf_free(&b);
+}
+
+static void prep_practice(App *a)
+{
+    write_if_missing(a, "hosts/practice.md",
+                     "---\nhost: practice\n---\n# practice\n\nThe pretend computer. Its "
+                     "commands, for `!`:\n\n```sh\nuptime\nhostname\n```\n");
+}
+
+/* The lab's hosts (lesson 20 imports them; later lessons need them). */
+static void prep_lab(App *a)
+{
+    if (has_file(a, "hosts/lab/r1.md"))
+        return;
+    char *exe = cn_self_exe();
+    char *argv[] = { exe ? exe : (char[]){ "cnotes" }, (char[]){ "--vault" }, a->root,
+                     (char[]){ "import" }, (char[]){ "csv" }, (char[]){ "files/devices.csv" },
+                     (char[]){ "--folder" }, (char[]){ "lab" }, NULL };
+    Buf out = {0};
+    hosts_run_all(argv, &out);
+    buf_free(&out);
+    free(exe);
+}
+
+static void prep_tls(App *a)
+{
+    write_if_missing(a, "hosts/tls-practice.md",
+                     "---\nhost: 127.0.0.1\ncert: 47443\n---\n# tls-practice\n\nA practice "
+                     "web server on this computer, for cnotes certs.\n");
+}
+
 #define LESSON(t, ch, needs, reset, guide, learn, s) \
-    { t, ch, needs, reset, guide, learn, s, sizeof s / sizeof s[0] }
+    { t, ch, needs, reset, guide, learn, NULL, ENV_NONE, NULL, s, sizeof s / sizeof s[0] }
+#define ADMIN(sec, t, ch, needs, reset, env, prep, learn, s) \
+    { t, ch, needs, reset, 0, learn, sec, env, prep, s, sizeof s / sizeof s[0] }
 static const Lesson LESSONS[] = {
     LESSON("Moving around", "Guide/00 Welcome.md", NULL, NULL, 0,
            "`j` `k` `g` `G` to move, `Tab` between panes, `?` every key", L1),
@@ -432,6 +745,34 @@ static const Lesson LESSONS[] = {
            "`S` sessions, `n` a new one, `C` connect", L14),
     LESSON("The guide is yours", "Start here.md", NULL, NULL, 1,
            "Start here: the guide, a note per chapter", L15),
+    ADMIN("Sessions and protocols", "Every kind of session", "Guide/15 Notes while you SSH.md",
+          NULL, R16, ENV_NONE, NULL,
+          "session notes for ssh, telnet, serial, RDP and VNC, `:connect --dry-run`", L16),
+    ADMIN(NULL, "Inside a session", "Guide/15 Notes while you SSH.md", "tmux", R17, ENV_NONE,
+          prep_practice, "`C` connect, `c` capture the screen, `!` send a note's commands",
+          L17),
+    ADMIN("Running commands", "Commands on this computer", "Guide/15 Notes while you SSH.md",
+          NULL, R18, ENV_NONE, NULL, "`!` with no session, `Ctrl-C` to stop, the output kept",
+          L18),
+    ADMIN(NULL, "Runbooks, step by step", "Guide/15 Notes while you SSH.md", NULL, R18,
+          ENV_NONE, NULL, "`:runbook`: `y` run, `s` skip, `Esc` stop, the run recorded", L19),
+    ADMIN("Your fleet", "Your inventory", "Guide/15 Notes while you SSH.md", NULL, R20,
+          ENV_NONE, NULL, "`:import csv`, \xE2\x96\xB2 up in `S`, `:inventory`, warranty tasks",
+          L20),
+    ADMIN(NULL, "Many hosts at once", "Guide/15 Notes while you SSH.md", NULL, R21, ENV_NONE,
+          prep_lab, "`:fanout`, `:backup`, `:backup-diff`", L21),
+    ADMIN(NULL, "Snapshots", "Guide/15 Notes while you SSH.md", NULL, R22, ENV_NONE, prep_lab,
+          "`:snapshot`, `:snapshot-diff`", L22),
+    ADMIN("Network tools", "Subnets and sweeps", "Guide/15 Notes while you SSH.md", NULL, R23,
+          ENV_SCAN, NULL, "`:subnet --split`, `:scan`, `--add`", L23),
+    ADMIN(NULL, "Certificates", "Guide/15 Notes while you SSH.md", "openssl", R24, ENV_TLS,
+          prep_tls, "`:certs`, renewal tasks", L24),
+    ADMIN("The help desk", "A work log and tickets", "Guide/08 Daily notes.md", NULL, R25,
+          ENV_NONE, NULL, "`:log`, `:ticket`, `--spent`, `--copy`, `--close`, `:tickets`", L25),
+    ADMIN(NULL, "Snippets", "Guide/10 Templates.md", NULL, NULL, ENV_NONE, NULL,
+          "`:snip`: canned replies with blanks", L26),
+    ADMIN("On a schedule", "Every night, by itself", "Guide/15 Notes while you SSH.md", NULL,
+          NULL, ENV_NONE, NULL, "cron lines for backups, snapshots, certs and status", L27),
 };
 #define NLESSONS ((int)(sizeof LESSONS / sizeof LESSONS[0]))
 
@@ -451,12 +792,187 @@ static struct {
     int moved;              /* this key already moved the step on (tut_before) */
 } T;
 
+/* --- what runs on this computer for a lesson ------------------------------
+ * A child that lives as long as the lesson: it reads a pipe from cnotes, and
+ * when that closes (the lesson changed, cnotes ended or crashed) it stops what
+ * it started and ends. */
+
+static struct {
+    int kind;
+    pid_t pid;
+    int fd;                 /* the pipe's end cnotes keeps; closing it stops it */
+} E = { ENV_NONE, -1, -1 };
+
+static void env_stop(void)
+{
+    if (E.fd >= 0)
+        close(E.fd);
+    if (E.pid > 0)
+        while (waitpid(E.pid, NULL, 0) < 0 && errno == EINTR)
+            ;
+    E.fd = E.pid = -1;
+    E.kind = ENV_NONE;
+}
+
+static int listen_on(int port)
+{
+    int s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s < 0)
+        return -1;
+    int one = 1;
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons((unsigned short)port);
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (bind(s, (struct sockaddr *)&sa, sizeof sa) != 0 || listen(s, 8) != 0) {
+        close(s);
+        return -1;
+    }
+    return s;
+}
+
+/* Runs argv with stdin from `in` (-1: /dev/null), stdout and stderr to
+ * /dev/null; returns its pid (wait: its exit status, -1 if it failed). */
+static pid_t env_spawn(char *const argv[], int in, int wait)
+{
+    pid_t pid = fork();
+    if (pid == 0) {
+        int nul = open("/dev/null", O_RDWR);
+        if (nul < 0)
+            _exit(127);
+        if (dup2(in >= 0 ? in : nul, 0) < 0 || dup2(nul, 1) < 0 || dup2(nul, 2) < 0)
+            _exit(127);
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    if (pid < 0 || !wait)
+        return pid;
+    int st = 0;
+    while (waitpid(pid, &st, 0) < 0)
+        if (errno != EINTR)
+            return -1;
+    return WIFEXITED(st) && WEXITSTATUS(st) == 0 ? 0 : -1;
+}
+
+/* The practice TLS server: a certificate that ends in 20 days, made now. */
+static pid_t env_tls(int *hold)
+{
+    char *crt = setup_state_file("tls-practice.crt"), *key = setup_state_file("tls-practice.key");
+    pid_t pid = -1;
+    if (crt && key) {
+        char *req[] = { (char[]){ "openssl" }, (char[]){ "req" }, (char[]){ "-x509" },
+                        (char[]){ "-newkey" }, (char[]){ "rsa:2048" }, (char[]){ "-nodes" },
+                        (char[]){ "-days" }, (char[]){ "20" }, (char[]){ "-subj" },
+                        (char[]){ "/CN=tls-practice" }, (char[]){ "-keyout" }, key,
+                        (char[]){ "-out" }, crt, NULL };
+        int p[2];
+        if (env_spawn(req, -1, 1) == 0 && pipe(p) == 0) {
+            char port[16];
+            snprintf(port, sizeof port, "%d", TLS_PORT);
+            char *srv[] = { (char[]){ "openssl" }, (char[]){ "s_server" }, (char[]){ "-quiet" },
+                            (char[]){ "-accept" }, port, (char[]){ "-cert" }, crt,
+                            (char[]){ "-key" }, key, NULL };
+            pid = env_spawn(srv, p[0], 0);  /* (its stdin stays open: it would end at EOF) */
+            close(p[0]);
+            *hold = p[1];
+        }
+    }
+    free(crt);
+    free(key);
+    return pid;
+}
+
+static void env_child(int kind, int rd)
+{
+    signal(SIGINT, SIG_IGN);                /* (Ctrl-C in a `!` run is not for it) */
+    signal(SIGQUIT, SIG_IGN);
+    signal(SIGTERM, SIG_DFL);
+    signal(SIGPIPE, SIG_IGN);
+    signal(SIGCHLD, SIG_DFL);
+    setpgid(0, 0);
+    int lis = -1, hold = -1;
+    pid_t srv = -1;
+    if (kind == ENV_SCAN)
+        lis = listen_on(SCAN_PORT);
+    else if (kind == ENV_TLS)
+        srv = env_tls(&hold);
+    for (;;) {
+        struct pollfd pf[2] = { { rd, POLLIN, 0 }, { lis, POLLIN, 0 } };
+        int n = poll(pf, lis >= 0 ? 2 : 1, -1);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n < 0 || pf[0].revents)
+            break;                          /* cnotes closed its end */
+        if (lis >= 0 && (pf[1].revents & POLLIN)) {
+            int c = accept(lis, NULL, NULL);
+            if (c >= 0)
+                close(c);
+        }
+    }
+    if (srv > 0) {
+        kill(srv, SIGTERM);
+        waitpid(srv, NULL, 0);
+    }
+    if (hold >= 0)
+        close(hold);
+    if (lis >= 0)
+        close(lis);
+    _exit(0);
+}
+
+static void env_start(int kind)
+{
+    if (kind == E.kind && E.pid > 0)
+        return;
+    env_stop();
+    if (kind == ENV_NONE)
+        return;
+    int p[2];
+    if (pipe(p) != 0)
+        return;
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(p[1]);
+        env_child(kind, p[0]);
+    }
+    close(p[0]);
+    if (pid < 0) {
+        close(p[1]);
+        return;
+    }
+    fcntl(p[1], F_SETFD, FD_CLOEXEC);       /* (not for what cnotes starts) */
+    E.kind = kind;
+    E.pid = pid;
+    E.fd = p[1];
+}
+
+void tut_end(void)
+{
+    env_stop();
+}
+
+/* What the lesson needs: its notes made, its listeners running. */
+static void lesson_ready(App *a)
+{
+    const Lesson *l = T.p.lesson < NLESSONS ? &LESSONS[T.p.lesson] : NULL;
+    int made = 0;
+    if (l && l->prep && !T.missing) {
+        l->prep(a);
+        made = 1;
+    }
+    env_start(T.on && l && !T.missing ? l->env : ENV_NONE);
+    if (made)
+        reload(a, NULL);
+}
+
 #define STUCK 3             /* keys that did not belong: the box offers a way on */
 #define GUIDE_DIR "Guide/"  /* left out of the list, except in lessons about it */
 
 static const char *const tut_finished =
-    "That is the tutorial: all 15 lessons. The guide's chapters are notes here (Start here "
-    "lists them); cnotes guide opens them any time. `Enter` closes this box.";
+    "That is the tutorial, every lesson of it. The guide's chapters are notes here (Start "
+    "here lists them); cnotes guide opens them any time. `Enter` closes this box.";
 
 static void tut_rows(void)
 {
@@ -527,6 +1043,7 @@ static void start_lesson(App *a, int n)
     }
     tidy(a);
     look_for_needs();
+    lesson_ready(a);
     save();
 }
 
@@ -566,6 +1083,7 @@ void tut_begin(App *a)
         start_lesson(a, T.p.lesson);
     } else {                                /* (back mid-lesson: where it was) */
         look_for_needs();
+        lesson_ready(a);
         set_hidden(a);
     }
     a->focus = FOCUS_LIST;
@@ -596,6 +1114,8 @@ static void install_needs(void)
             if (strstr(needs[i]->progs, l->needs))
                 pkg = needs[i]->pkg[pm];
     }
+    if (!pkg && pm != PM_NONE)
+        pkg = l->needs;                     /* (no feature of setup's: openssl is openssl) */
     StrVec argv = {0};
     if (!pkg || setup_install_argv(pm, pkg, geteuid() == 0, &argv) != 0) {
         snprintf(T.said, sizeof T.said, "cnotes does not know how to install %s here: "
@@ -675,6 +1195,7 @@ static void close_box(App *a)
 {
     T.on = 0;
     T.menu = T.leaving = 0;
+    env_stop();
     tut_rows();
     set_hidden(a);                          /* (every note in the list again) */
     clearok(stdscr, TRUE);
@@ -811,7 +1332,7 @@ void tut_before(App *a, int ch)
     T.mode_was = a->mode;
     T.moved = 0;
     const Step *s = step_now();
-    if (s && s->before && s->done(a, ch)) {
+    if (s && s->before == 1 && s->done(a, ch)) {
         advance();                          /* (saved: the key may not come back) */
         T.tick = T.moved = 1;
     }
@@ -877,7 +1398,7 @@ void tut_after(App *a, int ch)
     if (T.moved)
         return;                             /* (it was this step's key) */
     const Step *s = step_now();
-    if (s && !s->before && s->done(a, ch)) {
+    if (s && s->before != 1 && s->done(a, ch)) {
         advance();
         T.tick = 1;
         return;
@@ -901,6 +1422,20 @@ void tut_after(App *a, int ch)
     snprintf(T.oops, sizeof T.oops, "That was `%s`: this step wants %s.%s", name, want,
              away && a->mode != MODE_NORMAL ? " (`Esc` closes what it opened.)"
              : away ? " (`Esc` goes back.)" : "");
+}
+
+/* No key for a second: a step done somewhere else (on disk, in another
+ * window) goes on by itself. 1: the box changed. */
+int tut_idle(App *a)
+{
+    const Step *s = step_now();
+    if (!s || s->before != 2 || card() != CARD_NONE || T.menu || T.leaving)
+        return 0;
+    if (!s->done(a, ERR))
+        return 0;
+    advance();
+    T.tick = 1;
+    return 1;
 }
 
 /* --- what the screen lights up ------------------------------------------- */
@@ -1011,9 +1546,27 @@ static int put_text(int y, int x, int w, int max, const char *text, int attr)
     return n;
 }
 
+/* The section lesson i is in ("The basics" before the first named one). */
+static const char *section_of(int i)
+{
+    for (; i >= 0; i--)
+        if (LESSONS[i].section)
+            return LESSONS[i].section;
+    return "The basics";
+}
+
 static void draw_menu_t(int rows, int cols)
 {
-    int h = NLESSONS + 4, w = 60;
+    /* its rows: a heading where a section starts, then its lessons */
+    int item[NLESSONS * 2], nitems = 0, selrow = 0;     /* lesson, or -1 - lesson: heading */
+    for (int i = 0; i < NLESSONS; i++) {
+        if (i == 0 || LESSONS[i].section)
+            item[nitems++] = -1 - i;
+        if (i == T.msel)
+            selrow = nitems;
+        item[nitems++] = i;
+    }
+    int h = nitems + 4, w = 60;
     if (w > cols - 2)
         w = cols - 2;
     if (h > rows - 2)
@@ -1030,10 +1583,20 @@ static void draw_menu_t(int rows, int cols)
     draw_box(y, x, h, w, title);
     if (g_color)
         attroff(COLOR_PAIR(CP_HEAD));
-    int first = T.msel >= h - 4 ? T.msel - (h - 5) : 0;
-    for (int i = first, r = 0; i < NLESSONS && r < h - 4; i++, r++) {
+    int shown = h - 4;
+    int first = selrow >= shown ? selrow - shown + 1 : 0;
+    if (first > 0 && item[first - 1] < 0 && selrow - (first - 1) < shown)
+        first--;                            /* (its section's heading too, if it fits) */
+    for (int k = first, r = 0; k < nitems && r < shown; k++, r++) {
         char line[120];
-        snprintf(line, sizeof line, "%s%s%2d. %s", T.p.done & (1u << i) ? "\xE2\x9C\x93" : " ",
+        int i = item[k];
+        if (i < 0) {
+            attron(A_BOLD | (g_color ? (int)COLOR_PAIR(CP_CODE) : 0));
+            put(y + 1 + r, x + 2, w - 4, section_of(-1 - i));
+            attrset(A_NORMAL);
+            continue;
+        }
+        snprintf(line, sizeof line, " %s%s%2d. %s", T.p.done & (1u << i) ? "\xE2\x9C\x93" : " ",
                  i == T.p.lesson ? "\xE2\x96\xB8" : " ", i + 1, LESSONS[i].title);
         if (i == T.msel)
             attron(A_REVERSE);
@@ -1075,11 +1638,15 @@ static void draw_card(int rows, int cols, int c)
         snprintf(body, sizeof body, "You practised: %s.", l->learn);
         snprintf(more, sizeof more, "More in the guide: %.*s.", (int)(strlen(l->chapter) - 3),
                  l->chapter);
-        snprintf(next, sizeof next, "Next: lesson %d, %s.", T.p.lesson + 2,
-                 LESSONS[T.p.lesson + 1].title);
+        const Lesson *nl = &LESSONS[T.p.lesson + 1];
+        if (nl->section)
+            snprintf(next, sizeof next, "Next, a new section: %s. Lesson %d, %s.", nl->section,
+                     T.p.lesson + 2, nl->title);
+        else
+            snprintf(next, sizeof next, "Next: lesson %d, %s.", T.p.lesson + 2, nl->title);
         snprintf(foot, sizeof foot, " Enter next lesson \xC2\xB7 Ctrl-T lessons \xC2\xB7 q leave ");
     } else {
-        snprintf(head, sizeof head, "\xE2\x9C\x93 All 15 lessons done");
+        snprintf(head, sizeof head, "\xE2\x9C\x93 All %d lessons done", NLESSONS);
         snprintf(body, sizeof body, "%s", tut_finished);
         snprintf(foot, sizeof foot, " Enter close ");
     }
@@ -1117,9 +1684,12 @@ static void draw_card(int rows, int cols, int c)
     }
     char title[80];
     if (l)
-        snprintf(title, sizeof title, " Lesson %d of %d ", T.p.lesson + 1, NLESSONS);
+        snprintf(title, sizeof title, " Lesson %d of %d \xC2\xB7 %s ", T.p.lesson + 1, NLESSONS,
+                 section_of(T.p.lesson));
     else
         snprintf(title, sizeof title, " Tutorial ");
+    if (l && ulen(title) > w - 6)
+        snprintf(title, sizeof title, " Lesson %d of %d ", T.p.lesson + 1, NLESSONS);
     mvaddstr(y, x + 2, title);
     attrset(A_NORMAL);
     attron(A_DIM);

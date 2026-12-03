@@ -33,7 +33,7 @@ due dates and reminders, and a trash.
 It keeps a note for each computer you connect to and opens the session
 beside it in tmux: ssh, telnet, serial consoles, and RDP and VNC desktops,
 with each visit written into the note. First-time setup checks what the
-features need, and cnotes tutorial teaches the rest in fifteen lessons.
+features need, and cnotes tutorial teaches the rest in short lessons.
 
 %prep
 %autosetup

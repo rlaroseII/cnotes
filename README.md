@@ -64,7 +64,7 @@ Run `cnotes`. The first time, it sets itself up in a minute: where your notes
 live, your editor, and the features you want, checking the programs they need
 and offering to install the missing ones (`cnotes setup` runs it again, and
 `cnotes setup --check` just checks). Its last screen offers the tutorial:
-fifteen short lessons, done for real in a vault of practice notes, that
+short lessons, done for real in a vault of practice notes, that
 pick up where you left off (`cnotes tutorial`; Ctrl-T lists the lessons).
 The practice vault holds the guide too, a note per chapter: `cnotes guide`.
 

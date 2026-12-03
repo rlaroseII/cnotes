@@ -5,6 +5,7 @@
 #define _XOPEN_SOURCE 700         /* POSIX and X/Open (wcwidth) */
 #include "ui_app.h"
 
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -218,6 +219,33 @@ void capture_screen(App *a)
              lines == 1 ? "" : "s", a->ssh_host, a->ssh_note);
 }
 
+static int shell_fence(const char *text, size_t ln, int *tagged);
+
+/* Is file line `ln` under one of cnotes's own records: the nearest "## "
+ * heading above it a visit or a run ("## 2026-12-03 14:02 ...", "## Run ")?
+ * What is kept there is output, not commands. */
+static int under_record(const char *text, size_t ln)
+{
+    const char *head = NULL, *p = text;
+    for (size_t k = 1; k < ln && *p; k++) {
+        if (!strncmp(p, "## ", 3))
+            head = p + 3;
+        const char *e = strchr(p, '\n');
+        if (!e)
+            break;
+        p = e + 1;
+    }
+    if (!head)
+        return 0;
+    if (!strncmp(head, "Run ", 4))
+        return 1;
+    static const char shape[] = "dddd-dd-dd dd:dd";
+    for (size_t i = 0; shape[i]; i++)
+        if (shape[i] == 'd' ? !isdigit((unsigned char)head[i]) : head[i] != shape[i])
+            return 0;
+    return 1;
+}
+
 /* !: the command block under the bar (or the selected lines), shown in a
  * box; y sends them to the session. */
 void ask_run(App *a)
@@ -250,6 +278,17 @@ void ask_run(App *a)
     } else if (!fl || hosts_code_block(n->text, fl, &first, &last) != 0) {
         snprintf(a->msg, sizeof a->msg, "put the bar on a command block (a ``` code block), "
                  "or select lines with v");
+        return;
+    }
+    int tagged = 0;
+    if (!a->selecting && under_record(n->text, first)) {
+        snprintf(a->msg, sizeof a->msg, "that is output cnotes kept, not commands to run "
+                 "(select lines with v to run them anyway)");
+        return;
+    }
+    if (!a->selecting && first > 1 && !shell_fence(n->text, first - 1, &tagged) && tagged) {
+        snprintf(a->msg, sizeof a->msg, "that block is not shell commands (```sh, ```bash, "
+                 "...); select lines with v to run them anyway");
         return;
     }
     sv_free(&a->run);

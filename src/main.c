@@ -95,7 +95,8 @@ static void usage(FILE *f)
           "  setup [--check]           first-time setup (runs by itself the first time);\n"
           "                            --check: the programs each feature needs\n"
           "  tutorial [--lesson N] [--restart]\n"
-          "                            15 short lessons, in a vault of practice notes;\n"
+          "                            short lessons, the basics, then the admin tools,\n"
+          "                            in a vault of practice notes;\n"
           "                            it remembers where you stopped\n"
           "  guide                     the beginner's guide, a note per chapter\n"
           "  dump                      everything, for debugging\n"
@@ -2537,6 +2538,67 @@ static int setup_check(const Settings *set)
     return 1;
 }
 
+/* The pretend computer asked to run one command, as ssh HOST COMMAND
+ * does (fanout, backup, snapshot): a few answers it knows, some of which
+ * change each time they are asked (a router's configuration, a disk
+ * filling up), so backups and snapshots have something to compare. */
+static int practice_command(const char *target, const char *cmd)
+{
+    const char *at = strrchr(target, '@');
+    const char *host = at ? at + 1 : target;
+    char name[64];                          /* 127.0.0.11 is r1, and so on */
+    const char *dot = strrchr(host, '.');
+    int last = dot && strspn(host, "0123456789.") == strlen(host) ? atoi(dot + 1) : -1;
+    snprintf(name, sizeof name, "%s", last == 11 ? "r1" : last == 12 ? "r2" : last == 21
+             ? "web01" : last == 22 ? "web02" : host);
+    if (last < 0 && strcmp(host, "practice") && strcmp(host, "localhost")) {
+        fprintf(stderr, "ssh: Could not resolve hostname %s: Name or service not known\n",
+                host);                      /* (as a name that is not there would) */
+        return 255;
+    }
+    char key[160];                          /* how often this was asked: a file each, */
+    snprintf(key, sizeof key, "%s %s", name, cmd);      /* (asked at once by fanout) */
+    unsigned long h = 5381;
+    for (const char *k = key; *k; k++)
+        h = h * 33 + (unsigned char)*k;
+    char fname[64];
+    snprintf(fname, sizeof fname, "practice/%08lx", h & 0xffffffffUL);
+    char *path = setup_state_file(fname);
+    int n = 0;
+    if (path) {
+        char *text = read_file(path);
+        n = text ? atoi(text) : 0;
+        free(text);
+        char line[32];
+        snprintf(line, sizeof line, "%d\n", n + 1);
+        cn_mkdir_parents(path);
+        write_file_atomic(path, line, strlen(line));
+        free(path);
+    }
+    if (!strcmp(cmd, "hostname")) {
+        puts(name);
+    } else if (!strcmp(cmd, "uptime")) {
+        printf(" 10:%02d up %d days,  1 user,  load average: 0.%02d, 0.05, 0.01\n", n % 60,
+               40 + n, n % 100);
+    } else if (!strcmp(cmd, "show running-config")) {
+        printf("Building configuration...\n\nCurrent configuration : %d bytes\n!\n"
+               "hostname %s\n!\ninterface GigabitEthernet0/1\n description uplink\n"
+               " ip address 10.0.0.%d 255.255.255.0\n!\nsnmp-server community s3cret RO\n"
+               "ntp server 10.0.0.%d\n!\nend\n", 900 + n, name, last > 0 ? last : 1, 50 + n);
+    } else if (!strcmp(cmd, "df -hP")) {
+        printf("Filesystem      Size  Used Avail Use%% Mounted on\n"
+               "/dev/vda1        50G   %dG   %dG  %d%% /\n", 20 + 5 * (n % 6),
+               30 - 5 * (n % 6), 40 + 10 * (n % 6));
+    } else if (!strcmp(cmd, "ip route")) {
+        puts("default via 10.0.0.1 dev eth0\n10.0.0.0/24 dev eth0 proto kernel");
+    } else {
+        fprintf(stderr, "%s: not on this pretend computer (it knows hostname, uptime, "
+                        "df -hP, ip route, show running-config)\n", cmd);
+        return 127;
+    }
+    return 0;
+}
+
 /* The tutorial's pretend computer (ssh_command in its settings): a prompt
  * that knows a few commands, so a session can be tried without a network. */
 static int practice_host(void)
@@ -2656,8 +2718,20 @@ int main(int argc, char **argv)
         return ssh_log(argv[2]);
     }
     if (argc >= 2 && !strcmp(argv[1], "_practice-host")) {
-        free(pos);
-        return practice_host();
+        free(pos);                          /* [options] TARGET [COMMAND] */
+        int i = 2, words = 0;
+        const char *w[2] = { NULL, NULL };
+        for (; i < argc; i++) {
+            if (argv[i][0] == '-' && words == 0) {
+                if (strchr("pilJoFE", argv[i][1]) && !argv[i][2])
+                    i++;                    /* (its value) */
+                continue;
+            }
+            if (words < 2)
+                w[words] = argv[i];
+            words++;
+        }
+        return words >= 2 ? practice_command(w[0], w[1]) : practice_host();
     }
     int lesson = 0, restart = 0;
 
