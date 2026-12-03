@@ -4,6 +4,7 @@
  */
 #define _XOPEN_SOURCE 700         /* POSIX and X/Open (wcwidth) */
 #include "ui_app.h"
+#include "inventory.h"
 
 #include "hosts.h"
 #include "props.h"
@@ -419,6 +420,15 @@ void sessions_load(App *a)
                 s->proto = hs.proto;
             } else
                 snprintf(s->where, sizeof s->where, "a setting is not allowed: e to fix it");
+            static const char *const dev[] = { "model", "os", "site" };
+            for (size_t k = 0; k < 3; k++) {    /* what the device is, and where */
+                const Property *dp = props_get(&n->props, dev[k]);
+                if (!dp || !dp->values.len || !dp->values.items[0][0])
+                    continue;
+                size_t il = strlen(s->info);
+                snprintf(s->info + il, sizeof s->info - il, "%s%s", il ? " \xC2\xB7 " : "",
+                         dp->values.items[0]);
+            }
             const Property *lc = props_get(&n->props, "last_connected");
             s->last = lc && lc->values.len ? iso_time(lc->values.items[0]) : 0;
             const char *in = fl ? n->rel + fl + 1 : n->rel, *slash = strrchr(in, '/');
@@ -427,6 +437,11 @@ void sessions_load(App *a)
         } else {
             snprintf(s->where, sizeof s->where, "%s (from ~/.ssh/config)", s->name);
         }
+        for (size_t k = 0; k < a->stat_names.len; k++)   /* the last status check */
+            if (!strcmp(a->stat_names.items[k], s->name)) {
+                s->state = (int)a->stat_state.items[k];
+                s->seen = atoll(a->stat_seen.items[k]);
+            }
         if (have) {
             size_t nl = strlen(s->name);
             for (const char *p = open_now.s; *p; ) {

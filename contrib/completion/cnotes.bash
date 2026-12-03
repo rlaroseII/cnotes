@@ -2,7 +2,7 @@
 # ~/.bashrc:  . /path/to/cnotes/contrib/completion/cnotes.bash
 # Completes commands, options, note names, tags and the vault directory.
 
-_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind ssh connect sftp config setup tutorial guide dump"
+_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff config setup tutorial guide dump"
 
 # The --vault given so far on the line, as arguments for cnotes.
 _cnotes_vault_args() {
@@ -69,6 +69,12 @@ _cnotes() {
             sftp) ((nargs == 0)) && opts+=" --pane --dry-run" ;;
             setup) opts+=" --check" ;;
             tutorial) opts+=" --lesson --restart" ;;
+            import) ((nargs == 0)) && { COMPREPLY=($(compgen -W "ssh-config csv ansible nmap" -- "$cur")); return; }
+                    opts+=" --folder --update --dry-run" ;;
+            status) opts+=" --tsv --timeout" ;;
+            inventory) opts+=" --csv" ;;
+            fanout) opts+=" --jobs --timeout --no-note --command --dry-run" ;;
+            backup) opts+=" --jobs --timeout --command --dry-run" ;;
             tasks) opts+=" --all" ;;
             new) opts+=" --template" ;;
             remind) opts+=" --scheduled --at" ;;

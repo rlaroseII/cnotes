@@ -20,6 +20,7 @@
 static int app_open(App *a, const char *root, const Settings *set)
 {
     memset(a, 0, sizeof *a);
+    a->stat_fd = -1;
     a->root = xstrdup(root);
     a->set = set;
     if (vault_load(&a->vault, root) != 0) {
@@ -95,6 +96,7 @@ static void app_free(App *a)
     iv_free(&a->dmap);
     sv_free(&a->tabc);
     sv_free(&a->out);
+    status_stop(a);
     iv_free(&a->lnum);
     iv_free(&a->kept);
     sv_free(&a->undo_rel);
@@ -361,10 +363,12 @@ int tui_run(const char *root, const Settings *set)
             break;                          /* its session ended and was left */
         if (watched < 0)
             continue;                       /* (it ended just now: say so) */
+        int fresh = status_tick(&a);        /* S: hosts up or down */
         if (ch == ERR && a.ment_due)
             ensure_mentions(&a);            /* the keys paused */
         else if (ch == ERR)
-            dirty = set->auto_reload && a.mode == MODE_NORMAL && !a.mdrag && check_disk(&a);
+            dirty = fresh ||
+                    (set->auto_reload && a.mode == MODE_NORMAL && !a.mdrag && check_disk(&a));
         if (ch == KEY_RESIZE || ch == ERR)
             continue;
         if (ch != KEY_MOUSE)                /* letters are not logged: they may be */

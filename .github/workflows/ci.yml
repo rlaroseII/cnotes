@@ -45,6 +45,8 @@ jobs:
         run: make debug && python3 tests/test_setup.py   # (its policy check needs the test build)
       - name: The tutorial, every lesson (sanitizers on)
         run: python3 tests/test_tutorial.py
+      - name: The host inventory (sanitizers on)
+        run: python3 tests/test_inventory.py
       - name: The practice vault matches the guide
         run: python3 tools/tutorial_vault.py --check
       - name: Fuzz the parsers (sanitizers on)
@@ -154,6 +156,8 @@ jobs:
         run: make debug && python3 tests/test_setup.py   # (its policy check needs the test build)
       - name: The tutorial, every lesson (sanitizers on)
         run: python3 tests/test_tutorial.py
+      - name: The host inventory (sanitizers on)
+        run: python3 tests/test_inventory.py
       - name: The practice vault matches the guide
         run: python3 tools/tutorial_vault.py --check
       - name: Fuzz the parsers (sanitizers on)

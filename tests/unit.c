@@ -5,9 +5,12 @@
 #include <time.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 
 #include "datefmt.h"
 #include "hosts.h"
+#include "inventory.h"
 #include "json.h"
 #include "links.h"
 #include "ops.h"
@@ -1715,6 +1718,288 @@ static void test_tutorial(void)
     CHECK(system(cmd) == 0, "clean up");
 }
 
+static const ImportHost *ih(const ImportSet *s, const char *name)
+{
+    for (size_t i = 0; i < s->len; i++)
+        if (!strcmp(s->items[i].name, name))
+            return &s->items[i];
+    return NULL;
+}
+
+static const char *ikv(const ImportHost *h, const char *k)
+{
+    for (size_t i = 0; h && i < h->keys.len; i++)
+        if (!strcmp(h->keys.items[i], k))
+            return h->vals.items[i];
+    return "";
+}
+
+/* The inventory: import, choosing hosts, status, backups, diff. */
+static void test_inventory(void)
+{
+    ImportSet s = {0};
+    CHECK(inv_import_kind("csv") == IMPORT_CSV && inv_import_kind("nope") < 0, "import kinds");
+
+    /* ssh config */
+    inv_import(IMPORT_SSH_CONFIG,
+               "Host web01 web02\n  HostName 10.0.0.5\n  User admin\n  Port 2222\n"
+               "Host *.lan !x\n  User nobody\nHost db\n  ProxyJump bastion\n  ForwardX11 yes\n"
+               "  IdentityFile \"~/.ssh/my key\"\nInclude conf.d/*\nMatch all\n  User z\n"
+               "Host bad/name\n", &s);
+    CHECK(s.len == 3 && !strcmp(ikv(ih(&s, "web02"), "host"), "10.0.0.5") &&
+          !strcmp(ikv(ih(&s, "web01"), "user"), "admin") &&
+          !strcmp(ikv(ih(&s, "web01"), "port"), "2222"),
+          "ssh config: two names share a block (%zu)", s.len);
+    CHECK(!strcmp(ikv(ih(&s, "db"), "jump"), "bastion") && !strcmp(ikv(ih(&s, "db"), "x11"), "yes")
+          && !strcmp(ikv(ih(&s, "db"), "identity"), "~/.ssh/my key") &&
+          !strcmp(ikv(ih(&s, "db"), "user"), ""), "ssh config: jump, x11, quoted key; Match ignored");
+    CHECK(s.problems.len == 2, "ssh config: Include and a bad name reported (%zu)", s.problems.len);
+    inv_import_free(&s);
+
+    /* CSV: a byte order mark, quotes, a nameless row, US dates, ; */
+    inv_import(IMPORT_CSV,
+               "\xEF\xBB\xBF" "Device Name,IP Address,Model,Location,Warranty End,Tags,Protocol,Rack U\n"
+               "core1,10.1.0.1,\"C9300, 48p\",\"HQ \"\"main\"\"\",05/01/2027,core net,ssh,12\n"
+               ",10.9.9.9,,,,,,\n"
+               "\n"
+               "pr1,,HP,,2027-02-30x,,rlogin,\n", &s);
+    const ImportHost *c1 = ih(&s, "core1");
+    CHECK(c1 && !strcmp(ikv(c1, "host"), "10.1.0.1") && !strcmp(ikv(c1, "model"), "C9300, 48p") &&
+          !strcmp(ikv(c1, "site"), "HQ \"main\"") && !strcmp(ikv(c1, "warranty"), "2027-05-01") &&
+          !strcmp(ikv(c1, "rack_u"), "12") && c1->tags.len == 2, "csv: roles, quotes, dates, tags");
+    CHECK(ih(&s, "10.9.9.9") && !strcmp(ikv(ih(&s, "10.9.9.9"), "host"), "10.9.9.9"),
+          "csv: no name, the address is the name");
+    CHECK(ih(&s, "pr1") && !strcmp(ikv(ih(&s, "pr1"), "host"), "pr1") &&
+          !strcmp(ikv(ih(&s, "pr1"), "protocol"), "") &&
+          !strcmp(ikv(ih(&s, "pr1"), "warranty"), "2027-02-30x"),
+          "csv: no address, the name; a bad protocol left out; an odd date kept as written");
+    CHECK(s.problems.len == 1, "csv: the bad protocol reported (%zu)", s.problems.len);
+    inv_import_free(&s);
+    inv_import(IMPORT_CSV, "name;host\nr1;10.0.0.1\n", &s);
+    CHECK(s.len == 1 && !strcmp(ikv(ih(&s, "r1"), "host"), "10.0.0.1"), "csv: ; between fields");
+    inv_import_free(&s);
+    CHECK(inv_import(IMPORT_CSV, "model,serial\nx,y\n", &s) == -1, "csv: no name column: refused");
+    inv_import_free(&s);
+
+    /* Ansible INI */
+    inv_import(IMPORT_ANSIBLE,
+               "solo\n[web]\nweb[01:03] ansible_user=deploy\nlb ansible_host=10.2.0.10 "
+               "role=\"front door\"\n[routers]\nr1 ansible_host=10.0.0.1 "
+               "ansible_network_os=cisco.ios.ios\n[web:vars]\nhttp_port=80\n[x:children]\nweb\n", &s);
+    CHECK(s.len == 6 && ih(&s, "web02") && !strcmp(ikv(ih(&s, "web03"), "user"), "deploy") &&
+          ih(&s, "web03")->tags.len == 1, "ansible: ranges and groups as tags (%zu)", s.len);
+    CHECK(!strcmp(ikv(ih(&s, "lb"), "role"), "front door") &&
+          !strcmp(ikv(ih(&s, "r1"), "backup"), "ios") && !ih(&s, "http_port"),
+          "ansible: quoted values, network os as backup profile, :vars skipped");
+    inv_import_free(&s);
+    CHECK(inv_import(IMPORT_ANSIBLE, "all:\n  hosts:\n", &s) == -1, "ansible: YAML refused");
+    inv_import_free(&s);
+
+    /* nmap */
+    inv_import(IMPORT_NMAP,
+               "<nmaprun><host><status state=\"up\"/><address addr=\"10.3.0.5\" addrtype=\"ipv4\"/>"
+               "<address addr=\"AA:BB\" addrtype=\"mac\" vendor=\"Dell &amp; Co\"/>"
+               "<hostnames><hostname name=\"nas.lan\"/></hostnames><ports>"
+               "<port protocol=\"tcp\" portid=\"3389\"><state state=\"open\"/></port>"
+               "<port protocol=\"tcp\" portid=\"22\"><state state=\"open\"/></port>"
+               "<port protocol=\"tcp\" portid=\"80\"><state state=\"closed\"/></port></ports></host>"
+               "<host><status state=\"down\"/><address addr=\"10.3.0.6\" addrtype=\"ipv4\"/></host>"
+               "<host><status state=\"up\"/><address addr=\"10.3.0.7\" addrtype=\"ipv4\"/><ports>"
+               "<port protocol=\"tcp\" portid=\"5901\"><state state=\"open\"/></port></ports></host>"
+               "</nmaprun>", &s);
+    CHECK(s.len == 2 && !strcmp(ikv(ih(&s, "nas"), "host"), "10.3.0.5") &&
+          !strcmp(ikv(ih(&s, "nas"), "protocol"), "") &&
+          !strcmp(ikv(ih(&s, "nas"), "vendor"), "Dell & Co") &&
+          !strcmp(ikv(ih(&s, "nas"), "open_ports"), "3389, 22"),
+          "nmap: up hosts, ssh over rdp, entities (%zu)", s.len);
+    CHECK(!strcmp(ikv(ih(&s, "10.3.0.7"), "protocol"), "vnc") &&
+          !strcmp(ikv(ih(&s, "10.3.0.7"), "port"), "5901"), "nmap: vnc on 5901");
+    inv_import_free(&s);
+    CHECK(inv_import(IMPORT_NMAP, "<xml/>", &s) == -1, "nmap: not nmap refused");
+    inv_import_free(&s);
+
+    /* names and the note */
+    CHECK(inv_name_ok("web-01.lan") && !inv_name_ok(".x") && !inv_name_ok("-x") &&
+          !inv_name_ok("a/b") && !inv_name_ok(""), "names");
+    CHECK(inv_folder_ok("site1/core") && inv_folder_ok("") && !inv_folder_ok("../x") &&
+          !inv_folder_ok("a//b") && !inv_folder_ok("/a"), "folders");
+    ImportHost h;
+    memset(&h, 0, sizeof h);
+    snprintf(h.name, sizeof h.name, "sw1");
+    const char *kv[][2] = { { "site", "HQ: rack 4" }, { "host", "10.0.0.1" },
+                            { "warranty", "2027-05-01" }, { "notes", "#1 \"best\"" },
+                            { "x11", "yes" } };
+    for (size_t i = 0; i < 5; i++) {
+        sv_push(&h.keys, xstrdup(kv[i][0]));
+        sv_push(&h.vals, xstrdup(kv[i][1]));
+    }
+    sv_push(&h.tags, xstrdup("core"));
+    char *t = inv_note_text(&h);
+    CHECK(strstr(t, "---\nhost: 10.0.0.1\nx11: yes\nsite: \"HQ: rack 4\"\nwarranty: 2027-05-01\n"
+                    "notes: \"#1 \\\"best\\\"\"\ntags: [core]\n---\n# sw1\n") != NULL,
+          "note: ordered, quoted where YAML needs it: %s", t);
+    CHECK(strstr(t, "- [ ] Renew or replace sw1: its warranty ends 2027-05-01 "
+                    "\xF0\x9F\x93\x85 2027-04-01") != NULL, "note: a task 30 days before");
+    free(t);
+    int added = 0;
+    t = inv_note_merge("---\nhost: other\n---\n# sw1\nmine\n", &h, &added);
+    CHECK(added == 4 && strstr(t, "host: other\n") && !strstr(t, "10.0.0.1") &&
+          strstr(t, "site: \"HQ: rack 4\"\n") && strstr(t, "# sw1\nmine\n"),
+          "merge: only what is missing (%d): %s", added, t);
+    free(t);
+    t = inv_note_merge("# bare\n", &h, &added);
+    CHECK(!strncmp(t, "---\nhost: 10.0.0.1\n", 19) && strstr(t, "---\n# bare\n"), "merge: no frontmatter");
+    free(t);
+    sv_free(&h.keys);
+    sv_free(&h.vals);
+    sv_free(&h.tags);
+
+    /* choosing hosts */
+    char dir[] = "/tmp/cnotes-inv-XXXXXX";
+    if (mkdtemp(dir)) {
+        char p[300];
+        const char *files[][2] = {
+            { "hosts/lab/r1.md", "---\nhost: 10.0.0.1\ntags: [core]\n---\n" },
+            { "hosts/lab/deep/r2.md", "---\nhost: 10.0.0.2\n---\n" },
+            { "hosts/web01.md", "---\nhost: web01\n---\n" },
+            { "hosts/notes.md", "no host here\n" },
+            { "other/r9.md", "---\nhost: x\n---\n" },
+        };
+        for (size_t i = 0; i < 5; i++) {
+            snprintf(p, sizeof p, "%s/%s", dir, files[i][0]);
+            cn_mkdir_parents(p);
+            FILE *f = fopen(p, "w");
+            if (f) {
+                fputs(files[i][1], f);
+                fclose(f);
+            }
+        }
+        Vault v;
+        vault_load(&v, dir);
+        IdxVec got = {0};
+        StrVec none = {0};
+        char *sel1[] = { "all" };
+        inv_select(&v, "hosts", sel1, 1, &got, &none);
+        CHECK(got.len == 3, "select all: the host notes in the hosts folder (%zu)", got.len);
+        got.len = 0;
+        char *sel2[] = { "lab/", "#core", "web01", "nothing" };
+        inv_select(&v, "hosts", sel2, 4, &got, &none);
+        CHECK(got.len == 3 && none.len == 1 && !strcmp(none.items[0], "nothing"),
+              "select: folder (and below), tag, name; the unmatched named (%zu)", got.len);
+        got.len = 0;
+        char *sel3[] = { "lab/deep/r2" };
+        inv_select(&v, "hosts", sel3, 1, &got, &none);
+        CHECK(got.len == 1 && !strcmp(v.notes[got.items[0]].title, "r2"), "select: by path");
+        iv_free(&got);
+        sv_free(&none);
+
+        /* backups: listed in order, other files left out */
+        char bd[700];
+        inv_backup_dir("hosts", "lab/r1", bd, sizeof bd);
+        CHECK(!strcmp(bd, "hosts/configs/lab/r1"), "backup folder: %s", bd);
+        const char *bk[] = { "2026-12-03_101500.txt", "2026-11-01_090000.txt", "notes.txt",
+                             "2026-12-03_101500.txt.tmp" };
+        for (size_t i = 0; i < 4; i++) {
+            snprintf(p, sizeof p, "%.40s/%.200s/%.40s", dir, bd, bk[i]);
+            cn_mkdir_parents(p);
+            FILE *f = fopen(p, "w");
+            if (f)
+                fclose(f);
+        }
+        StrVec b = {0};
+        inv_backups(dir, "hosts", "lab/r1", &b);
+        CHECK(b.len == 2 && strstr(b.items[0], "2026-11-01") && strstr(b.items[1], "2026-12-03"),
+              "backups: dated files, oldest first (%zu)", b.len);
+        sv_free(&b);
+        vault_free(&v);
+        char cmd[400];
+        snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+        CHECK(system(cmd) == 0, "clean up");
+    }
+
+    /* status: a port that listens, one that does not, a name that is not */
+    int ls = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sin_family = AF_INET;
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t sl = sizeof sa;
+    if (ls >= 0 && bind(ls, (struct sockaddr *)&sa, sizeof sa) == 0 && listen(ls, 4) == 0 &&
+        getsockname(ls, (struct sockaddr *)&sa, &sl) == 0) {
+        Probe pr[4];
+        memset(pr, 0, sizeof pr);
+        snprintf(pr[0].host, sizeof pr[0].host, "127.0.0.1");
+        pr[0].port = ntohs(sa.sin_port);
+        snprintf(pr[1].host, sizeof pr[1].host, "127.0.0.1");
+        pr[1].port = 1;
+        snprintf(pr[2].host, sizeof pr[2].host, "no-such-host.invalid");
+        pr[2].port = 22;
+        pr[3].port = 0;                     /* a serial console */
+        inv_probe(pr, 4, 2000);
+        CHECK(pr[0].state == PROBE_UP, "probe: listening is up (%d)", pr[0].state);
+        CHECK(pr[1].state == PROBE_CLOSED, "probe: refused is closed (%d)", pr[1].state);
+        CHECK(pr[2].state == PROBE_NONAME, "probe: no such name (%d)", pr[2].state);
+        CHECK(pr[3].state == PROBE_LOCAL && !strcmp(inv_probe_word(PROBE_LOCAL), "local"),
+              "probe: a serial console is not checked");
+    }
+    if (ls >= 0)
+        close(ls);
+    StrVec sn = {0}, st = {0};
+    inv_seen_set(&sn, &st, "r1", 100);
+    inv_seen_set(&sn, &st, "r2", 200);
+    inv_seen_set(&sn, &st, "r1", 300);
+    CHECK(sn.len == 2 && inv_seen_get(&sn, &st, "r1") == 300 && inv_seen_get(&sn, &st, "x") == 0,
+          "seen: set and get");
+    sv_free(&sn);
+    sv_free(&st);
+
+    /* profiles */
+    Buf sc = {0};
+    const char *pc = inv_profile_command("ios: show run brief\nlinux: cat /etc/hosts\n", "IOS", &sc);
+    CHECK(pc && !strcmp(pc, "show run brief"), "profile: the setting first");
+    pc = inv_profile_command("", "junos", &sc);
+    CHECK(pc && !strcmp(pc, "show configuration | display set"), "profile: built in");
+    CHECK(!inv_profile_command("", "nope", &sc) && !inv_profile_command("", "", &sc),
+          "profile: unknown");
+    buf_free(&sc);
+
+    /* cleaning a configuration */
+    t = inv_backup_clean("\r\nBuilding configuration...\r\n\r\nCurrent configuration : 1234 bytes\r\n"
+                         "!\r\n! Last configuration change at 10:00 by admin\r\nhostname r1   \r\n"
+                         "ntp clock-period 36\r\nend\r\n\r\nr1#");
+    CHECK(str_is(t, "!\nhostname r1\nend\n"), "clean: volatile lines, CR, spaces, the prompt");
+    t = inv_backup_clean("# 2026-12-03 10:00:00 by RouterOS 7.16\n/ip address\nadd x\n[admin@mt] >");
+    CHECK(str_is(t, "/ip address\nadd x\n[admin@mt] >\n"), "clean: mikrotik stamp (a prompt "
+          "with a space kept)");
+
+    /* diff */
+    int ad, rm;
+    t = inv_diff("a\nb\nc\n", "a\nb\nc\n", "x", "y", 3, &ad, &rm);
+    CHECK(str_is(t, "") && ad == 0 && rm == 0, "diff: the same");
+    t = inv_diff("a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n", "a\nb\nc\nd\nE\nf\ng\nh\ni\nj\nk\n", "old",
+                 "new", 1, &ad, &rm);
+    CHECK(str_is(t, "--- old\n+++ new\n@@ -4,3 +4,3 @@\n d\n-e\n+E\n f\n@@ -10,1 +10,2 @@\n j\n+k\n")
+          && ad == 2 && rm == 1, "diff: two hunks, counts");
+    t = inv_diff("", "x\ny\n", "o", "n", 3, &ad, &rm);
+    CHECK(str_is(t, "--- o\n+++ n\n@@ -0,0 +1,2 @@\n+x\n+y\n") && ad == 2, "diff: from nothing");
+    t = inv_diff("a\nb\nc\nd\n", "a\nc\nd\nb\n", "o", "n", 3, &ad, &rm);
+    CHECK(ad == 1 && rm == 1, "diff: a moved line is one out, one in (%d, %d)", ad, rm);
+    free(t);
+    Buf big1 = {0}, big2 = {0};
+    for (int i = 0; i < 3000; i++) {
+        char l[32];
+        snprintf(l, sizeof l, "line %d\n", i);
+        buf_adds(&big1, l);
+        snprintf(l, sizeof l, "line %d%s\n", i, i % 3 ? "" : "x");
+        buf_adds(&big2, l);
+    }
+    t = inv_diff(big1.s, big2.s, "o", "n", 3, &ad, &rm);
+    CHECK(ad == 1000 && rm == 1000, "diff: many changes (%d, %d)", ad, rm);
+    free(t);
+    buf_free(&big1);
+    buf_free(&big2);
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -1737,6 +2022,7 @@ int main(void)
     test_qol();
     test_setup();
     test_tutorial();
+    test_inventory();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

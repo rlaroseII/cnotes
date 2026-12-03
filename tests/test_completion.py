@@ -77,7 +77,7 @@ class Shell:
 
 V = "cnotes --vault " + vault + " "
 cases = [
-    ("command",            "cnotes back",        1, "cnotes backlinks"),
+    ("command",            "cnotes backl",       1, "cnotes backlinks"),
     ("note name",          V + "backlinks Gro",  1, V + "backlinks Groceries"),
     ("ignoring case",      V + "links groc",     1, V + "links Groceries"),
     ("name without folder", V + "links c\\ no",  1, V + "links projects/C\\ Notes"),

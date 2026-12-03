@@ -50,6 +50,9 @@ typedef struct {
     long long last;         /* when last connected (Unix time), or 0 */
     int live;               /* a tmux window has it open now */
     int proto;              /* PROTO_SSH, PROTO_TELNET, ... (hosts.h) */
+    char info[200];         /* the device: model, os, site (its note's) */
+    int state;              /* PROBE_* from the last status check (inventory.h) */
+    long long seen;         /* when it last answered, or 0 */
 } Session;
 
 /* deletes u can undo, newest first */
@@ -80,6 +83,14 @@ typedef struct {
     int sessview;           /* left pane shows SSH sessions (S) */
     Session *sess;          /* its rows, last used first */
     size_t nsess, sesssel;
+    /* the status check behind S: cnotes status, run apart every minute
+     * while S shows; its answer, kept for sessions_load */
+    int stat_pid, stat_fd;
+    Buf stat_out;
+    long long stat_at;      /* when it last finished (Unix time) */
+    StrVec stat_names;
+    IdxVec stat_state;
+    StrVec stat_seen;
     int newsess;            /* the new-note prompt makes a session */
     MenuItem menu[8];       /* the right-click menu (MODE_MENU) */
     int nmenu, menusel, menuy, menux;
@@ -354,6 +365,10 @@ void tut_before(App *a, int ch);        /* the key, before it is handled */
 void tut_after(App *a, int ch);         /* and after */
 void tut_draw(App *a, int *cy, int *cx);
 const char *tut_env(void);              /* CNOTES_TUTORIAL=... for a new cnotes, or NULL */
+
+/* ui_ssh.c: S's status check, started and read from the main loop. */
+int status_tick(App *a);                /* 1: new answers (draw again) */
+void status_stop(App *a);
 
 /* ui_cmd.c: the : command line (a word: a cnotes command). 0: quit. */
 int run_colon(App *a, const char *line);

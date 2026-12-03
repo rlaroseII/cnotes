@@ -25,7 +25,7 @@ enum { C_SCREEN, C_SHOW, C_CHANGE, C_UI };
 typedef struct {
     const char *name;
     int kind;
-    int note_arg;           /* with no argument, the note on screen is it */
+    int note_arg;           /* with no argument: 1, the note on screen; 2, the host */
     const char *what;       /* for Tab's list and :help */
 } Cmd;
 
@@ -46,6 +46,13 @@ static const Cmd CMDS[] = {
     { "headings",        C_SHOW,   1, "this note's headings" },
     { "trash",           C_SHOW,   0, "deleted notes" },
     { "dump",            C_SHOW,   0, "everything cnotes knows, for a bug report" },
+    { "status",          C_SHOW,   0, "which hosts answer (all, a folder, #tag, names)" },
+    { "inventory",       C_SHOW,   0, "the hosts and their details (--csv)" },
+    { "backups",         C_SHOW,   2, "a host's kept configurations" },
+    { "backup-diff",     C_SHOW,   2, "what changed in a host's configuration" },
+    { "import",          C_CHANGE, 0, "host notes from ssh-config, csv, ansible or nmap" },
+    { "fanout",          C_CHANGE, 0, "run a command on many hosts: HOSTS -- COMMAND" },
+    { "backup",          C_CHANGE, 2, "keep the configuration of hosts (or this one)" },
     { "new",             C_CHANGE, 0, "a new note (no editor)" },
     { "daily",           C_CHANGE, 0, "today's note, made if need be (no editor)" },
     { "rename",          C_CHANGE, 0, "rename NOTE NEW, links follow" },
@@ -214,7 +221,10 @@ int run_colon(App *a, const char *line)
                 sv_push(&argv, xstrdup(w.items[i]));
         }
         const Note *n = current(a);
-        if (c->note_arg && w.len == 1 && n) {
+        const Session *se = a->sessview ? session_cur(a) : NULL;
+        if (c->note_arg == 2 && w.len == 1 && (se || (n && a->ssh_host[0]))) {
+            sv_push(&argv, xstrdup(se ? se->name : a->ssh_host));   /* the host on screen */
+        } else if (c->note_arg == 1 && w.len == 1 && n) {
             sv_push(&argv, xstrdup("--"));
             sv_push(&argv, xstrdup(n->rel));
         }

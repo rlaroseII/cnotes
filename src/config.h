@@ -16,7 +16,7 @@ enum { NEW_ROOT, NEW_FOLDER, NEW_CURRENT };
  *      for the keys those files actually contain
  *   5. the system's policy, /etc/cnotes/policy: settings an administrator
  *      fixes; nothing before can change them (Settings.locked lists them)
- * Keys that may be given more than once (exclude, ssh_redact) add up across
+ * Keys that may be given more than once (exclude, ssh_redact, backup_profile) add up across
  * the layers, so a policy can add patterns but nobody can remove one.
  * Folders are stored without leading or trailing '/'; "" is the vault root.
  */
@@ -61,6 +61,9 @@ typedef struct {
     int  ssh_redact_builtin;    /* hide passwords, keys, tokens in recordings, c */
     int  install_offers;        /* setup may offer to install missing programs */
     char ssh_redact[2048];       /* more patterns to hide, one per line */
+    char backup_profiles[2048];  /* cnotes backup: "name: command", one per line */
+    int  backup_redact;          /* hide secrets in kept configurations */
+    int  host_status;            /* S checks, every minute, which hosts answer */
     char config_path[1024];      /* config file that was read, "" if none */
     char system_path[1024];      /* the system config file that was read, or "" */
     char policy_path[1024];      /* the policy file that was read, or "" */

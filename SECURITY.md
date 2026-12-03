@@ -59,6 +59,17 @@ is, none may start with `-`, a serial device must be under `/dev` with no
 `..`, and each goes to the program as an argument of its own, never
 through a shell. A shared vault can say where to connect, not what to run.
 
+**The inventory** (`cnotes fanout`, `cnotes backup`) runs commands over ssh
+on many hosts. The command for `fanout` is what you type; the one for
+`backup` comes from a profile in your settings (or the built-in ones), and
+a note only names the profile, so a shared vault cannot choose what runs.
+Both use ssh with `BatchMode=yes`, never typing a password. Kept
+configurations and output written into notes have secrets hidden as
+recordings do (`backup_redact`, `ssh_redact`). The Sessions view checks
+each host's port once a minute: plain TCP connections to what the host
+notes name, nothing sent; `host_status = off` turns that off (a vault from
+someone else can name hosts you would rather not touch).
+
 **Telnet** sends everything, passwords included, unencrypted; cnotes says
 so wherever it shows a telnet session. **RDP and VNC** viewers run as
 separate programs in their own windows: cnotes keeps no passwords for

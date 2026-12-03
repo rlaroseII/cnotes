@@ -5,12 +5,15 @@
 #define _XOPEN_SOURCE 700         /* POSIX and X/Open (wcwidth) */
 #include "ui_app.h"
 
+#include <fcntl.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <sys/wait.h>
 
 #include "hosts.h"
+#include "inventory.h"
 
 /* The run box's width and the number of rows its commands take, wrapped
  * so every character of every command shows. */
@@ -775,4 +778,123 @@ void open_shell(App *a)
         snprintf(a->msg, sizeof a->msg, "tmux: %s", said[0] ? said : "could not open a shell");
     }
     buf_free(&out);
+}
+
+/* --------------------------------------------- S: is each host answering */
+
+/* While S shows, `cnotes status all --tsv` runs apart about once a minute
+ * (a host that does not answer takes its whole timeout, and a name may
+ * take long to look up, so not in here); its lines come in at the idle
+ * ticks, and the rows show up or DOWN. */
+#define STATUS_EVERY 60
+
+static int status_read(App *a)
+{
+    char chunk[4096];
+    ssize_t got;
+    while ((got = read(a->stat_fd, chunk, sizeof chunk)) > 0)
+        if (a->stat_out.len < 1024 * 1024)
+            buf_add(&a->stat_out, chunk, (size_t)got);
+    if (got != 0)
+        return 0;                           /* more to come */
+    close(a->stat_fd);
+    a->stat_fd = -1;
+    int st;
+    cn_waitpid(a->stat_pid, &st);
+    a->stat_pid = 0;
+    a->stat_at = (long long)cn_now();
+    sv_free(&a->stat_names);
+    iv_free(&a->stat_state);
+    sv_free(&a->stat_seen);
+    for (const char *p = a->stat_out.s; p && *p; ) {   /* name state ms seen why */
+        size_t len = strcspn(p, "\n");
+        char line[1200];
+        snprintf(line, sizeof line, "%.*s", (int)(len < sizeof line - 1 ? len : sizeof line - 1), p);
+        p += len + (p[len] == '\n');
+        char *f[5] = { 0 };
+        char *save = line;
+        for (int k = 0; k < 5 && save; k++) {
+            f[k] = save;
+            char *tab = strchr(save, '\t');
+            if (tab)
+                *tab = '\0';
+            save = tab ? tab + 1 : NULL;
+        }
+        if (!f[3])
+            continue;
+        int state = PROBE_UNKNOWN;
+        for (int k = PROBE_UNKNOWN; k <= PROBE_LOCAL; k++)
+            if (!strcmp(f[1], inv_probe_word(k)))
+                state = k;
+        sv_push(&a->stat_names, xstrdup(f[0]));
+        iv_push(&a->stat_state, (size_t)state);
+        sv_push(&a->stat_seen, xstrdup(f[3]));
+    }
+    buf_free(&a->stat_out);
+    if (a->sessview)
+        sessions_load(a);
+    return 1;
+}
+
+int status_tick(App *a)
+{
+    if (a->stat_pid > 0 && a->stat_fd >= 0)
+        return status_read(a);
+    if (!a->sessview || !a->set->host_status || a->ssh_pane[0] ||
+        (long long)cn_now() - a->stat_at < STATUS_EVERY)
+        return 0;
+    int fd[2];
+    if (pipe(fd) != 0)
+        return 0;
+    char *exe = cn_self_exe();
+    pid_t pid = fork();
+    if (pid == 0) {
+        int null = open("/dev/null", O_RDWR);
+        if (null >= 0) {
+            dup2(null, 0);
+            dup2(null, 2);
+        }
+        dup2(fd[1], 1);
+        close(fd[0]);
+        close(fd[1]);
+        StrVec argv = {0};
+        sv_push(&argv, xstrdup(exe ? exe : "cnotes"));
+        static const char *const rest[] = { "--vault", NULL, "status", "all", "--tsv",
+                                            "--timeout", "3" };
+        for (size_t k = 0; k < sizeof rest / sizeof rest[0]; k++)
+            sv_push(&argv, xstrdup(rest[k] ? rest[k] : a->root));
+        sv_push(&argv, NULL);
+        execv(argv.items[0], argv.items);
+        _exit(127);
+    }
+    free(exe);
+    close(fd[1]);
+    if (pid < 0) {
+        close(fd[0]);
+        a->stat_at = (long long)cn_now();   /* (not again at once) */
+        return 0;
+    }
+    fcntl(fd[0], F_SETFL, fcntl(fd[0], F_GETFL) | O_NONBLOCK);
+    fcntl(fd[0], F_SETFD, FD_CLOEXEC);
+    a->stat_pid = pid;
+    a->stat_fd = fd[0];
+    buf_free(&a->stat_out);
+    return 0;
+}
+
+void status_stop(App *a)
+{
+    if (a->stat_pid > 0) {
+        kill(a->stat_pid, SIGTERM);
+        int st;
+        cn_waitpid(a->stat_pid, &st);
+    }
+    if (a->stat_fd >= 0)
+        close(a->stat_fd);
+    a->stat_pid = 0;
+    a->stat_fd = -1;
+    buf_free(&a->stat_out);
+    sv_free(&a->stat_names);
+    iv_free(&a->stat_state);
+    sv_free(&a->stat_seen);
 }

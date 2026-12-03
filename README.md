@@ -31,6 +31,14 @@ it a serial console, a telnet console server, or an RDP or VNC desktop in a
 window of its own, and `F` opens sftp in a pane under the session.
 See [the guide](docs/GUIDE.md#15-notes-while-you-ssh).
 
+**Your inventory:** `cnotes import` makes host notes from `~/.ssh/config`,
+a CSV asset list, an Ansible inventory or an nmap scan; `S` shows which
+hosts are up or down, with their model and site; `cnotes fanout lab --
+uptime` runs a command on many hosts at once, each one's output into its
+note; and `cnotes backup` keeps each switch's, router's and firewall's
+configuration beside its note whenever it changes, for `cnotes backup-diff`.
+See [the guide](docs/GUIDE.md#your-inventory-hosts-in-bulk).
+
 **New to cnotes?** The [beginner's guide](docs/GUIDE.md) goes from install to a
 set of linked notes in about fifteen minutes.
 
@@ -159,6 +167,12 @@ new-note boxes, Tab completes tags, operators, folders and file names.
                                  [--record | --no-record] [--dry-run]
       connect HOST               the same, for telnet, serial, RDP and VNC hosts too
       sftp [--pane %N] HOST      sftp with the host note's user, port, key, jump
+      import KIND [FILE]         host notes from ssh-config, csv, ansible, nmap
+      status [HOSTS]             which hosts answer; exit 1 if one does not
+      inventory [HOSTS] [--csv]  the hosts and their details
+      fanout HOSTS -- COMMAND    run COMMAND over ssh on each host at once
+      backup [HOSTS]             keep each device's configuration when it changes
+      backups HOST / backup-diff HOST    the kept versions / what changed
       config                     settings in effect and where they came from
 Tab completion for bash and zsh (commands, options, note names, tags) is
 installed by `make install`; the scripts are in `contrib/completion/`.

@@ -84,6 +84,13 @@ _cnotes() {
     'ssh:SSH to a host in tmux, with its note beside it'
     'connect:connect to a host (ssh, telnet, serial, RDP, VNC)'
     'sftp:sftp with the settings in a host note'
+    'import:host notes from ssh-config, csv, ansible or nmap'
+    'status:which hosts answer on their session'"'"'s port'
+    'inventory:the hosts and their details (--csv)'
+    'fanout:run a command over ssh on many hosts'
+    'backup:keep each device'"'"'s configuration'
+    'backups:a host'"'"'s kept configurations'
+    'backup-diff:what changed in a host'"'"'s configuration'
     'config:settings in effect'
     'setup:first-time setup, or --check the programs each feature needs'
     'tutorial:15 short lessons in a practice vault'
@@ -131,6 +138,21 @@ _cnotes() {
         sftp)
           _arguments $common '--pane[open under this tmux pane]:pane id: ' \
             '--dry-run[show what would run]' '1:host:_cnotes_hosts' ;;
+        import)
+          _arguments $common '--folder[under the hosts folder]:folder: ' \
+            '--update[add to notes that are there]' '--dry-run[show what would change]' \
+            '1:kind:(ssh-config csv ansible nmap)' '2:file:_files' ;;
+        status|inventory|backup)
+          _arguments $common '--tsv[tab-separated]' '--csv[comma-separated]' \
+            '--timeout[seconds]:seconds: ' '--jobs[at once]:number: ' \
+            '--command[run this instead]:command: ' '--dry-run[show what would run]' \
+            '*:host, folder or #tag:_cnotes_hosts' ;;
+        fanout)
+          _arguments $common '--jobs[at once]:number: ' '--timeout[seconds]:seconds: ' \
+            '--no-note[only print]' '--dry-run[show what would run]' \
+            '*:host, folder or #tag:_cnotes_hosts' ;;
+        backups|backup-diff)
+          _arguments $common '1:host:_cnotes_hosts' ;;
         ssh|connect)
           _arguments $common '(--no-record)--record[record the session]' \
             '(--record)--no-record[do not record it]' '--dry-run[show what would run]' \

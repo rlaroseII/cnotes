@@ -25,6 +25,7 @@ COMMANDS = [
     ("rename-property", ["rename-property", "status", "state", "--dry-run"]),
     ("delete", ["delete", "Shape test"]), ("trash", ["trash"]),
     ("restore", ["restore", "Shape test"]), ("done", ["done", "Chores", "1"]),
+    ("status", ["status"]), ("inventory", ["inventory"]),
 ]
 
 def kind(v):
@@ -47,6 +48,9 @@ def collect(cnotes):
         shutil.copytree(os.path.join(ROOT, "sample-vault"), vault)
         open(os.path.join(vault, "Chores.md"), "w").write(
             "- [ ] Water plants [due:: 2026-11-30] [repeat:: every week]\n")
+        os.makedirs(os.path.join(vault, "hosts"))       # for status and inventory
+        open(os.path.join(vault, "hosts", "lo.md"), "w").write(
+            "---\nhost: 127.0.0.1\nport: 1\nmodel: test\ntags: [lab]\n---\n")
         conf = os.path.join(tmp, "conf")
         open(conf, "w").write("")
         env = dict(os.environ, CNOTES_CONFIG=conf, HOME=tmp, TZ="UTC",

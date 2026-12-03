@@ -322,6 +322,98 @@ is not ssh, sftp uses it
 .RB ( "sftp \-S" ),
 which must then be a program without arguments. Refused for telnet, serial,
 RDP and VNC sessions, and when a policy asks for recordings.
+.PP
+The inventory's commands choose hosts (\fIhosts\fP below) by
+.BR all ,
+a folder under the hosts folder (and the folders under it), a
+.BR #tag ,
+a host's name, or its path there
+.RB ( lab/r1 ).
+.TP
+.B import \fIkind\fP \fR[\fP\fIfile\fP\fR] [\fP\-\-folder \fIfolder\fP\fR] [\fP\-\-update\fR] [\fP\-\-dry\-run\fR]\fP
+Makes host notes from
+.B ssh-config
+.RI ( ~/.ssh/config
+unless a file is given: HostName, User, Port, IdentityFile, ProxyJump,
+ForwardX11),
+.B csv
+(a heading row; name or hostname, ip or address, model, serial, os, site
+or location, rack, warranty, tags, folder, protocol, user, port and backup
+are known, other columns become properties of the same name),
+.B ansible
+(an INI inventory: groups become tags, ansible_host, ansible_user,
+ansible_port and ansible_ssh_private_key_file the session, and
+ansible_network_os the backup profile) or
+.B nmap
+(an
+.B \-oX
+file: hosts that were up, the session from the open ports). A file of
+.B \-
+is read from standard input. A warranty date adds a task due a month
+before it. Notes that exist are left alone, unless
+.BR \-\-update ,
+which adds the properties they lack.
+.TP
+.B status \fR[\fP\fIhosts\fP\fR] [\fP\-\-timeout \fIs\fP\fR] [\fP\-\-tsv\fR]\fP
+Tries a TCP connection to each host's session port, all at once, for up to
+3 seconds: up, closed (it answered, the port is shut), down, no-name, or
+local (a serial console, not checked). Remembers when each last answered
+(in the state folder). Exits with status 1 if any is down or has no such
+name.
+.TP
+.B inventory \fR[\fP\fIhosts\fP\fR] [\fP\-\-csv\fR]\fP
+The hosts and their details: name, folder, protocol, host, user, port,
+model, vendor, serial, os, site, rack, warranty, backup, tags and
+last_connected;
+.B \-\-csv
+writes the columns
+.B import csv
+reads.
+.TP
+.B fanout \fIhosts\fP \-\- \fIcommand\fP \fR[\fP\-\-jobs \fIn\fP\fR] [\fP\-\-timeout \fIs\fP\fR] [\fP\-\-no\-note\fR]\fP
+Runs
+.I command
+over ssh on each host (ssh sessions only), eight at a time, stopping any
+that run longer than 60 seconds. ssh gets
+.B BatchMode=yes
+so it never waits for a password. Each host's output is printed, and
+added to its note under a dated heading as a code block (400 lines at most,
+secrets hidden as
+.B ssh_redact
+says) unless
+.BR \-\-no\-note .
+.B \-\-command
+gives the command as one argument instead. Exits with status 1 if any
+host failed.
+.TP
+.B backup \fR[\fP\fIhosts\fP\fR] [\fP\-\-command \fIc\fP\fR]\fP
+Keeps each host's configuration: runs the command of the backup profile
+its note names
+.RB ( "backup: ios" )
+over ssh, as fanout does, and if the result differs from the last one kept,
+writes it to
+.IR "hosts/configs/<path>/<date>.txt"
+and adds a line to the note's "Config backups" section. Built-in profiles:
+.B ios iosxe nxos eos asa aruba
+(show running-config),
+.B junos
+(show configuration | display set),
+.B fortios
+(show),
+.B mikrotik
+(/export);
+.B backup_profile
+adds or replaces them. Lines that change every time (the byte count, the
+time of the last change, the clock period) are left out, as is a prompt
+at the end. Hosts without a profile are left out of
+.BR all .
+.TP
+.B backups \fIhost\fP
+Its kept configurations, newest first.
+.TP
+.B backup-diff \fIhost\fP \fR[\fP\fIold\fP \fR[\fP\fInew\fP\fR]]\fP
+A unified diff between two kept configurations: by default the two
+newest; 1 is the newest, 2 the one before, or part of a file's date.
 .TP
 .B config
 Shows the settings in effect.
@@ -438,6 +530,25 @@ leaves only your own patterns.
 If a pattern is not valid, cnotes ssh does not record, and
 .B c
 does not capture.
+.TP
+.B backup_profile
+.IB name : " command"
+(may repeat): the command
+.B cnotes backup
+runs for hosts whose note says
+.BI "backup: " name\fR,
+adding to or replacing the built-in ones. Notes only name a profile; the
+command always comes from the settings.
+.TP
+.B backup_redact
+Hide secrets in kept configurations, as
+.B ssh_redact
+says (default on).
+.TP
+.B host_status
+The Sessions view checks every minute which hosts answer (default on;
+.B off
+makes no connections).
 .TP
 .B theme
 .B colorblind
@@ -959,6 +1070,9 @@ ssh_runbooks      = on            # off: ! never sends a note's commands
 ssh_capture       = on            # off: c never saves the screen
 ssh_redact_builtin = on           # hide passwords, keys, tokens when saving
 ssh_redact        = (id=)[0-9]+   # more to hide; may repeat
+backup_profile    = ios: show running-config  # cnotes backup; may repeat
+backup_redact     = on            # hide secrets in kept configurations
+host_status       = on            # S shows which hosts answer
 protocols         = ssh, serial   # the kinds of session allowed
 telnet_command    = telnet        # telnet sessions
 serial_command    = picocom       # serial consoles (or tio, minicom, screen)

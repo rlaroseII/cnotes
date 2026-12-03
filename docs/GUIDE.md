@@ -964,6 +964,77 @@ session, so you can `put` a file in one pane and use it in the other;
 tmux window (or takes the terminal outside tmux). From the shell:
 `cnotes sftp web01`.
 
+### Your inventory: hosts in bulk
+
+Typing in two hundred hosts is nobody's job. `cnotes import` makes the
+host notes from what you already have:
+
+```sh
+cnotes import ssh-config                      # ~/.ssh/config
+cnotes import csv assets.csv --folder hq      # an asset list or RMM export
+cnotes import ansible inventory.ini           # an Ansible INI inventory
+cnotes import nmap scan.xml --folder scan     # nmap -oX scan.xml 10.0.0.0/24
+```
+
+A CSV file needs a heading row; cnotes knows the usual names (name or
+hostname, ip or address, model, serial, os, site or location, rack,
+warranty, tags, folder, protocol, user, port, backup) and keeps any other
+column as a property of the same name. A warranty date also adds a task a
+month before it ends, so `a` and the reminders show it in time. Hosts that
+already have a note are left alone; `--update` adds what they lack, and
+`--dry-run` shows what would happen. `cnotes inventory --csv` writes the
+list back out, in the same columns.
+
+`S` checks every minute whether each host answers on its session's port:
+**▲ up**, **▼ DOWN** (with when it last answered), or **? no such name**,
+beside its model, OS and site. From the shell, `cnotes status` does the
+same (`--tsv` and `--json` for scripts; it ends with status 1 when a host
+does not answer, so cron can mail you). `host_status = off` turns the
+checks off.
+
+### Running a command on many hosts
+
+```sh
+cnotes fanout lab -- uptime                   # every host in hosts/lab/
+cnotes fanout '#web' web07 -- 'df -h /'       # a tag, and a host by name
+```
+
+Hosts are chosen by folder, `#tag`, name, or `all`. The command runs over
+ssh on all of them at once (eight at a time; `--jobs` changes that), and
+each host's output is printed and written into its note under a dated
+heading, with secrets hidden as in recordings (`--no-note` only prints).
+It never waits for a password: give ssh a key or an agent. A host that
+does not answer within a minute (`--timeout`) is stopped and reported.
+
+Typing into several open sessions at once is not offered: tmux mirrors
+keys only between the panes of one window, and each session is a window
+of its own. For a change on many devices, send it with `fanout`.
+
+### Configuration backups
+
+Give a device's note `backup: ios` (or `iosxe`, `nxos`, `eos`, `asa`,
+`aruba`, `junos`, `fortios`, `mikrotik`), then:
+
+```sh
+cnotes backup '#routers'                      # or all, a folder, names
+cnotes backup-diff core-sw1                   # what changed since the last
+cnotes backups core-sw1                       # every kept version
+```
+
+Each configuration is kept beside the notes, in
+`hosts/configs/<folder>/<name>/<date>.txt`, only when it changed, with a
+line in the host's note linking to it. The lines a device changes every
+time (the byte count, "last change at", the clock period) are left out, so
+an unchanged device stays unchanged; passwords, keys and community
+strings are hidden unless `backup_redact = off`. Run it every night from
+cron (`0 2 * * * cnotes backup all`) and `backup-diff` tells you what moved
+overnight.
+
+A profile is only a name for a command; your settings may add or change
+one (`backup_profile = linux: cat /etc/network/interfaces`). The command
+comes from your settings, never from a note, so a shared vault cannot make
+`cnotes backup` run something else on your devices.
+
 ### Where sessions open
 
 Connections run in tmux. If cnotes is already running inside tmux,
@@ -1164,7 +1235,8 @@ what you expected, and what happened.
 | `+`, `:5-15 20-25` | keep chunks; `y` copies them all, a blank line between |
 | `#` | line numbers on or off, in the preview and in Vim |
 | `cnotes ssh HOST` | SSH beside the host's note; `c` captures the screen, `!` runs a code block |
-| `S`, `C`, `F` | Sessions; connect (ssh, telnet, serial, RDP, VNC); sftp |
+| `S`, `C`, `F` | Sessions (▲ up, ▼ DOWN); connect (ssh, telnet, serial, RDP, VNC); sftp |
+| `:status`, `:fanout`, `:backup` | the inventory's commands, from inside cnotes |
 | `z` | the note fills the window (for copying with the mouse); `z` or `Esc` to go back |
 | `Enter` | notes: edit · backlinks: go there · links: follow or create |
 | `L` | backlinks: turn the selected unlinked mention into a link |

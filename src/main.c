@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <time.h>
 
+#include "cli.h"
 #include "config.h"
 #include "datefmt.h"
 #include "hosts.h"
@@ -24,17 +25,6 @@
 
 #define VERSION "1.0.0"
 
-typedef struct {
-    const char *root;
-    Settings *set;
-    int json, dry, all, scheduled;
-    int at;                 /* --at HH:MM for remind, minutes; -1 if not given */
-    const char *tpl;
-    int record;             /* --record 1, --no-record 0, else -1 */
-    const char *pane;       /* --pane %N for sftp: split that tmux pane */
-    int argc;               /* arguments after the command name */
-    char **argv;
-} Ctx;
 
 static void usage(FILE *f)
 {
@@ -70,6 +60,18 @@ static void usage(FILE *f)
           "                            A note's protocol: ssh, telnet, serial, rdp, vnc\n"
           "  connect [HOST]            the same as ssh\n"
           "  sftp [--pane %N] HOST     sftp to HOST with its note's settings\n"
+          "  import KIND [FILE]        host notes from ssh-config (~/.ssh/config), csv,\n"
+          "                            ansible (INI) or nmap (-oX); --folder F, --update,\n"
+          "                            --dry-run\n"
+          "  status [HOSTS]            which hosts answer on their session's port\n"
+          "                            (HOSTS: all, a folder, #tag or names; --tsv, --json)\n"
+          "  inventory [HOSTS]         the hosts and their details (--csv, --json)\n"
+          "  fanout HOSTS -- COMMAND   run COMMAND over ssh on each host at once, output\n"
+          "                            into each note (--jobs N, --timeout S, --no-note)\n"
+          "  backup [HOSTS]            keep each device's configuration (its note's backup\n"
+          "                            profile, or --command), when it changed\n"
+          "  backups HOST              its kept configurations\n"
+          "  backup-diff HOST [A [B]]  what changed between two (default: the last two)\n"
           "  config                    show the settings in effect\n"
           "  setup [--check]           first-time setup (runs by itself the first time);\n"
           "                            --check: the programs each feature needs\n"
@@ -1350,6 +1352,8 @@ static int cmd_config(const Ctx *c)
         { "ssh_capture", s->ssh_capture ? "on" : "off" },
         { "ssh_redact_builtin", s->ssh_redact_builtin ? "on" : "off" },
         { "install_offers", s->install_offers ? "on" : "off" },
+        { "backup_redact", s->backup_redact ? "on" : "off" },
+        { "host_status", s->host_status ? "on" : "off" },
         { "protocols", protocols },
         { "opener", s->opener[0] ? s->opener : "(xdg-open, or open on macOS)" },
         { "telnet_command", s->telnet_command[0] ? s->telnet_command : "(telnet if found)" },
@@ -1379,10 +1383,12 @@ static int cmd_config(const Ctx *c)
                    settings_locked(s, rows[i].k) ? "   (set by the policy)" : "");
         }
     }
-    static const char *const multi[] = { "exclude", "ssh_redact", "key" };
-    for (size_t m = 0; m < 3; m++) {        /* one per line */
+    static const char *const multi[] = { "exclude", "ssh_redact", "key", "backup_profile" };
+    for (size_t m = 0; m < 4; m++) {        /* one per line */
         StrVec ex = {0};
-        for (const char *p = m == 2 ? s->keys : m ? s->ssh_redact : s->exclude; *p; ) {
+        const char *list = m == 3 ? s->backup_profiles : m == 2 ? s->keys
+                         : m ? s->ssh_redact : s->exclude;
+        for (const char *p = list; *p; ) {
             const char *e = strchr(p, '\n');
             size_t len = e ? (size_t)(e - p) : strlen(p);
             sv_push(&ex, xstrndup(p, len));
@@ -1428,7 +1434,6 @@ static void missing_vault_hint(const char *path, int also_commands)
         fprintf(stderr, "  To see the commands:         cnotes --help\n");
 }
 
-typedef int (*CmdFn)(const Ctx *c, const Vault *v);
 
 /* ------------------------------------------------------------------- ssh */
 
@@ -1648,7 +1653,7 @@ static int ssh_note_visit(const Vault *v, const Visit *w)
 /* The session's command: ssh_command split into words, then the arguments
  * given. Plain ssh gets -o ConnectTimeout when neither those arguments nor
  * the user's ssh config (as `ssh -G` reports it) set one. */
-static void ssh_argv(const Ctx *c, const StrVec *args, StrVec *cmd)
+void ssh_argv(const Ctx *c, const StrVec *args, StrVec *cmd)
 {
     char *words = xstrdup(c->set->ssh_command);
     for (char *t = strtok(words, " \t"); t; t = strtok(NULL, " \t"))
@@ -2294,6 +2299,10 @@ static const struct {
     { "check", cmd_check },       { "dump", cmd_dump },
     { "tasks", cmd_tasks },       { "remind", cmd_remind },
     { "done", cmd_done },
+    { "import", cmd_import },     { "status", cmd_status },
+    { "inventory", cmd_inventory }, { "fanout", cmd_fanout },
+    { "backup", cmd_backup },     { "backups", cmd_backups },
+    { "backup-diff", cmd_backup_diff },
     { "config", NULL },
     { "setup", NULL },
     { "tutorial", NULL },         { "guide", NULL },
@@ -2599,6 +2608,8 @@ int main(int argc, char **argv)
     const char *vault_opt = NULL, *tpl = NULL, *pane = NULL;
     int scheduled = 0, at = -1;
     int json = 0, dry = 0, all = 0, opts_done = 0, record = -1, check = 0;
+    const char *folder_opt = NULL, *command_opt = NULL;
+    int jobs = 8, timeout = 0, csv = 0, tsv = 0, update = 0, no_note = 0, dashdash = -1;
     char **pos = calloc((size_t)argc + 1, sizeof *pos);
     int npos = 0;
     if (!pos)
@@ -2621,6 +2632,39 @@ int main(int argc, char **argv)
             pos[npos++] = argv[i];
         } else if (!strcmp(a, "--")) {
             opts_done = 1;
+            dashdash = npos;                /* (fanout: what follows is the command) */
+        } else if (!strcmp(a, "--folder") || !strcmp(a, "--command")) {
+            if (i + 1 >= argc || !argv[i + 1][0]) {
+                fprintf(stderr, "cnotes: %s needs a value\n", a);
+                free(pos);
+                return 2;
+            }
+            if (!strcmp(a, "--folder"))
+                folder_opt = argv[++i];
+            else
+                command_opt = argv[++i];
+        } else if (!strcmp(a, "--jobs") || !strcmp(a, "--timeout")) {
+            char *end = NULL;
+            long n = i + 1 < argc ? strtol(argv[i + 1], &end, 10) : 0;
+            if (n < 1 || n > 3600 || !end || *end) {
+                fprintf(stderr, "cnotes: %s needs a number (1 to %s)\n", a,
+                        !strcmp(a, "--jobs") ? "64" : "3600 seconds");
+                free(pos);
+                return 2;
+            }
+            if (!strcmp(a, "--jobs"))
+                jobs = n > 64 ? 64 : (int)n;
+            else
+                timeout = (int)n;
+            i++;
+        } else if (!strcmp(a, "--csv")) {
+            csv = 1;
+        } else if (!strcmp(a, "--tsv")) {
+            tsv = 1;
+        } else if (!strcmp(a, "--update")) {
+            update = 1;
+        } else if (!strcmp(a, "--no-note")) {
+            no_note = 1;
         } else if (!strcmp(a, "--json")) {
             json = 1;
         } else if (!strcmp(a, "--scheduled")) {
@@ -2808,7 +2852,8 @@ int main(int argc, char **argv)
     }
 
     Ctx c = { root, &set, json, dry, all, scheduled, at, tpl, record, pane, cmd >= 0 ? npos - 1 : 0,
-              cmd >= 0 ? pos + 1 : pos };
+              cmd >= 0 ? pos + 1 : pos, folder_opt, command_opt, jobs, timeout, csv, tsv,
+              update, no_note, dashdash >= 0 && cmd >= 0 ? dashdash - 1 : -1 };
     int rc;
     cn_log("cnotes %s: %s, vault %s", VERSION, cmd < 0 ? "the terminal UI" : COMMANDS[cmd].name,
            root ? root : "(none)");

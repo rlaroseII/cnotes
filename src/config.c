@@ -47,6 +47,8 @@ void settings_defaults(Settings *s)
     s->ssh_capture = 1;
     s->ssh_redact_builtin = 1;
     s->install_offers = 1;
+    s->backup_redact = 1;
+    s->host_status = 1;
 }
 
 void settings_norm_folder(char *f)
@@ -229,6 +231,16 @@ static int set_key(Settings *s, const char *k, const char *v)
     }
     if (!strcmp(k, "ssh_redact"))           /* may be given more than once */
         return add_line(s->ssh_redact, sizeof s->ssh_redact, v);
+    if (!strcmp(k, "backup_profile")) {     /* may be given more than once */
+        const char *colon = strchr(v, ':');
+        if (!colon || colon == v || !colon[1])
+            return -10;
+        return add_line(s->backup_profiles, sizeof s->backup_profiles, v);
+    }
+    if (!strcmp(k, "backup_redact"))
+        return set_bool(&s->backup_redact, v);
+    if (!strcmp(k, "host_status"))
+        return set_bool(&s->host_status, v);
     if (!strcmp(k, "ssh_runbooks"))
         return set_bool(&s->ssh_runbooks, v);
     if (!strcmp(k, "ssh_capture"))
@@ -424,6 +436,10 @@ static int read_settings_file(Settings *s, const char *path, int must, char *key
         } else if (r == -12) {
             snprintf(err, errlen, "%s:%d: protocols lists some of: ssh, telnet, serial, rdp, vnc",
                      path, line);
+            rc = -1;
+        } else if (r == -10 && !strcmp(k, "backup_profile")) {
+            snprintf(err, errlen, "%s:%d: backup_profile is NAME: COMMAND "
+                     "(backup_profile = ios: show running-config)", path, line);
             rc = -1;
         } else if (r == -10) {
             snprintf(err, errlen, "%s:%d: %s must be default, colorblind or mono", path, line, k);

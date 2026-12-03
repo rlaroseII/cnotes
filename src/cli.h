@@ -1,0 +1,44 @@
+#ifndef CLI_H
+#define CLI_H
+/* What the command-line commands share (main.c, cli_inventory.c). */
+#include "config.h"
+#include "util.h"
+#include "vault.h"
+
+typedef struct {
+    const char *root;
+    Settings *set;
+    int json, dry, all, scheduled;
+    int at;                 /* --at HH:MM for remind, minutes; -1 if not given */
+    const char *tpl;
+    int record;             /* --record 1, --no-record 0, else -1 */
+    const char *pane;       /* --pane %N for sftp: split that tmux pane */
+    int argc;               /* arguments after the command name */
+    char **argv;
+    /* the inventory's commands (cli_inventory.c) */
+    const char *folder;     /* --folder: import into this folder */
+    const char *command;    /* --command: what fanout and backup run */
+    int jobs;               /* --jobs: at once (default 8) */
+    int timeout;            /* --timeout: seconds, or 0 for the command's default */
+    int csv, tsv;           /* --csv, --tsv: inventory and status as tables */
+    int update;             /* --update: import adds to notes that exist */
+    int no_note;            /* --no-note: fanout only prints */
+    int dashdash;           /* where -- was, in argv (fanout's command), or -1 */
+} Ctx;
+
+typedef int (*CmdFn)(const Ctx *c, const Vault *v);
+
+/* The ssh command for a session: ssh_command's words, then `args`; plain
+ * ssh gets a ConnectTimeout unless one is set (main.c). */
+void ssh_argv(const Ctx *c, const StrVec *args, StrVec *cmd);
+
+/* cli_inventory.c */
+int cmd_import(const Ctx *c, const Vault *v);
+int cmd_status(const Ctx *c, const Vault *v);
+int cmd_inventory(const Ctx *c, const Vault *v);
+int cmd_fanout(const Ctx *c, const Vault *v);
+int cmd_backup(const Ctx *c, const Vault *v);
+int cmd_backups(const Ctx *c, const Vault *v);
+int cmd_backup_diff(const Ctx *c, const Vault *v);
+
+#endif

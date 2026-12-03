@@ -4,6 +4,32 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added (the host inventory)
+- `cnotes import ssh-config|csv|ansible|nmap [FILE]`: host notes in bulk,
+  from `~/.ssh/config`, a CSV asset list (the usual column names, any
+  other column kept as a property), an Ansible INI inventory (groups as
+  tags) or an nmap XML scan (the session from the open ports). A warranty
+  date adds a task a month before it ends. `--folder`, `--update` (add what
+  a note lacks), `--dry-run`.
+- `cnotes status [HOSTS]`: which hosts answer on their session's port, all
+  checked at once; `--tsv`, `--json`; exit 1 when one does not. The
+  Sessions view runs it every minute and shows ▲ up, ▼ DOWN (with when it
+  last answered) or "? no such name", and each host's model, OS and site
+  (`host_status = off` turns the checks off).
+- `cnotes inventory [HOSTS] [--csv]`: the hosts and their details, in the
+  columns `import csv` reads.
+- `cnotes fanout HOSTS -- COMMAND`: runs a command over ssh on many hosts
+  at once (`--jobs`, `--timeout`), each one's output printed and written
+  into its note, secrets hidden (`--no-note` only prints).
+- `cnotes backup [HOSTS]`, `backups HOST`, `backup-diff HOST`: keeps each
+  device's configuration beside its note when it changes, from the backup
+  profile its note names (ios, iosxe, nxos, eos, asa, aruba, junos,
+  fortios, mikrotik, or your own `backup_profile`), with the lines that
+  change every time left out and secrets hidden (`backup_redact`); and
+  what changed between two, as a unified diff.
+- HOSTS everywhere: `all`, a folder, a `#tag`, a name or a path; all of
+  them from inside cnotes too (`:status`, `:fanout`, `:backup`, ...).
+
 ## [1.0.0] - 2026-12-02
 
 The first stable release: from here on, what docs/STABILITY.md lists

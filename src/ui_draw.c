@@ -5,6 +5,7 @@
  */
 #define _XOPEN_SOURCE 700         /* POSIX and X/Open (wcwidth) */
 #include "ui_app.h"
+#include "inventory.h"
 #include "hosts.h"
 
 #include <ctype.h>
@@ -491,15 +492,28 @@ static const char *label_prop(const App *a, size_t i, int *style)
 
 static const char *label_sess(const App *a, size_t i, int *style)
 {
-    static char buf[700];
+    static char buf[1400];
     const Session *s = &a->sess[i];
     char age[32] = "";
     if (s->last)
         age_of(s->last, age, sizeof age);
     const char *proto = s->proto != PROTO_SSH ? hosts_proto_name(s->proto) : "";
-    snprintf(buf, sizeof buf, "%s%s%s%s%s%s%s%s", s->live ? "\xE2\x97\x8F " : "  ",
-             s->folder, s->folder[0] ? "/" : "", s->name, proto[0] ? "  " : "", proto,
-             age[0] ? "  " : "", age);
+    char state[64] = "";                    /* the last status check */
+    if (s->state == PROBE_UP || s->state == PROBE_CLOSED)
+        snprintf(state, sizeof state, "  \xE2\x96\xB2 up");   /* ▲ */
+    else if (s->state == PROBE_NONAME)
+        snprintf(state, sizeof state, "  ? no such name");
+    else if (s->state == PROBE_DOWN && s->seen) {
+        char was[32];
+        age_of(s->seen, was, sizeof was);
+        snprintf(state, sizeof state, "  \xE2\x96\xBC DOWN (answered %s)", was);   /* ▼ */
+    } else if (s->state == PROBE_DOWN)
+        snprintf(state, sizeof state, "  \xE2\x96\xBC DOWN");
+    snprintf(buf, sizeof buf, "%s%s%s%s%s%s%s%s%s%s%s", s->live ? "\xE2\x97\x8F " : "  ",
+             s->folder, s->folder[0] ? "/" : "", s->name, proto[0] ? "  " : "", proto, state,
+             s->info[0] ? "  " : "", s->info, age[0] ? "  " : "", age);
+    if (s->state == PROBE_DOWN || s->state == PROBE_NONAME)
+        *style = STYLE_MISSING;             /* (red: not answering) */
     if (s->note < 0)
         *style = STYLE_ATTACH;              /* (dim: no note yet) */
     return buf;

@@ -17,6 +17,7 @@
 #include "json.h"
 #include "links.h"
 #include "meta.h"
+#include "inventory.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -49,6 +50,18 @@ static const char *const SEEDS[] = {
     "[a [n] b](B.md) - [x] (done) \\[no](B.md) [r][ref]\n[ref]: B.md\n",
     "---\nhost: admin@10.0.0.5\nuser: ann\nport: 2222\nidentity: ~/.ssh/k\n"
     "jump: gw,ops@b:2200\nlast_connected: 2026-12-01T10:00\n---\n# web01\n",
+    /* the inventory's imports */
+    "Host web01 web02\n  HostName 10.0.0.5\n  User admin\nHost *.lan\nHost db\n"
+    "  ProxyJump gw\n  IdentityFile \"~/k k\"\nInclude x\nMatch all\n",
+    "\xEF\xBB\xBF" "name,ip,model,warranty,tags,folder,protocol\n\"a, \"\"b\"\"\",10.0.0.1,\"x\ny\","
+    "05/01/2027,\"core net\",hq/sub,ssh\n,1.2.3.4,,2027-02-30,,../up,rlogin\n",
+    "[web]\nweb[01:03].lab ansible_user=d role=\"a b\"\n[r:vars]\nx=1\n[r]\n"
+    "r[a:c] ansible_host=1.1.1.1 ansible_network_os=cisco.ios.ios\n",
+    "<nmaprun><host><status state=\"up\"/><address addr=\"10.0.0.9\" addrtype=\"ipv4\"/>"
+    "<hostnames><hostname name=\"n&amp;s.lan\"/></hostnames><ports><port protocol=\"tcp\" "
+    "portid=\"5901\"><state state=\"open\"/></port></ports></host></nmaprun>",
+    "Building configuration...\r\nCurrent configuration : 12 bytes\r\n!\r\nhostname r1\r\n"
+    "interface Gi1\r\n ip address 10.0.0.1 255.0.0.0\r\nend\r\n\r\nr1#",
 };
 #define NSEEDS (sizeof SEEDS / sizeof SEEDS[0])
 
@@ -140,6 +153,30 @@ static void put(const char *dir, const char *name, const char *text)
     }
     fputs(text, f);
     fclose(f);
+}
+
+/* The inventory's parsers on any text: each kind of import, the notes
+ * they make, merged into the text; a configuration cleaned; a diff. */
+static void run_inventory(const char *t, const char *other)
+{
+    for (int kind = IMPORT_SSH_CONFIG; kind <= IMPORT_NMAP; kind++) {
+        ImportSet s = {0};
+        inv_import(kind, t, &s);
+        for (size_t i = 0; i < s.len; i++) {
+            free(inv_note_text(&s.items[i]));
+            int added;
+            free(inv_note_merge(t, &s.items[i], &added));
+        }
+        inv_import_free(&s);
+    }
+    free(inv_backup_clean(t));
+    int a, r;
+    free(inv_diff(t, other, "a", "b", 3, &a, &r));
+    Buf sc = {0};
+    inv_profile_command(t, "ios", &sc);
+    buf_free(&sc);
+    inv_name_ok(t);
+    inv_folder_ok(t);
 }
 
 static void run_text(const char *t)
@@ -389,6 +426,7 @@ int main(int argc, char **argv)
             fclose(keep);
         }
         run_text(a.s);
+        run_inventory(a.s, b.s);
         put(dir, "A.md", a.s);
         put(dir, "B.md", b.s);
         char q[64];

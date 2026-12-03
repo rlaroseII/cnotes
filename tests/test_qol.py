@@ -156,12 +156,14 @@ check("g: the top", note_shown() == "A", note_shown())
 keys("S")
 check("Sessions lists the hosts", "db01" in left_rows() and "web01" in left_rows(), left_rows())
 keys("/", "db")
-check("/db: only the hosts that match", left_rows(3)[:2] == ["Sessions /db (1)", "db01"],
+check("/db: only the hosts that match", left_rows(3)[0] == "Sessions /db (1)" and
+      left_rows(3)[1].startswith("db01"),
       left_rows(3))
 keys("Enter", "Escape")
 check("Esc clears the filter first", left_rows(1) == ["Sessions (3)"], left_rows(1))
 keys("/", "telnet", "Enter")
-check("  it matches where a host connects, too", "net/sw-core  telnet" in left_rows(3), left_rows(3))
+check("  it matches where a host connects, too", any(r.startswith("net/sw-core  telnet")
+                                                       for r in left_rows(3)), left_rows(3))
 keys("Escape")
 
 # where you were, next time
