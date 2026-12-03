@@ -46,6 +46,13 @@ void refilter(App *a)
     a->view.len = 0;
     a->viewhits.len = 0;
     search_notes(&a->vault, a->query, &a->view);
+    if (a->hide_prefix) {                   /* (the tutorial: its practice notes only) */
+        size_t k = 0, pl = strlen(a->hide_prefix);
+        for (size_t i = 0; i < a->view.len; i++)
+            if (strncmp(a->vault.notes[a->view.items[i]].rel, a->hide_prefix, pl) != 0)
+                a->view.items[k++] = a->view.items[i];
+        a->view.len = k;
+    }
     if (text_query(a)) {
         IdxVec h = {0};
         for (size_t i = 0; i < a->view.len; i++) {
@@ -254,7 +261,7 @@ void ensure_mentions(App *a)
         links_mentions(&a->vault, a->view.items[a->sel], &a->ment);
 }
 
-static long find_in_view(const App *a, size_t note_idx)
+long find_in_view(const App *a, size_t note_idx)
 {
     for (size_t i = 0; i < a->view.len; i++)
         if (a->view.items[i] == note_idx)
@@ -267,6 +274,11 @@ void select_note(App *a, size_t note_idx)
     long pos = find_in_view(a, note_idx);
     if (pos < 0) {                  /* hidden by the filter: drop the filter */
         a->query[0] = '\0';
+        refilter(a);
+        pos = find_in_view(a, note_idx);
+    }
+    if (pos < 0 && a->hide_prefix) {        /* a note the tutorial left out: show them all */
+        a->hide_prefix = NULL;
         refilter(a);
         pos = find_in_view(a, note_idx);
     }

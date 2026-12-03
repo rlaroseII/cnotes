@@ -16,6 +16,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -25,6 +26,9 @@ typedef struct {
     const char *say;        /* what to do */
     Done done;              /* NULL: Enter goes on */
     int before;             /* done is asked before the key is handled */
+    const char *mark;       /* the list item it is about (a ▶ on it), or NULL */
+    int pane;               /* the pane it is about, 1 + FOCUS_*, or 0 */
+    const char *keys;       /* the keys that belong to it (NULL: any) */
 } Step;
 
 typedef struct {
@@ -32,6 +36,8 @@ typedef struct {
     const char *chapter;    /* the guide's note for it */
     const char *needs;      /* a program the lesson needs ("tmux"), or NULL */
     const char *const *reset;  /* notes put back as they were when it starts */
+    int guide;              /* the Guide's notes in the list too */
+    const char *learn;      /* what it practises, for its cards */
     const Step *steps;
     int nsteps;
 } Lesson;
@@ -183,204 +189,249 @@ KEY_STEP(g_start,    normal(a) && on_note(a, "Start here.md"))
 /* --- the lessons --------------------------------------------------------- */
 
 /* What each step says. `key` marks what to press or type: drawn
- * highlighted, without the backticks. */
+ * highlighted, without the backticks. Then: the check, whether it is
+ * made before the key is handled, the list item the step is about (it
+ * gets a ▶), the pane (lit), and the keys that belong to the step (any
+ * other says so; NULL: the step takes typing, so none is wrong). */
+#define PL (1 + FOCUS_LIST)
+#define PP (1 + FOCUS_PREVIEW)
+#define PB (1 + FOCUS_BACK)
+#define PK (1 + FOCUS_LINKS)
+#define MOVE "j k \xE2\x86\x93 \xE2\x86\x91 g G"
+
 static const Step L1[] = {
-    { "This box is your guide. Each step says what to press, and moves on by itself once "
-      "you have. `Ctrl-T` opens the lesson menu: skip, jump, or leave. Press `Enter` to start.",
-      NULL, 0 },
-    { "On the left: the notes. Press `j` (or `\xE2\x86\x93`) to move down the list.", k_down, 1 },
-    { "`k` (or `\xE2\x86\x91`) moves up. Press `k`.", k_up, 1 },
-    { "`G` jumps to the last note. Press `G`.", k_end, 1 },
-    { "And `g` to the first. Press `g`.", k_home, 1 },
+    { "This box is your guide. Each step says what to press, lights up where, and moves "
+      "on by itself once you have. `Ctrl-T` opens the lesson menu: skip, jump, or leave.",
+      NULL, 0, NULL, 0, NULL },
+    { "On the left: the notes. Press `j` (or `\xE2\x86\x93`) to move down the list.", k_down, 1,
+      NULL, PL, "j \xE2\x86\x93" },
+    { "`k` (or `\xE2\x86\x91`) moves up. Press `k`.", k_up, 1, NULL, PL, "k \xE2\x86\x91" },
+    { "`G` jumps to the last note. Press `G`.", k_end, 1, NULL, PL, "G End" },
+    { "And `g` to the first. Press `g`.", k_home, 1, NULL, PL, "g Home" },
     { "`Tab` moves between the panes: the list, the preview (right), Backlinks and Links "
-      "(bottom right). Press `Tab`.", f_preview, 0 },
-    { "`Shift-Tab` goes the other way. Press `Shift-Tab` to come back to the list.", f_list, 0 },
-    { "`?` shows every key, in one list. Press `?`.", m_help, 0 },
-    { "`j` and `k` scroll it. `q` (or `Esc`) closes it: press `q`.", m_normal, 0 },
+      "(bottom right). Press `Tab`.", f_preview, 0, NULL, PP, "Tab" },
+    { "`Shift-Tab` goes the other way. Press `Shift-Tab` to come back to the list.", f_list, 0,
+      NULL, PL, "Shift-Tab Tab" },
+    { "`?` shows every key, in one list. Press `?`.", m_help, 0, NULL, 0, "?" },
+    { "`j` and `k` scroll it. `q` (or `Esc`) closes it: press `q`.", m_normal, 0, NULL, 0,
+      "q Esc" },
 };
 
 static const Step L2[] = {
-    { "You can read and copy without opening an editor. Press `Enter` to start.", NULL, 0 },
-    { "Put the bar on Reading practice (`j` and `k`) and press `\xE2\x86\x92` (or `l`) to go into "
-      "the note.", in_reading, 0 },
+    { "You can read and copy a note without opening an editor: a cursor line, a selection, "
+      "and the clipboard.", NULL, 0, NULL, 0, NULL },
+    { "Put the bar on Reading practice (`j` and `k`) and press `\xE2\x86\x92` (or `l`) to go "
+      "into the note.", in_reading, 0, "Reading practice", PL, MOVE " o \xE2\x86\x92 l" },
     { "Now `\xE2\x86\x93` and `\xE2\x86\x91` move a cursor line through the text. Press "
-      "`\xE2\x86\x93`.", r_down, 1 },
-    { "`v` starts selecting lines. Press `v`, then `\xE2\x86\x93` twice.", r_select, 0 },
+      "`\xE2\x86\x93`.", r_down, 1, NULL, PP, "\xE2\x86\x93 j" },
+    { "`v` starts selecting lines. Press `v`, then `\xE2\x86\x93` twice.", r_select, 0, NULL, PP,
+      "v \xE2\x86\x93 j" },
     { "`y` copies what is selected (to the clipboard, when there is one). Press `y`.",
-      r_copy, 1 },
-    { "`z` fills the window with the note. Press `z`.", r_zoom, 0 },
-    { "`z` again puts it back. Press `z`.", r_unzoom, 0 },
+      r_copy, 1, NULL, PP, "y" },
+    { "`z` fills the window with the note. Press `z`.", r_zoom, 0, NULL, PP, "z" },
+    { "`z` again puts it back. Press `z`.", r_unzoom, 0, NULL, PP, "z" },
     { "`\xE2\x86\x90` (or `h`, or `Esc`) leaves the note for the list. Press `\xE2\x86\x90`.",
-      f_list, 0 },
+      f_list, 0, NULL, PL, "\xE2\x86\x90 h Esc" },
 };
 
 static const char *const R3[] = { "My first note.md", "My notes.md", NULL };
 static const Step L3[] = {
     { "Notes are Markdown files: `n` makes one, `e` edits it, `R` renames it, `D` deletes it, "
-      "and `u` undoes that. Your editor opens for writing. Press `Enter` to start.", NULL, 0 },
+      "and `u` undoes that. Your editor opens for writing.", NULL, 0, NULL, 0, NULL },
     { "Press `n`, type `My first note` and press `Enter`. In the editor write a line, then save "
-      "and quit (Vim: `Esc`, then `:wq` `Enter`; nano: `Ctrl-O`, `Enter`, `Ctrl-X`).", n_made, 0 },
+      "and quit (Vim: `Esc`, then `:wq` `Enter`; nano: `Ctrl-O`, `Enter`, `Ctrl-X`).", n_made, 0,
+      NULL, PL, "n" },
     { "`e` opens the note in your editor again. With My first note selected, press `e`, add a "
-      "line, save and quit.", n_edit, 1 },
+      "line, save and quit.", n_edit, 1, "My first note", PL, MOVE " e" },
     { "`R` renames it, and the links to it follow. Press `R`, make the name `My notes`, press "
-      "`Enter`.", n_renamed, 0 },
-    { "`D` deletes it, after asking. Press `D`, then `y`.", n_deleted, 0 },
-    { "Deleted notes go to the trash, and `u` brings the last one back. Press `u`.", n_back, 0 },
+      "`Enter`.", n_renamed, 0, "My first note", PL, MOVE " R" },
+    { "`D` deletes it, after asking. Press `D`, then `y`.", n_deleted, 0, "My notes", PL,
+      MOVE " D" },
+    { "Deleted notes go to the trash, and `u` brings the last one back. Press `u`.", n_back, 0,
+      NULL, PL, "u" },
 };
 
 static const Step L4[] = {
-    { "[[Double brackets]] link one note to another. Links (bottom right) lists where this "
-      "note points; Backlinks, what points here. Press `Enter` to start.", NULL, 0 },
-    { "Select Links practice in the list (`j` and `k`).", l_on, 0 },
-    { "`Shift-Tab` goes to the Links pane. Press `Shift-Tab`.", l_pane, 0 },
-    { "Put the bar on Groceries and press `Enter`: you follow the link.", l_follow, 0 },
-    { "`Backspace` (or `[`) goes back to where you were. Press `Backspace`.", l_back, 0 },
-    { "`]` goes forward again. Press `]`.", l_follow, 0 },
+    { "[[Double brackets]] link one note to another. Links (bottom right) lists where a "
+      "note points; Backlinks, what points to it.", NULL, 0, NULL, 0, NULL },
+    { "Select Links practice in the list (`j` and `k`).", l_on, 0, "Links practice", PL,
+      MOVE " o" },
+    { "`Shift-Tab` goes to the Links pane. Press `Shift-Tab`.", l_pane, 0, NULL, PK,
+      "Shift-Tab Tab" },
+    { "Put the bar on Groceries and press `Enter`: you follow the link.", l_follow, 0,
+      "Groceries", PK, MOVE " Enter" },
+    { "`Backspace` (or `[`) goes back to where you were. Press `Backspace`.", l_back, 0, NULL,
+      0, "Backspace [" },
+    { "`]` goes forward again. Press `]`.", l_follow, 0, NULL, 0, "]" },
     { "Press `Tab` until the Backlinks pane has the bar: the notes that link to Groceries.",
-      l_backs, 0 },
+      l_backs, 0, NULL, PB, "Tab Shift-Tab" },
     { "`Y` copies a link to the note you are on, ready to paste into another. Press `Y`.",
-      l_copy, 1 },
+      l_copy, 1, NULL, 0, "Y" },
 };
 
 static const Step L5[] = {
-    { "Three ways to find things: by name, by the words inside, by tag. Press `Enter` to "
-      "start.", NULL, 0 },
+    { "Three ways to find things: by name, by the words inside, by tag.", NULL, 0, NULL, 0,
+      NULL },
     { "`o` (or `Ctrl-P`) jumps to a note by its name. Press `o`, type `soup`, press `Enter`.",
-      s_soup, 0 },
+      s_soup, 0, NULL, 0, "o Ctrl-P" },
     { "`/` searches the text of every note. Press `/`, type `garlic`, press `Enter`.", s_garlic,
-      0 },
+      0, NULL, PL, "/" },
     { "The list shows only the notes with garlic in them. `Esc` clears the search.", s_clear,
-      0 },
+      0, NULL, PL, "Esc " MOVE },
     { "A #tag finds the notes with that tag. Press `/`, type `#recipe`, press `Enter`.", s_tag,
-      0 },
-    { "`Esc` clears it.", s_clear, 0 },
-    { "`t` lists every tag, with how many notes have it. Press `t`.", s_tags, 0 },
+      0, NULL, PL, "/" },
+    { "`Esc` clears it.", s_clear, 0, NULL, PL, "Esc " MOVE },
+    { "`t` lists every tag, with how many notes have it. Press `t`.", s_tags, 0, NULL, PL,
+      "t" },
     { "`Enter` on a tag shows its notes; `Esc` goes back to all of them. Press `Esc`.",
-      s_untags, 0 },
+      s_untags, 0, NULL, PL, "Esc Enter " MOVE },
 };
 
 static const Step L6[] = {
     { "Tags (#errands) and properties (the --- block at a note's top) say what a note is "
-      "about. Press `Enter` to start.", NULL, 0 },
+      "about.", NULL, 0, NULL, 0, NULL },
     { "Go to Groceries (`o`, `groceries`, `Enter`). Its properties show as a table at the top.",
-      p_groc, 0 },
-    { "`p` lists every property in the vault, and what kind each is. Press `p`.", p_props, 0 },
-    { "`Esc` goes back to the notes.", p_unprops, 0 },
+      p_groc, 0, "Groceries", PL, MOVE " o Ctrl-P" },
+    { "`p` lists every property in the vault, and what kind each is. Press `p`.", p_props, 0,
+      NULL, 0, "p" },
+    { "`Esc` goes back to the notes.", p_unprops, 0, NULL, PL, "Esc " MOVE },
     { "Tags in the properties count too. Press `/`, type `#errands`, press `Enter`.",
-      p_errands, 0 },
-    { "`Esc` clears it.", s_clear, 0 },
+      p_errands, 0, NULL, PL, "/" },
+    { "`Esc` clears it.", s_clear, 0, NULL, PL, "Esc " MOVE },
 };
 
 static const Step L7[] = {
-    { "A daily note is a page for today, in the daily folder. Press `Enter` to start.", NULL,
-      0 },
+    { "A daily note is a page for today, in the daily folder: a diary, a log, a scratch pad.",
+      NULL, 0, NULL, 0, NULL },
     { "Press `d`: today's note opens in your editor. Write a line about today, save and "
-      "quit.", d_daily, 1 },
+      "quit.", d_daily, 1, NULL, 0, "d" },
     { "Every day gets its own, and links like [[2026-12-02]] point at days. The Daily "
-      "notes chapter shows how to give them a template. Press `Enter`.", NULL, 0 },
+      "notes chapter shows how to give them a template. Press `Enter`.", NULL, 0, NULL, 0,
+      NULL },
 };
 
 static const char *const R8[] = { "Groceries.md", NULL };
 static const Step L8[] = {
     { "A line like - [ ] garlic is a task. Add a date (\xF0\x9F\x93\x85 2026-12-24) and "
-      "it is due then. Press `Enter` to start.", NULL, 0 },
-    { "`a` lists every open task in the vault. Press `a`.", t_agenda, 0 },
-    { "Put the bar on garlic and press `x`: it is ticked off in Groceries.", t_ticked, 0 },
-    { "`Esc` (or `q`) closes the list.", m_normal, 0 },
+      "it is due then.", NULL, 0, NULL, 0, NULL },
+    { "`a` lists every open task in the vault. Press `a`.", t_agenda, 0, NULL, 0, "a" },
+    { "Put the bar on garlic and press `x`: it is ticked off in Groceries.", t_ticked, 0, NULL,
+      0, NULL },
+    { "`Esc` (or `q`) closes the list.", m_normal, 0, NULL, 0, NULL },
 };
 
 static const char *const R9[] = { "Today's plan.md", NULL };
 static const Step L9[] = {
     { "A template is a note that new notes start from: the notes in the templates "
-      "folder. Press `Enter` to start.", NULL, 0 },
-    { "`N` makes a note from a template. Press `N`.", tp_pick, 0 },
+      "folder.", NULL, 0, NULL, 0, NULL },
+    { "`N` makes a note from a template. Press `N`.", tp_pick, 0, NULL, 0, "N" },
     { "Pick Meeting, press `Enter`, and name the note `Today's plan`. Save and quit the editor "
-      "when it opens.", tp_made, 0 },
+      "when it opens.", tp_made, 0, NULL, 0, NULL },
 };
 
 static const char *const R10[] = { "Inbox/Idea.md", NULL };
 static const Step L10[] = {
-    { "Folders are part of a note's name: Inbox/Idea is Idea, in Inbox. Press `Enter` to "
-      "start.", NULL, 0 },
-    { "Press `n`, type `Inbox/Idea`, press `Enter`; then save and quit the editor.", f_made, 0 },
-    { "With Idea selected, press `D`, then `y`.", f_gone, 0 },
-    { "`T` shows the trash: every deleted note, newest first. Press `T`.", f_trash, 0 },
+    { "Folders are part of a note's name: Inbox/Idea is Idea, in Inbox.", NULL, 0, NULL, 0,
+      NULL },
+    { "Press `n`, type `Inbox/Idea`, press `Enter`; then save and quit the editor.", f_made, 0,
+      NULL, PL, "n" },
+    { "With Idea selected, press `D`, then `y`.", f_gone, 0, "Inbox/Idea", PL, MOVE " D" },
+    { "`T` shows the trash: every deleted note, newest first. Press `T`.", f_trash, 0, NULL, 0,
+      "T" },
     { "Put the bar on Idea and press `Enter`, then `Enter` again to put it back where it was.",
-      f_restored, 0 },
-    { "`Esc` leaves the trash.", f_untrash, 0 },
+      f_restored, 0, "Inbox/Idea", PL, MOVE " Enter" },
+    { "`Esc` leaves the trash.", f_untrash, 0, NULL, PL, "Esc" },
 };
 
 static const Step L11[] = {
     { "Settings are a text file, ~/.config/cnotes/config. cnotes config lists them all and "
-      "where each came from; cnotes setup asks the questions again. Press `Enter`.", NULL, 0 },
+      "where each came from; cnotes setup asks the questions again.", NULL, 0, NULL, 0, NULL },
     { "Some keys change settings for now: `#` turns line numbers on and off. Press `#`.",
-      c_numbers, 1 },
-    { "And `#` again.", c_numbers, 1 },
-    { "Keys can be changed too: key = FROM TO in the config file. Press `Enter`.", NULL, 0 },
+      c_numbers, 1, NULL, PP, "#" },
+    { "And `#` again.", c_numbers, 1, NULL, PP, "#" },
+    { "Keys can be changed too: key = FROM TO in the config file. Press `Enter`.", NULL, 0,
+      NULL, 0, NULL },
 };
 
 static const Step L12[] = {
-    { "With tmux, cnotes keeps a terminal beside your notes. Press `Enter` to start.", NULL,
-      0 },
+    { "With tmux, cnotes keeps a terminal beside your notes: for git, a build, anything.",
+      NULL, 0, NULL, 0, NULL },
     { "`$` opens a shell to the right; cnotes moves into tmux to make room. Press `$`.",
-      x_shell, 1 },
+      x_shell, 1, NULL, 0, "$" },
     { "`Ctrl-b` then `\xE2\x86\x90` or `\xE2\x86\x92` moves between the two sides; `exit` closes "
-      "the shell. Come back to this side and press `Enter`.", NULL, 0 },
+      "the shell. Come back to this side and press `Enter`.", NULL, 0, NULL, 0, NULL },
 };
 
 static const Step L13[] = {
     { "Everything here is a command too: cnotes list, cnotes search garlic, cnotes new, "
-      "cnotes tasks; --json for scripts. Press `Enter`.", NULL, 0 },
+      "cnotes tasks; --json for scripts.", NULL, 0, NULL, 0, NULL },
     { "And `:` runs them in here. Press `:`, type `tasks`, press `Enter` (`Tab` completes the "
-      "name).", o_output, 0 },
-    { "What it printed, in a box: `j` and `k` scroll it, `q` closes it.", m_normal, 0 },
+      "name).", o_output, 0, NULL, 0, ":" },
+    { "What it printed, in a box: `j` and `k` scroll it, `q` closes it.", m_normal, 0, NULL,
+      0, NULL },
     { "There are network tools too. Press `:`, type `subnet 192.168.1.0/24`, press `Enter`: "
-      "the network's mask, broadcast and host range.", o_output, 0 },
+      "the network's mask, broadcast and host range.", o_output, 0, NULL, 0, ":" },
     { "On the command line it is cnotes subnet (--split 26 cuts it in four). `q` closes it.",
-      m_normal, 0 },
+      m_normal, 0, NULL, 0, NULL },
     { "Your vault is a folder of Markdown files, so Obsidian can open the same one; cnotes "
-      "reads Obsidian's settings for it. Press `Enter`.", NULL, 0 },
+      "reads Obsidian's settings for it. Press `Enter`.", NULL, 0, NULL, 0, NULL },
     { "Every key is on one page: go to Guide/17 Cheat sheet (`o`, `cheat`, `Enter`). Its "
-      "tables are drawn as tables.", o_cheat, 0 },
+      "tables are drawn as tables.", o_cheat, 0, NULL, 0, "o Ctrl-P " MOVE },
 };
 
 static const char *const R14[] = { "hosts/practice.md", NULL };
 static const Step L14[] = {
     { "cnotes keeps a note for each computer you connect to, and writes each visit into "
-      "it. This lesson uses a pretend computer, practice: nothing leaves this one. `Enter`.",
-      NULL, 0 },
-    { "`S` lists your saved sessions. Press `S`.", h_sess, 0 },
-    { "`n` adds one: press `n`, type `practice`, press `Enter`.", h_made, 0 },
-    { "With practice selected, press `C`: it opens beside your notes.", h_connect, 1 },
+      "it. This lesson uses a pretend computer, practice: nothing leaves this one.", NULL, 0,
+      NULL, 0, NULL },
+    { "`S` lists your saved sessions. Press `S`.", h_sess, 0, NULL, 0, "S" },
+    { "`n` adds one: press `n`, type `practice`, press `Enter`.", h_made, 0, NULL, PL, "n" },
+    { "With practice selected, press `C`: it opens beside your notes.", h_connect, 1,
+      "practice", PL, MOVE " C Enter" },
     { "In practice's window, type `hostname`, then `exit`: you come back here (else `Ctrl-b` "
-      "`0`). Then press `Enter`. The visit is written in practice's note.", NULL, 0 },
+      "`0`). Then press `Enter`. The visit is written in practice's note.", NULL, 0, NULL, 0,
+      NULL },
 };
 
 static const Step L15[] = {
     { "That is the tour. Every chapter of the guide is a note in this vault: cnotes guide "
-      "opens it any time. Press `Enter`.", NULL, 0 },
-    { "Go to Start here (`o`, `start`, `Enter`): the guide's table of contents.", g_start, 0 },
+      "opens it any time.", NULL, 0, NULL, 0, NULL },
+    { "Go to Start here (`o`, `start`, `Enter`): the guide's table of contents.", g_start, 0,
+      "Start here", PL, MOVE " o Ctrl-P" },
 };
 
-#define LESSON(t, ch, needs, reset, s) { t, ch, needs, reset, s, sizeof s / sizeof s[0] }
+#define LESSON(t, ch, needs, reset, guide, learn, s) \
+    { t, ch, needs, reset, guide, learn, s, sizeof s / sizeof s[0] }
 static const Lesson LESSONS[] = {
-    LESSON("Moving around", "Guide/00 Welcome.md", NULL, NULL, L1),
-    LESSON("Reading a note", "Guide/04 Your first note.md", NULL, NULL, L2),
-    LESSON("Your first note", "Guide/04 Your first note.md", NULL, R3, L3),
-    LESSON("Links", "Guide/05 Link two notes.md", NULL, NULL, L4),
-    LESSON("Finding things", "Guide/07 Finding things.md", NULL, NULL, L5),
-    LESSON("Tags and properties", "Guide/06 Tags and properties.md", NULL, NULL, L6),
-    LESSON("Daily notes", "Guide/08 Daily notes.md", NULL, NULL, L7),
-    LESSON("Tasks", "Guide/09 Tasks and reminders.md", NULL, R8, L8),
-    LESSON("Templates", "Guide/10 Templates.md", NULL, R9, L9),
-    LESSON("Folders and the trash", "Guide/11 Folders, renaming and deleting.md", NULL, R10,
-           L10),
-    LESSON("Settings", "Guide/12 Settings.md", NULL, NULL, L11),
-    LESSON("A terminal beside your notes", "Guide/15 Notes while you SSH.md", "tmux", NULL,
-           L12),
-    LESSON("Scripts and Obsidian", "Guide/13 Using cnotes from scripts.md", NULL, NULL, L13),
-    LESSON("Sessions", "Guide/15 Notes while you SSH.md", "tmux", R14, L14),
-    LESSON("The guide is yours", "Start here.md", NULL, NULL, L15),
+    LESSON("Moving around", "Guide/00 Welcome.md", NULL, NULL, 0,
+           "`j` `k` `g` `G` to move, `Tab` between panes, `?` every key", L1),
+    LESSON("Reading a note", "Guide/04 Your first note.md", NULL, NULL, 0,
+           "`\xE2\x86\x92` into a note, `v` select, `y` copy, `z` full screen, `\xE2\x86\x90` back",
+           L2),
+    LESSON("Your first note", "Guide/04 Your first note.md", NULL, R3, 0,
+           "`n` new, `e` edit, `R` rename, `D` delete, `u` undo", L3),
+    LESSON("Links", "Guide/05 Link two notes.md", NULL, NULL, 0,
+           "the Links and Backlinks panes, `Backspace` back, `]` forward, `Y` copy a link", L4),
+    LESSON("Finding things", "Guide/07 Finding things.md", NULL, NULL, 0,
+           "`o` by name, `/` by the words inside, `#tag`, `t` every tag", L5),
+    LESSON("Tags and properties", "Guide/06 Tags and properties.md", NULL, NULL, 0,
+           "properties, `p` every property, tags in properties", L6),
+    LESSON("Daily notes", "Guide/08 Daily notes.md", NULL, NULL, 0, "`d` today's note", L7),
+    LESSON("Tasks", "Guide/09 Tasks and reminders.md", NULL, R8, 0,
+           "`a` every open task, `x` tick one off", L8),
+    LESSON("Templates", "Guide/10 Templates.md", NULL, R9, 0, "`N` a note from a template", L9),
+    LESSON("Folders and the trash", "Guide/11 Folders, renaming and deleting.md", NULL, R10, 0,
+           "folders, `D` delete, `T` the trash, putting a note back", L10),
+    LESSON("Settings", "Guide/12 Settings.md", NULL, NULL, 0,
+           "the config file, `#` line numbers", L11),
+    LESSON("A terminal beside your notes", "Guide/15 Notes while you SSH.md", "tmux", NULL, 0,
+           "`$` a shell beside your notes", L12),
+    LESSON("Scripts and Obsidian", "Guide/13 Using cnotes from scripts.md", NULL, NULL, 1,
+           "the commands, `:` inside cnotes, `:subnet`, the cheat sheet", L13),
+    LESSON("Sessions", "Guide/15 Notes while you SSH.md", "tmux", R14, 0,
+           "`S` sessions, `n` a new one, `C` connect", L14),
+    LESSON("The guide is yours", "Start here.md", NULL, NULL, 1,
+           "Start here: the guide, a note per chapter", L15),
 };
 #define NLESSONS ((int)(sizeof LESSONS / sizeof LESSONS[0]))
 
@@ -393,10 +444,15 @@ static struct {
     int missing;            /* the lesson's program is not installed */
     char said[160];         /* a word from the tutorial itself */
     int tick;               /* a step was just done: a check mark, till the next key */
-    int misses;             /* keys since the step began that did not do it */
+    int misses;             /* keys since the step began that did not belong to it */
+    char oops[200];         /* what the last key that did not belong did, till the next */
+    int leaving;            /* q: "leave the tutorial?" asked */
+    int mode_was;           /* the mode before this key (tut_before) */
+    int moved;              /* this key already moved the step on (tut_before) */
 } T;
 
-#define STUCK 12            /* keys without the step done: the box offers a way on */
+#define STUCK 3             /* keys that did not belong: the box offers a way on */
+#define GUIDE_DIR "Guide/"  /* left out of the list, except in lessons about it */
 
 static const char *const tut_finished =
     "That is the tutorial: all 15 lessons. The guide's chapters are notes here (Start here "
@@ -418,21 +474,58 @@ static void look_for_needs(void)
     T.missing = l && l->needs && !setup_have_any(l->needs);
 }
 
+/* The list as the lesson wants it: the practice notes, or the guide's too. */
+static void set_hidden(App *a)
+{
+    const char *want = T.on && T.p.lesson < NLESSONS && !LESSONS[T.p.lesson].guide
+                       ? GUIDE_DIR : NULL;
+    if (want == a->hide_prefix)
+        return;
+    const Note *n = current(a);
+    long keep = n ? (long)a->view.items[a->sel] : -1;
+    a->hide_prefix = want;
+    refilter(a);
+    if (keep >= 0 && find_in_view(a, (size_t)keep) >= 0)
+        select_note(a, (size_t)keep);
+    else {
+        a->sel = 0;
+        recompute(a);
+    }
+}
+
+/* A lesson starts from a known place: no box, view, search or selection
+ * left over, the bar in the notes list, on its first note. */
+static void tidy(App *a)
+{
+    a->mode = MODE_NORMAL;
+    a->zoom = 0;
+    a->selecting = 0;
+    a->kept.len = 0;
+    a->msel = 0;
+    a->trashview = a->sessview = a->propview = a->tagview = 0;
+    a->sessq[0] = '\0';
+    a->query[0] = '\0';
+    a->focus = FOCUS_LIST;
+    a->hide_prefix = NULL;                  /* (set_hidden sets it as the lesson wants) */
+    refilter(a);
+    a->sel = 0;
+    recompute(a);
+    set_hidden(a);
+}
+
 /* Starts lesson n at its first step: the notes it changes are put back. */
 static void start_lesson(App *a, int n)
 {
     T.p.lesson = n;
     T.p.step = 0;
-    T.said[0] = '\0';
-    T.misses = 0;
+    T.said[0] = T.oops[0] = '\0';
+    T.misses = T.leaving = 0;
     if (n < NLESSONS && LESSONS[n].reset) {
         for (const char *const *r = LESSONS[n].reset; *r; r++)
             tutorial_reset(a->root, *r);
-        const Note *c = current(a);
-        char *keep = c ? xstrdup(c->rel) : NULL;
-        reload(a, keep);
-        free(keep);
+        reload(a, NULL);
     }
+    tidy(a);
     look_for_needs();
     save();
 }
@@ -441,7 +534,7 @@ static void start_lesson(App *a, int n)
 static void advance(void)
 {
     const Lesson *l = &LESSONS[T.p.lesson];
-    T.said[0] = '\0';
+    T.said[0] = T.oops[0] = '\0';
     T.misses = 0;
     if (T.p.step < l->nsteps)
         T.p.step++;
@@ -469,10 +562,12 @@ void tut_begin(App *a)
         T.p.lesson = 0;
         T.p.step = 0;
     }
-    if (T.p.step == 0)
+    if (T.p.step == 0) {
         start_lesson(a, T.p.lesson);
-    else
+    } else {                                /* (back mid-lesson: where it was) */
         look_for_needs();
+        set_hidden(a);
+    }
     a->focus = FOCUS_LIST;
     a->mode = MODE_NORMAL;
     tut_rows();
@@ -504,7 +599,7 @@ static void install_needs(void)
     StrVec argv = {0};
     if (!pkg || setup_install_argv(pm, pkg, geteuid() == 0, &argv) != 0) {
         snprintf(T.said, sizeof T.said, "cnotes does not know how to install %s here: "
-                 "install it yourself, or Ctrl-T to skip this lesson", l->needs);
+                 "install it yourself, or `Ctrl-T` to skip this lesson", l->needs);
         sv_free(&argv);
         return;
     }
@@ -515,35 +610,57 @@ static void install_needs(void)
         snprintf(T.said, sizeof T.said, "%s is still not installed", l->needs);
 }
 
-/* What the box says now. */
+/* --- cards: a lesson's start and end, the end of it all ------------------ */
+
+enum { CARD_NONE, CARD_START, CARD_END, CARD_FINISHED };
+
+static int card(void)
+{
+    if (!T.on || T.menu || T.missing || T.said[0] || T.leaving)
+        return CARD_NONE;
+    if (T.p.lesson >= NLESSONS)
+        return CARD_FINISHED;
+    const Lesson *l = &LESSONS[T.p.lesson];
+    if (T.p.step >= l->nsteps)
+        return T.p.lesson + 1 >= NLESSONS ? CARD_FINISHED : CARD_END;
+    if (T.p.step == 0 && !l->steps[0].done)
+        return CARD_START;
+    return CARD_NONE;
+}
+
+/* What the box says now (the cards say more, over the screen). */
 static const char *saying(const App *a, char *buf, size_t n)
 {
+    if (T.leaving)
+        return "Leave the tutorial? `y` leaves cnotes (`cnotes tutorial` picks up right here); "
+               "any other key stays.";
     if (T.said[0])
         return T.said;
-    if (T.p.lesson >= NLESSONS)
-        return tut_finished;
+    int c = card();
+    if (c == CARD_FINISHED || T.p.lesson >= NLESSONS)
+        return tut_finished;                /* (also under the menu, when all are done) */
     const Lesson *l = &LESSONS[T.p.lesson];
     if (T.missing) {
         snprintf(buf, n, "This lesson needs %s, which is not installed. %s",
                  l->needs, a->set->install_offers
-                 ? "Press i to install it (it may ask for your password), or Ctrl-T to skip."
-                 : "Ask whoever looks after this computer, or Ctrl-T to skip.");
+                 ? "Press `i` to install it (it may ask for your password), or `Ctrl-T` to skip."
+                 : "Ask whoever looks after this computer, or `Ctrl-T` to skip.");
         return buf;
     }
-    if (T.p.step >= l->nsteps) {
-        if (T.p.lesson + 1 >= NLESSONS)
-            return tut_finished;
-        snprintf(buf, n, "Lesson done. More in the guide: %.*s. Press `Enter` for lesson %d, "
-                 "%s.", (int)(strlen(l->chapter) - 3), l->chapter, T.p.lesson + 2,
+    if (c == CARD_END) {
+        snprintf(buf, n, "Lesson done. Press `Enter` for lesson %d, %s.", T.p.lesson + 2,
                  LESSONS[T.p.lesson + 1].title);
         return buf;
     }
-    if (T.misses >= STUCK && l->steps[T.p.step].done) {
-        snprintf(buf, n, "%s (Stuck? `Ctrl-T`, then `n`, goes on to the next step.)",
-                 l->steps[T.p.step].say);
+    if (c == CARD_START)
+        return "Press `Enter` to begin.";
+    const Step *s = &l->steps[T.p.step];
+    if (T.oops[0]) {
+        snprintf(buf, n, "%s%s %s", T.oops, T.misses >= STUCK && s->done
+                 ? " Stuck? `Ctrl-T`, then `n`, goes on to the next step." : "", s->say);
         return buf;
     }
-    return l->steps[T.p.step].say;
+    return s->say;
 }
 
 static int waits_for_enter(void)
@@ -554,11 +671,12 @@ static int waits_for_enter(void)
     return !T.missing && (T.p.step >= l->nsteps || !l->steps[T.p.step].done);
 }
 
-static void close_box(void)
+static void close_box(App *a)
 {
     T.on = 0;
-    T.menu = 0;
+    T.menu = T.leaving = 0;
     tut_rows();
+    set_hidden(a);                          /* (every note in the list again) */
     clearok(stdscr, TRUE);
 }
 
@@ -570,7 +688,7 @@ static void go_on(App *a)
         return;
     }
     if (T.p.lesson >= NLESSONS) {
-        close_box();
+        close_box(a);
         return;
     }
     const Lesson *l = &LESSONS[T.p.lesson];
@@ -581,7 +699,7 @@ static void go_on(App *a)
     } else {
         T.p.lesson = NLESSONS;              /* all of them: kept as finished */
         save();
-        close_box();
+        close_box(a);
     }
 }
 
@@ -620,7 +738,7 @@ static void key_menu_t(App *a, int ch)
         break;
     case 'x':                               /* stop: keep the vault, lose the box */
         save();
-        close_box();
+        close_box(a);
         snprintf(a->msg, sizeof a->msg, "tutorial closed: cnotes tutorial picks it up again");
         break;
     default:                                /* Esc, Ctrl-T, anything: close */
@@ -633,16 +751,32 @@ int tut_key(App *a, int ch)
 {
     if (!T.on)
         return 0;
-    if (ch != KEY_MOUSE && ch != KEY_RESIZE)
+    if (ch != KEY_MOUSE && ch != KEY_RESIZE && ch != ERR) {
         T.tick = 0;                         /* (the check mark lasts till a key) */
+        T.oops[0] = '\0';
+    }
     if (T.menu) {
         if (ch != KEY_MOUSE)
             key_menu_t(a, ch);
         return 1;
     }
+    if (T.leaving) {                        /* q asked: y leaves */
+        if (ch == KEY_MOUSE || ch == KEY_RESIZE)
+            return 1;
+        T.leaving = 0;
+        if (ch == 'y' || ch == 'Y') {
+            save();
+            a->quit_now = 1;
+        }
+        return 1;
+    }
     if (ch == CTRL('t')) {
         T.menu = 1;
         T.msel = T.p.lesson < NLESSONS ? T.p.lesson : 0;
+        return 1;
+    }
+    if (ch == 'q' && a->mode == MODE_NORMAL) {
+        T.leaving = 1;                      /* (not by accident: it asks) */
         return 1;
     }
     if (T.missing && ch == 'i' && a->set->install_offers && a->mode == MODE_NORMAL) {
@@ -653,37 +787,148 @@ int tut_key(App *a, int ch)
         go_on(a);
         return 1;
     }
+    if (card() != CARD_NONE && a->mode == MODE_NORMAL)
+        return 1;                           /* a card is up: Enter goes on, nothing else */
     return 0;
 }
 
-static const Step *step_now(void)
+static const Step *step_at(void)
 {
     if (!T.on || T.missing || T.p.lesson >= NLESSONS)
         return NULL;
     const Lesson *l = &LESSONS[T.p.lesson];
-    return T.p.step < l->nsteps && l->steps[T.p.step].done ? &l->steps[T.p.step] : NULL;
+    return T.p.step < l->nsteps ? &l->steps[T.p.step] : NULL;
+}
+
+static const Step *step_now(void)
+{
+    const Step *s = step_at();
+    return s && s->done ? s : NULL;
 }
 
 void tut_before(App *a, int ch)
 {
+    T.mode_was = a->mode;
+    T.moved = 0;
     const Step *s = step_now();
     if (s && s->before && s->done(a, ch)) {
         advance();                          /* (saved: the key may not come back) */
-        T.tick = 1;
+        T.tick = T.moved = 1;
+    }
+}
+
+/* The key's name as the steps write it. */
+static void step_key_name(int ch, char *out, size_t n)
+{
+    switch (ch) {
+    case KEY_DOWN:  snprintf(out, n, "\xE2\x86\x93"); return;
+    case KEY_UP:    snprintf(out, n, "\xE2\x86\x91"); return;
+    case KEY_LEFT:  snprintf(out, n, "\xE2\x86\x90"); return;
+    case KEY_RIGHT: snprintf(out, n, "\xE2\x86\x92"); return;
+    case KEY_HOME:  snprintf(out, n, "Home"); return;
+    case KEY_END:   snprintf(out, n, "End"); return;
+    case KEY_NPAGE: snprintf(out, n, "PgDn"); return;
+    case KEY_PPAGE: snprintf(out, n, "PgUp"); return;
+    case KEY_BTAB:  snprintf(out, n, "Shift-Tab"); return;
+    case KEY_BACKSPACE: case 127: case 8: snprintf(out, n, "Backspace"); return;
+    case KEY_ENTER: case '\n': case '\r': snprintf(out, n, "Enter"); return;
+    case '\t':      snprintf(out, n, "Tab"); return;
+    case 27:        snprintf(out, n, "Esc"); return;
+    case ' ':       snprintf(out, n, "Space"); return;
+    }
+    if (ch > 0 && ch < 32)
+        snprintf(out, n, "Ctrl-%c", ch + 64);
+    else if (ch > 32 && ch < 127)
+        snprintf(out, n, "%c", ch);
+    else
+        snprintf(out, n, "that key");
+}
+
+static int key_in(const char *keys, const char *name)
+{
+    size_t nl = strlen(name);
+    for (const char *w = keys; *w; ) {
+        size_t wl = strcspn(w, " ");
+        if (wl == nl && !strncmp(w, name, nl))
+            return 1;
+        w += wl;
+        while (*w == ' ')
+            w++;
+    }
+    return 0;
+}
+
+/* "`j` or `↓`": the step's first keys, for saying what it wants. */
+static void wanted(const char *keys, char *out, size_t n)
+{
+    out[0] = '\0';
+    int shown = 0;
+    for (const char *w = keys; *w && shown < 2; shown++) {
+        size_t wl = strcspn(w, " "), at = strlen(out);
+        snprintf(out + at, n - at, "%s`%.*s`", shown ? " or " : "", (int)wl, w);
+        w += wl;
+        while (*w == ' ')
+            w++;
     }
 }
 
 void tut_after(App *a, int ch)
 {
+    if (T.moved)
+        return;                             /* (it was this step's key) */
     const Step *s = step_now();
     if (s && !s->before && s->done(a, ch)) {
         advance();
         T.tick = 1;
-    } else if (s && a->mode == MODE_NORMAL && ch != KEY_MOUSE && ch != KEY_RESIZE &&
-               ch != ERR) {
-        T.misses++;                         /* (typing in a prompt does not count) */
+        return;
     }
+    const Step *at = step_at();
+    if (!at || T.mode_was != MODE_NORMAL || ch == KEY_MOUSE || ch == KEY_RESIZE || ch == ERR ||
+        ch == CTRL('t') || card() != CARD_NONE)
+        return;                             /* (keys typed into a prompt are not judged) */
+    char name[24], want[80];
+    step_key_name(ch, name, sizeof name);
+    if (!at->done) {                        /* a step that only explains */
+        snprintf(T.oops, sizeof T.oops, "This step waits for `Enter`.");
+        return;
+    }
+    if (!at->keys || key_in(at->keys, name))
+        return;
+    wanted(at->keys, want, sizeof want);
+    T.misses++;
+    int away = a->trashview || a->sessview || a->tagview || a->propview || a->zoom ||
+               a->mode != MODE_NORMAL;
+    snprintf(T.oops, sizeof T.oops, "That was `%s`: this step wants %s.%s", name, want,
+             away && a->mode != MODE_NORMAL ? " (`Esc` closes what it opened.)"
+             : away ? " (`Esc` goes back.)" : "");
 }
+
+/* --- what the screen lights up ------------------------------------------- */
+
+int tut_spot_pane(void)
+{
+    const Step *s = card() == CARD_NONE ? step_at() : NULL;
+    return s && s->pane ? s->pane - 1 : -1;
+}
+
+int tut_spot_is(const char *name)
+{
+    const Step *s = card() == CARD_NONE ? step_at() : NULL;
+    if (!s || !s->mark || !name)
+        return 0;
+    size_t n = strlen(name);
+    if (n > 3 && !strcmp(name + n - 3, ".md"))
+        n -= 3;                             /* (a note's path, with .md) */
+    return strlen(s->mark) == n && !strncasecmp(name, s->mark, n);
+}
+
+const char *tut_spot_keys(void)
+{
+    const Step *s = card() == CARD_NONE ? step_at() : NULL;
+    return s ? s->keys : NULL;
+}
+
+/* --- drawing -------------------------------------------------------------- */
 
 /* The box's text as shown: `marks` gone, and which bytes were between
  * them (a key to press, or what to type: drawn highlighted). */
@@ -735,8 +980,8 @@ static int wrap(const char *s, int w, const char **row, int *len, int max)
     return n;
 }
 
-/* One row of the box's text at (y, x): keys highlighted. */
-static void put_marked(int y, int x, const char *row, const unsigned char *key, int len)
+/* One row of text at (y, x): keys highlighted, the rest in `attr`. */
+static void put_marked(int y, int x, const char *row, const unsigned char *key, int len, int attr)
 {
     int keyattr = A_BOLD | (g_color ? (int)COLOR_PAIR(CP_CODE) : 0);
     move(y, x);
@@ -744,11 +989,26 @@ static void put_marked(int y, int x, const char *row, const unsigned char *key, 
         int j = i;
         while (j < len && key[j] == key[i])
             j++;
-        attrset(key[i] ? keyattr : (int)A_NORMAL);
+        attrset(key[i] ? keyattr : attr);
         addnstr(row + i, j - i);
         i = j;
     }
     attrset(A_NORMAL);
+}
+
+/* Text with `marks`, wrapped into rows from (y, x), w wide, at most max
+ * rows; returns how many it took. */
+static int put_text(int y, int x, int w, int max, const char *text, int attr)
+{
+    char plain[800];
+    unsigned char key[800];
+    unmark(text, plain, key, sizeof plain);
+    const char *row[16];
+    int len[16];
+    int n = wrap(plain, w, row, len, max < 16 ? max : 16);
+    for (int i = 0; i < n; i++)
+        put_marked(y + i, x, row[i], key + (row[i] - plain), len[i], attr);
+    return n;
 }
 
 static void draw_menu_t(int rows, int cols)
@@ -787,6 +1047,96 @@ static void draw_menu_t(int rows, int cols)
     attroff(A_DIM);
 }
 
+/* A card over the middle of the screen: a lesson's start (what it is
+ * about, what it practises), its end (what it practised, its chapter,
+ * what is next), or the end of the tutorial. Round corners, so it is
+ * not taken for one of cnotes's own boxes. */
+static void draw_card(int rows, int cols, int c)
+{
+    int w = cols - 8 < 72 ? cols - 8 : 72, tw = w - 6;
+    if (w < 30 || rows < 12)
+        return;
+    const Lesson *l = T.p.lesson < NLESSONS ? &LESSONS[T.p.lesson] : NULL;
+    if (!l && c != CARD_FINISHED)
+        return;                             /* (card() says no such thing) */
+    if (c == CARD_END && T.p.lesson + 1 >= NLESSONS)
+        c = CARD_FINISHED;
+    char head[160], body[600], more[400], next[200], foot[120];
+    head[0] = body[0] = more[0] = next[0] = '\0';
+    if (c == CARD_START) {
+        snprintf(head, sizeof head, "%s", l->title);
+        snprintf(body, sizeof body, "%s", l->steps[0].say);
+        snprintf(more, sizeof more, "You will practise: %s.", l->learn);
+        snprintf(next, sizeof next, "%d steps. The box at the bottom says what to do at each; "
+                 "where to do it lights up (\xE2\x96\xB6).", l->nsteps - 1);
+        snprintf(foot, sizeof foot, " Enter begin \xC2\xB7 Ctrl-T lessons \xC2\xB7 q leave ");
+    } else if (c == CARD_END) {
+        snprintf(head, sizeof head, "\xE2\x9C\x93 Lesson done: %s", l->title);
+        snprintf(body, sizeof body, "You practised: %s.", l->learn);
+        snprintf(more, sizeof more, "More in the guide: %.*s.", (int)(strlen(l->chapter) - 3),
+                 l->chapter);
+        snprintf(next, sizeof next, "Next: lesson %d, %s.", T.p.lesson + 2,
+                 LESSONS[T.p.lesson + 1].title);
+        snprintf(foot, sizeof foot, " Enter next lesson \xC2\xB7 Ctrl-T lessons \xC2\xB7 q leave ");
+    } else {
+        snprintf(head, sizeof head, "\xE2\x9C\x93 All 15 lessons done");
+        snprintf(body, sizeof body, "%s", tut_finished);
+        snprintf(foot, sizeof foot, " Enter close ");
+    }
+    /* how tall: count the rows first */
+    char plain[800];
+    unsigned char key[800];
+    const char *row[16];
+    int len[16], need = 0;
+    const char *parts[] = { body, more, next };
+    for (int i = 0; i < 3; i++) {
+        if (!parts[i][0])
+            continue;
+        unmark(parts[i], plain, key, sizeof plain);
+        need += wrap(plain, tw, row, len, 16) + 1;
+    }
+    int h = need + 3;                       /* border, heading, blank; parts; border */
+    if (h > rows - 2)
+        h = rows - 2;
+    int y = (rows - h) / 2, x = (cols - w) / 2;
+    for (int r = 0; r < h; r++)             /* a clean slate */
+        mvprintw(y + r, x, "%*s", w, "");
+    int battr = g_color ? (int)COLOR_PAIR(CP_HEAD) : (int)A_BOLD;
+    attrset(battr);
+    mvaddstr(y, x, "\xE2\x95\xAD");
+    mvaddstr(y, x + w - 1, "\xE2\x95\xAE");
+    mvaddstr(y + h - 1, x, "\xE2\x95\xB0");
+    mvaddstr(y + h - 1, x + w - 1, "\xE2\x95\xAF");
+    for (int i = 1; i < w - 1; i++) {
+        mvaddstr(y, x + i, "\xE2\x94\x80");
+        mvaddstr(y + h - 1, x + i, "\xE2\x94\x80");
+    }
+    for (int r = 1; r < h - 1; r++) {
+        mvaddstr(y + r, x, "\xE2\x94\x82");
+        mvaddstr(y + r, x + w - 1, "\xE2\x94\x82");
+    }
+    char title[80];
+    if (l)
+        snprintf(title, sizeof title, " Lesson %d of %d ", T.p.lesson + 1, NLESSONS);
+    else
+        snprintf(title, sizeof title, " Tutorial ");
+    mvaddstr(y, x + 2, title);
+    attrset(A_NORMAL);
+    attron(A_DIM);
+    if ((int)strlen(foot) < w - 4)
+        mvaddstr(y + h - 1, x + w - 2 - ulen(foot), foot);
+    attroff(A_DIM);
+    int r = y + 1;
+    int hattr = A_BOLD | (c != CARD_START && g_color ? (int)COLOR_PAIR(CP_CODE) : 0);
+    r += put_text(r, x + 3, tw, 1, head, hattr) + 1;
+    for (int i = 0; i < 3 && r < y + h - 1; i++) {
+        if (!parts[i][0])
+            continue;
+        r += put_text(r, x + 3, tw, y + h - 1 - r, parts[i], i ? (int)A_DIM : (int)A_NORMAL);
+        r++;
+    }
+}
+
 void tut_draw(App *a, int *cy, int *cx)
 {
     if (!T.on)
@@ -796,15 +1146,20 @@ void tut_draw(App *a, int *cy, int *cx)
     int h = tut_box_rows(rows), y = rows - h;
     if (h <= 0 || y < 0 || cols < 20)
         return;
-    char title[160], buf[400];
-    if (T.p.lesson < NLESSONS) {
+    char title[160], buf[600];
+    int c = card();
+    if (T.p.lesson < NLESSONS) {            /* (the intro is the card, not a step) */
         const Lesson *l = &LESSONS[T.p.lesson];
-        int step = T.p.step < l->nsteps ? T.p.step + 1 : l->nsteps;
-        snprintf(title, sizeof title, " Lesson %d/%d: %s \xC2\xB7 step %d/%d ",
-                 T.p.lesson + 1, NLESSONS, l->title, step, l->nsteps);
+        int steps = l->nsteps - 1, step = T.p.step < l->nsteps ? T.p.step : steps;
+        if (c == CARD_START || step < 1)
+            snprintf(title, sizeof title, " Lesson %d/%d: %s ", T.p.lesson + 1, NLESSONS,
+                     l->title);
+        else
+            snprintf(title, sizeof title, " Lesson %d/%d: %s \xC2\xB7 step %d/%d ",
+                     T.p.lesson + 1, NLESSONS, l->title, step, steps);
         if ((int)strlen(title) > cols - 6)  /* (narrow: without the lesson's name) */
             snprintf(title, sizeof title, " Lesson %d/%d \xC2\xB7 step %d/%d ",
-                     T.p.lesson + 1, NLESSONS, step, l->nsteps);
+                     T.p.lesson + 1, NLESSONS, step, steps);
     } else {
         snprintf(title, sizeof title, " Tutorial ");
     }
@@ -813,23 +1168,14 @@ void tut_draw(App *a, int *cy, int *cx)
     draw_box(y, 0, h, cols, title);
     if (g_color)
         attroff(COLOR_PAIR(CP_HEAD));
-    char said[600], plain[600];
-    unsigned char key[600];
-    snprintf(said, sizeof said, "%s%s", T.tick ? "\xE2\x9C\x93 " : "",
-             saying(a, buf, sizeof buf));
-    unmark(said, plain, key, sizeof plain);
-    if (T.tick)
-        key[0] = key[1] = key[2] = 1;       /* (the check mark, as bright as a key) */
-    const char *row[3];
-    int len[3];
-    int n = wrap(plain, cols - 4, row, len, h - 2);
-    for (int i = 0; i < n; i++)
-        put_marked(y + 1 + i, 2, row[i], key + (row[i] - plain), len[i]);
-    if (T.p.lesson < NLESSONS && cols >= 40) {   /* the lesson's steps: done, to do */
+    char said[800];
+    snprintf(said, sizeof said, "%s%s", T.tick ? "`\xE2\x9C\x93` " : "", saying(a, buf, sizeof buf));
+    put_text(y + 1, 2, cols - 4, h - 2, said, A_NORMAL);
+    if (T.p.lesson < NLESSONS && cols >= 40 && c != CARD_START) {  /* steps: done, to do */
         const Lesson *l = &LESSONS[T.p.lesson];
         move(y + h - 1, 2);
         addstr(" ");
-        for (int i = 0; i < l->nsteps; i++) {
+        for (int i = 1; i < l->nsteps; i++) {
             int got = i < T.p.step;
             if (got && g_color)
                 attron(COLOR_PAIR(CP_CODE));
@@ -844,6 +1190,11 @@ void tut_draw(App *a, int *cy, int *cx)
         attron(A_DIM);
         mvaddstr(y + h - 1, cols - (int)strlen(foot) - 2, foot);
         attroff(A_DIM);
+    }
+    if (c != CARD_NONE && a->mode == MODE_NORMAL) {
+        draw_card(rows - h, cols, c);
+        *cy = -1;
+        *cx = -1;
     }
     if (T.menu) {
         draw_menu_t(rows - h, cols);

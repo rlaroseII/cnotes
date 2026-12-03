@@ -36,7 +36,7 @@ typedef struct {
     int key;
 } MenuItem;
 enum { CP_LINK = 1, CP_MISSING, CP_HEAD, CP_CODE, CP_LIST, CP_HIT, CP_KEPT };
-enum { STYLE_PLAIN, STYLE_MISSING, STYLE_ATTACH, STYLE_MENTION };
+enum { STYLE_PLAIN, STYLE_MISSING, STYLE_ATTACH, STYLE_MENTION, STYLE_SPOT };
 
 #undef CTRL                     /* some ncurses headers have their own */
 #define CTRL(c) ((c) & 0x1f)
@@ -125,6 +125,7 @@ typedef struct {
     char home[64];          /* the tmux session this cnotes is the home of, or "" */
     int quit_armed;         /* q with connections open: a second q closes them */
     int quit_now;           /* :q said to quit */
+    const char *hide_prefix;   /* the notes list leaves out notes under it (the tutorial's Guide/) */
     int kill_home;          /* on quitting: close the home session's windows too */
     StrVec hback, hfwd;     /* notes jumped from (Backspace, [) and back from (]) */
     StrVec urls;            /* the note's web links: the Links pane, after its notes */
@@ -273,6 +274,8 @@ void trash_load(App *a);
 void trash_refresh(App *a);
 void age_of(long long when, char *buf, size_t n);
 void reload(App *a, const char *keep);
+/* Where note note_idx is in the list, or -1 if it is not shown. */
+long find_in_view(const App *a, size_t note_idx);
 long long now_ms(void);
 int check_disk(App *a);
 
@@ -376,6 +379,12 @@ int tut_key(App *a, int ch);            /* 1: the key was the tutorial's */
 void tut_before(App *a, int ch);        /* the key, before it is handled */
 void tut_after(App *a, int ch);         /* and after */
 void tut_draw(App *a, int *cy, int *cx);
+/* What the tutorial's step is about, for drawing: the pane (FOCUS_*, or
+ * -1), whether a list item is the one to go to, the keys it wants (words
+ * as the status bar shows them, space-separated; NULL: none). */
+int tut_spot_pane(void);
+int tut_spot_is(const char *name);
+const char *tut_spot_keys(void);
 const char *tut_env(void);              /* CNOTES_TUTORIAL=... for a new cnotes, or NULL */
 
 /* ui_ssh.c: S's status check, started and read from the main loop. */

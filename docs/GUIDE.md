@@ -51,17 +51,26 @@ cnotes tutorial
 ```
 
 The tutorial runs in its own vault of practice notes (your notes are not
-touched), so try anything. Each lesson is a few steps; a box under the
-screen says what to press (the keys stand out), waits until it sees you
-do it, and ticks it off (✓) before the next step. The dots along the box's
-bottom edge are the lesson's steps: filled when done. Steps that only
-explain wait for `Enter`. If a step is not happening, the box says how to
-go on without it.
+touched), so try anything. It walks you through, one step at a time:
+
+- Each lesson opens with a card: what it is about and what you will
+  practise. `Enter` begins; it ends with a card of what you practised,
+  where the guide says more, and what is next.
+- Each lesson starts from the same place (the notes list, its first note),
+  and the list shows only the practice notes, not the guide's chapters.
+- The box under the screen says what to press; the keys stand out. Where
+  to do it lights up: the pane gets a ▶ and its title is lit, the note or
+  link to go to gets a ▶, and the key is lit in the bar at the bottom.
+- When it sees you do it, the step is ticked (✓) and the next one comes.
+  The dots on the box's bottom edge are the lesson's steps.
+- A key that is not the step's still does what it does, and the box says
+  what the step wants instead (and that `Esc` comes back, if it opened
+  something). After a few, it says how to go on without the step.
 
 | Key | In the tutorial |
 |---|---|
 | `Ctrl-T` | the lessons, ticked when done: `Enter` jumps to one, `n` goes on to the next step, `s` skips this lesson, `r` starts it again, `x` closes the box, `Esc` goes back |
-| `q` | leaves cnotes, as always; `cnotes tutorial` picks up at the same step |
+| `q` | asks first; `y` leaves cnotes, and `cnotes tutorial` picks up at the same step |
 
 | Lesson | Practises | Chapter |
 |---|---|---|

@@ -382,6 +382,8 @@ int tui_run(const char *root, const Settings *set)
             MEVENT gone[32];
             if (ch == KEY_MOUSE)
                 mouse_reports(gone, 32);    /* (its menu has no mouse: not left waiting) */
+            if (a.quit_now)
+                break;                      /* (q, then y: leaving the tutorial) */
             continue;
         }
         tut_before(&a, ch);

@@ -421,22 +421,47 @@ const char *note_label(const Note *n)
     return n->dup_title ? n->rel : n->title;    /* folder tells twins apart */
 }
 
+/* The tutorial's step is about this pane: its title is lit, with a ▶. */
+static int lit(int pane)
+{
+    return tut_spot_pane() == pane;
+}
+
+static int g_pane_lit;              /* draw_pane: the pane being drawn is the step's */
+
+/* A list item the tutorial's step points at, in the pane it is about:
+ * "▶ " before it, lit. */
+static const char *spot_mark(const char *name, const char *text, int *style)
+{
+    static char buf[1600];
+    if (!g_pane_lit || !name || !tut_spot_is(name))
+        return text;
+    snprintf(buf, sizeof buf, "\xE2\x96\xB6 %s", text);
+    *style = STYLE_SPOT;
+    return buf;
+}
+
 static const char *label_list(const App *a, size_t i, int *style)
 {
     static char buf[600];
     (void)style;
-    const char *t = note_label(&a->vault.notes[a->view.items[i]]);
+    const Note *n = &a->vault.notes[a->view.items[i]];
+    const char *t = note_label(n);
     if (a->viewhits.len == a->view.len && a->viewhits.items[i]) {
         snprintf(buf, sizeof buf, "%s (%zu)", t, a->viewhits.items[i]);
-        return buf;
+        t = buf;
     }
-    return t;
+    if (tut_spot_is(n->rel))
+        return spot_mark(n->rel, t, style);
+    return spot_mark(n->title, t, style);
 }
 
 static const char *label_back(const App *a, size_t i, int *style)
 {
-    if (i < a->back.len)
-        return note_label(&a->vault.notes[a->back.items[i]]);
+    if (i < a->back.len) {
+        const Note *bn = &a->vault.notes[a->back.items[i]];
+        return spot_mark(bn->title, note_label(bn), style);
+    }
     static char buf[700];
     const Mention *m = &a->ment.items[i - a->back.len];
     const Note *n = &a->vault.notes[m->note];
@@ -478,6 +503,8 @@ static const char *label_link(const App *a, size_t i, int *style)
     snprintf(buf, sizeof buf, "%s%s%s%s", r->link == LINKREF_SELF ? "" : n->links.items[r->link],
              r->anchor ? "#" : "", r->anchor ? r->anchor : "",
              t == LINK_MISSING && g_theme != THEME_DEFAULT ? "  (missing)" : "");
+    if (r->link != LINKREF_SELF)
+        return spot_mark(n->links.items[r->link], buf, style);
     return buf;
 }
 
@@ -493,10 +520,9 @@ static const char *label_trash(const App *a, size_t i, int *style)
 {
     static char buf[700];
     char age[32];
-    (void)style;
     age_of(a->trash.items[i].deleted, age, sizeof age);
     snprintf(buf, sizeof buf, "%s  %s", a->trash.items[i].restore_as, age);
-    return buf;
+    return spot_mark(a->trash.items[i].restore_as, buf, style);
 }
 
 static const char *label_prop(const App *a, size_t i, int *style)
@@ -534,18 +560,20 @@ static const char *label_sess(const App *a, size_t i, int *style)
         *style = STYLE_MISSING;             /* (red: not answering) */
     if (s->note < 0)
         *style = STYLE_ATTACH;              /* (dim: no note yet) */
-    return buf;
+    return spot_mark(s->name, buf, style);
 }
 
 static void draw_pane(const App *a, int y, int x, int w, int h, const char *title,
-                      size_t count, size_t sel, int focused, LabelFn label)
+                      size_t count, size_t sel, int focused, LabelFn label, int spot)
 {
     char head[160];
+    const char *arrow = spot ? "\xE2\x96\xB6 " : "";
     if (strchr(title, '('))                 /* caller wrote the count itself */
-        snprintf(head, sizeof head, " %s", title);
+        snprintf(head, sizeof head, " %s%s", arrow, title);
     else
-        snprintf(head, sizeof head, " %s (%zu)", title, count);
-    int hattr = A_BOLD | (focused ? A_REVERSE : 0);
+        snprintf(head, sizeof head, " %s%s (%zu)", arrow, title, count);
+    int hattr = A_BOLD | (focused || spot ? A_REVERSE : 0) |
+                (spot && g_color ? (int)COLOR_PAIR(CP_HEAD) : 0);
     attron(hattr);
     mvprintw(y, x, "%*s", w, "");
     put(y, x, w, head);
@@ -554,6 +582,7 @@ static void draw_pane(const App *a, int y, int x, int w, int h, const char *titl
     int rows = h - 1;
     if (rows <= 0)
         return;
+    g_pane_lit = spot;
     size_t first = sel >= (size_t)rows ? sel - (size_t)rows + 1 : 0;
     for (int r = 0; r < rows && first + (size_t)r < count; r++) {
         size_t i = first + (size_t)r;
@@ -562,7 +591,9 @@ static void draw_pane(const App *a, int y, int x, int w, int h, const char *titl
         int attr = 0;
         if (i == sel)
             attr |= focused ? A_REVERSE : A_UNDERLINE;
-        if (style == STYLE_MISSING)
+        if (style == STYLE_SPOT)
+            attr |= A_BOLD | (g_color ? COLOR_PAIR(CP_HEAD) : 0);
+        else if (style == STYLE_MISSING)
             attr |= COLOR_PAIR(CP_MISSING) | A_DIM;
         else if (style == STYLE_ATTACH || style == STYLE_MENTION)
             attr |= A_DIM;
@@ -571,6 +602,7 @@ static void draw_pane(const App *a, int y, int x, int w, int h, const char *titl
         put(y + 1 + r, x + 1, w - 1, text);
         attroff(attr);
     }
+    g_pane_lit = 0;
 }
 
 /* Clears a rectangle and draws a frame with a title on the top edge. */
@@ -1012,19 +1044,24 @@ static void draw_left(const App *a, int rows, const Layout *L)
 {
     int f = a->focus == FOCUS_LIST, h = rows - 1;
     if (a->trashview)
-        draw_pane(a, 0, 0, L->lw, h, "Trash", a->trash.len, a->trsel, f, label_trash);
+        draw_pane(a, 0, 0, L->lw, h, "Trash", a->trash.len, a->trsel, f, label_trash,
+                  lit(FOCUS_LIST));
     else if (a->sessview)
     {
         char head[160];
         snprintf(head, sizeof head, a->sessq[0] ? "Sessions /%.120s" : "Sessions", a->sessq);
-        draw_pane(a, 0, 0, L->lw, h, head, a->nsess, a->sesssel, f, label_sess);
+        draw_pane(a, 0, 0, L->lw, h, head, a->nsess, a->sesssel, f, label_sess,
+                  lit(FOCUS_LIST));
     }
     else if (a->propview)
-        draw_pane(a, 0, 0, L->lw, h, "Properties", a->propnames.len, a->prsel, f, label_prop);
+        draw_pane(a, 0, 0, L->lw, h, "Properties", a->propnames.len, a->prsel, f, label_prop,
+                  lit(FOCUS_LIST));
     else if (a->tagview)
-        draw_pane(a, 0, 0, L->lw, h, "Tags", a->tagnames.len, a->tsel, f, label_tag);
+        draw_pane(a, 0, 0, L->lw, h, "Tags", a->tagnames.len, a->tsel, f, label_tag,
+                  lit(FOCUS_LIST));
     else
-        draw_pane(a, 0, 0, L->lw, h, "Notes", a->view.len, a->sel, f, label_list);
+        draw_pane(a, 0, 0, L->lw, h, "Notes", a->view.len, a->sel, f, label_list,
+                  lit(FOCUS_LIST));
     mvvline(0, L->lw, ACS_VLINE, rows - 1);
 }
 
@@ -1082,7 +1119,14 @@ static void scroll_to_first_hit(App *a)
 static void draw_note_side(App *a, const Note *n, const Layout *L)
 {
     const char *ttl = n ? note_label(n) : "(no notes)";
-    int ta = A_BOLD | (a->focus == FOCUS_PREVIEW ? A_REVERSE : 0);    /* the focus */
+    char lt[700];
+    int spot = lit(FOCUS_PREVIEW);
+    if (spot) {                             /* (the tutorial: go here) */
+        snprintf(lt, sizeof lt, "\xE2\x96\xB6 %s", ttl);
+        ttl = lt;
+    }
+    int ta = A_BOLD | (a->focus == FOCUS_PREVIEW || spot ? A_REVERSE : 0) |    /* the focus */
+             (spot && g_color ? (int)COLOR_PAIR(CP_HEAD) : 0);
     attron(ta);
     put(0, L->rx + 1, L->rw - 2, ttl);
     attroff(ta);
@@ -1117,10 +1161,10 @@ static void draw_note_side(App *a, const Note *n, const Layout *L)
     else
         snprintf(bhead, sizeof bhead, "Backlinks (%zu)", a->back.len);
     draw_pane(a, by, L->rx, half, L->bh, bhead, a->back.len + a->ment.len, a->bsel,
-              a->focus == FOCUS_BACK, label_back);
+              a->focus == FOCUS_BACK, label_back, lit(FOCUS_BACK));
     mvvline(by, L->rx + half, ACS_VLINE, L->bh);
     draw_pane(a, by, L->rx + half + 1, L->rw - half - 1, L->bh, "Links",
-              links_count(a), a->lsel, a->focus == FOCUS_LINKS, label_link);
+              links_count(a), a->lsel, a->focus == FOCUS_LINKS, label_link, lit(FOCUS_LINKS));
 }
 
 /* The status bar's text: the prompt, a message, or the keys that work here. */
@@ -1197,6 +1241,31 @@ static void status_text(const App *a, char *bar, size_t n)
         snprintf(bar, n,
                  " Enter open  Tab pane  o find  / search  t tags  n new  "
                  "d daily  a tasks  ? more keys  q quit");
+}
+
+/* The keys the tutorial's step wants, lit where the status bar names them
+ * (a key is the first word of a "key what" pair there). */
+static void light_keys(const char *bar, int y, int cols)
+{
+    const char *want = tut_spot_keys();
+    if (!want)
+        return;
+    for (const char *w = want; *w; ) {
+        size_t wl = strcspn(w, " ");
+        for (const char *p = bar; (p = strstr(p, " ")) != NULL; p++) {
+            const char *k = p + 1;
+            if (!strncmp(k, w, wl) && k[wl] == ' ' && k[wl + 1] != ' ') {
+                char pre[1700];
+                snprintf(pre, sizeof pre, "%.*s", (int)(k - bar), bar);
+                int x = ulen(pre), c = mdt_cells(k, wl);
+                if (x + c <= cols)
+                    mvchgat(y, x, c, A_BOLD, g_color ? CP_HEAD : 0, NULL);
+            }
+        }
+        w += wl;
+        while (*w == ' ')
+            w++;
+    }
 }
 
 /* Whatever the mode puts over the screen: a box, a picker, the prompt's
@@ -1294,5 +1363,7 @@ void draw(App *a, int *cy, int *cx)
     mvprintw(rows - 1, 0, "%*s", cols, "");
     put(rows - 1, 0, cols, bar);
     attroff(A_REVERSE);
+    if (a->mode == MODE_NORMAL)
+        light_keys(bar, rows - 1, cols);
     draw_overlay(a, bar, rows, cols, cy, cx);
 }

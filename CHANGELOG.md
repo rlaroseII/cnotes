@@ -4,6 +4,19 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Changed (the tutorial walks you through)
+- Each lesson opens with a card (what it is about, what it practises) and
+  ends with one (what you practised, its chapter, what is next), and
+  starts from a known place: no box or search left over, the notes list,
+  only the practice notes in it.
+- Each step lights up where to do it: the pane (▶, its title lit), the
+  note or link to go to (▶), its key in the bar at the bottom.
+- A key that is not the step's is answered at once ("That was x: this
+  step wants j or ↓", and `Esc` to come back if it opened something);
+  after three, the box says how to go on without the step.
+- `q` asks before leaving the tutorial. Step numbers leave out the
+  lesson's card.
+
 ### Added (tables, and a more helpful tutorial)
 - Markdown tables are drawn as tables in the preview: a box, the header
   in bold, columns fitted to the pane (cells wrap; rows are ruled apart

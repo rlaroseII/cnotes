@@ -8,7 +8,7 @@ to install it (a stand-in dnf and sudo); the pretend computer for the
 sessions lesson; cnotes guide. A private tmux and home folder.
 From the project root, after `make debug`: python3 tests/test_tutorial.py
 (needs tmux)"""
-import os, shutil, subprocess, sys, tempfile, time
+import os, re, shutil, subprocess, sys, tempfile, time
 
 if not shutil.which("tmux"):
     print("tutorial: tmux not installed, skipped")
@@ -46,12 +46,21 @@ def screen(target="s:0.0"):
     return tm("capture-pane", "-p", "-J", "-t", target)
 
 def box(target="s:0.0"):
-    """The tutorial's box: its title and text, one line."""
+    """The tutorial's box (its title and text) and the card over the
+    screen, if one is up (a lesson's start or end), as one line."""
     lines = screen(target).split("\n")
+    card = ""
+    top = [i for i, l in enumerate(lines) if "╭" in l]
+    if top:
+        bottom = [i for i, l in enumerate(lines) if "╰" in l and i > top[0]]
+        end = bottom[0] if bottom else len(lines) - 1
+        card = " ".join(l[l.index("╭") if "╭" in l else 0:].strip("│ ╭╮╰╯")
+                        if "╭" in l else l.split("│")[-2].strip() if l.count("│") >= 2
+                        else l.strip() for l in lines[top[0]:end + 1])
     for i in range(len(lines) - 1, -1, -1):
         if "Lesson " in lines[i] and "┌" in lines[i] or "Tutorial" in lines[i] and "┌" in lines[i]:
-            return " ".join(l.strip("│ ") for l in lines[i:])
-    return ""
+            return (card + " " if card else "") + " ".join(l.strip("│ ") for l in lines[i:])
+    return card
 
 def wait_for(cond, secs=6):
     end = time.time() + secs
@@ -104,8 +113,12 @@ check("cnotes tutorial: the practice vault, and lesson 1's box",
 check("  the guide's chapters are notes, linked in order",
       "Next: [[Guide/06 Tags and properties]]" in read("Guide/05 Link two notes.md"))
 keys("j")
-check("an Enter-only step waits for Enter (other keys do not move it on)",
-      "step 1/9" in box(), box())
+check("a lesson starts with a card: what it is, what it practises, Enter to begin",
+      "Lesson 1 of 15" in box() and "You will practise" in box() and
+      "Press Enter to begin" in box() and "· step" not in box(), box())
+check("  the list: the practice notes, not the guide's chapters",
+      "Groceries" in screen() and "05 Link two notes" not in screen().split("│")[0], screen())
+check("  other keys do not get past the card", "Press Enter to begin" in box(), box())
 step("Enter starts", ["Enter"], "Press j")
 step("j", ["j"], "k (or")
 step("k", ["k"], "G jumps")
@@ -115,13 +128,17 @@ step("Tab: the preview", ["Tab"], "Shift-Tab goes")
 step("Shift-Tab: back to the list", ["BTab"], "? shows every key")
 step("?: the keys", ["?"], "q (or Esc) closes")
 step("q closes them (and does not quit)", ["q"], "Lesson done")
-check("  the end of a lesson points to its chapter", "Guide/00 Welcome" in box(), box())
+check("  the end of a lesson: a card with what it practised, its chapter, what is next",
+      "Lesson done: Moving around" in box() and "You practised" in box() and
+      "Guide/00 Welcome" in box() and "Next: lesson 2, Reading a note" in box(), box())
 check("  and it is kept: lesson 1 done", wait_for(lambda: "done 1" in (open(progress).read()
       if os.path.exists(progress) else "")), open(progress).read())
 
 # --- lesson 2: reading a note ---------------------------------------------
 step("Enter: lesson 2", ["Enter"], "Lesson 2/15: Reading a note")
 step("Enter starts it", ["Enter"], "Put the bar on Reading practice")
+check("  where to go lights up: the pane, and the note, with a ▶",
+      "▶ Notes" in screen() and "▶ Reading practice" in screen(), screen())
 keys("o"); type_in("reading practice"); keys("Enter")   # (o: as good as j and k)
 step("→ into Reading practice", ["Right"], "move a cursor line")
 step("↓", ["Down"], "v starts selecting")
@@ -301,21 +318,33 @@ keys("Enter")
 check("  (a step done)", says("/ searches"), box())
 check("  a step done is ticked off, its dot filled", "✓" in box() and "●◉○" in screen(), box())
 keys("C-t", "r")
-check("  r: the lesson again, from its start", says("Lesson 5/15") and "step 1/" in box(), box())
-keys("Enter")                                   # (o soup: done already, on Soup)
-for _ in range(14):
-    keys("x")
+check("  r: the lesson again, from its start", says("Lesson 5/15") and
+      "Press Enter to begin" in box(), box())
+keys("Enter")
+keys("x")
+check("  a key that is not the step's: the box says so at once",
+      says("That was x: this step wants o or Ctrl-P"), box())
+keys("x", "x")
 check("  a step not happening: the box says how to go on", says("Stuck? Ctrl-T, then n"), box())
 keys("C-t", "n")
-check("  n: on to the next step", says("The list shows only") and "step 4/" in box(), box())
-check("  keys stand out: bold, in colour", "\x1b[1m" in tm("capture-pane", "-e", "-p", "-t", "s:0.0"))
+check("  n: on to the next step", says("/ searches") and "step 2/" in box(), box())
+bar = tm("capture-pane", "-e", "-p", "-t", "s:0.0").split("\n")[-7]
+check("  the step's key is lit in the bar at the bottom",
+      re.search(r"\x1b\[[0-9;]*1m(\x1b\[[0-9;]*m)*/", bar) is not None, bar)
+check("  keys stand out: bold, in colour",
+      re.search(r"\x1b\[[0-9;]*1m", tm("capture-pane", "-e", "-p", "-t", "s:0.0")) is not None)
 keys("C-t", "r")
 keys("Enter", "q")
-check("q leaves cnotes; where you were is kept", wait_for(lambda: "Lesson" not in screen()) and
+check("q asks first", says("Leave the tutorial?"), box())
+keys("n")
+check("  any other key stays", wait_for(lambda: "Leave the tutorial?" not in box()) and
+      "Lesson 5/15" in box(), box())
+keys("q", "y")
+check("q, y leaves cnotes; where you were is kept", wait_for(lambda: "Lesson" not in screen()) and
       "lesson 4 step 1" in open(progress).read(), open(progress).read())
 start("tutorial")
 check("cnotes tutorial again: the same lesson and step", "Lesson 5/15" in box() and
-      "step 2/" in box(), box())
+      "step 1/" in box(), box())
 keys("C-t", "x")
 check("x closes the box, and says how to come back", wait_for(lambda: not box()) and
       "cnotes tutorial picks it up" in screen(), screen()[-300:])
