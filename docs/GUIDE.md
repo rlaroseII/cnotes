@@ -52,12 +52,15 @@ cnotes tutorial
 
 The tutorial runs in its own vault of practice notes (your notes are not
 touched), so try anything. Each lesson is a few steps; a box under the
-screen says what to press, and ticks the step off once it sees it done.
-Steps that only explain wait for `Enter`.
+screen says what to press (the keys stand out), waits until it sees you
+do it, and ticks it off (✓) before the next step. The dots along the box's
+bottom edge are the lesson's steps: filled when done. Steps that only
+explain wait for `Enter`. If a step is not happening, the box says how to
+go on without it.
 
 | Key | In the tutorial |
 |---|---|
-| `Ctrl-T` | the lessons, ticked when done: `Enter` jumps to one, `s` skips this one, `r` starts it again, `x` closes the box, `Esc` goes back |
+| `Ctrl-T` | the lessons, ticked when done: `Enter` jumps to one, `n` goes on to the next step, `s` skips this lesson, `r` starts it again, `x` closes the box, `Esc` goes back |
 | `q` | leaves cnotes, as always; `cnotes tutorial` picks up at the same step |
 
 | Lesson | Practises | Chapter |
@@ -74,7 +77,7 @@ Steps that only explain wait for `Enter`.
 | 10. Folders and the trash | folders, `D`, `T` | [11. Folders, renaming and deleting](#11-folders-renaming-and-deleting) |
 | 11. Settings | the config file, `#` | [12. Settings](#12-settings) |
 | 12. A terminal beside your notes | `$` (needs tmux) | [15. Notes while you SSH](#15-notes-while-you-ssh) |
-| 13. Scripts and Obsidian | the commands, `:` inside cnotes, the cheat sheet | [13. Using cnotes from scripts](#13-using-cnotes-from-scripts) |
+| 13. Scripts and Obsidian | the commands, `:` inside cnotes, `:subnet`, the cheat sheet | [13. Using cnotes from scripts](#13-using-cnotes-from-scripts) |
 | 14. Sessions | `S`, `n`, `C`, on a pretend computer (needs tmux) | [15. Notes while you SSH](#15-notes-while-you-ssh) |
 | 15. The guide is yours | Start here | this guide |
 
@@ -211,7 +214,9 @@ the right. Here is the screen with a few more notes in it:
 
 The preview colours Markdown so it is easy to scan: headings (`#`), `**bold**`,
 `*italic*`, `` `code` ``, lists and `[[links]]`. The symbols stay visible,
-because that is exactly what is in the file.
+because that is exactly what is in the file. Tables are the exception: a
+`| a | b |` table is drawn as a box, header in bold, its columns fitted to
+the pane (long cells wrap). `y` on a row still copies the row as written.
 
 ### Reading and copying without opening the editor
 

@@ -19,6 +19,7 @@
 #include "meta.h"
 #include "inventory.h"
 #include "netcalc.h"
+#include "mdtable.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -64,6 +65,8 @@ static const char *const SEEDS[] = {
     "Building configuration...\r\nCurrent configuration : 12 bytes\r\n!\r\nhostname r1\r\n"
     "interface Gi1\r\n ip address 10.0.0.1 255.0.0.0\r\nend\r\n\r\nr1#",
     "10.20.1.5 255.255.252.0", "2001:db8::1/48 64", "192.168.1.0/31", "0.0.0.0/0 /32",
+    "| Key | Does |\n|---|:-:|\n| `j` | move \\| go |\n| [[A\\|b]] | a long cell that wraps |\n\n"
+    "a | b\n--: | :--\n\xE6\x97\xA5\xE6\x9C\xAC | x\n```\n|a|b|\n|-|-|\n```\n",
 };
 #define NSEEDS (sizeof SEEDS / sizeof SEEDS[0])
 
@@ -179,6 +182,55 @@ static void run_inventory(const char *t, const char *other)
     buf_free(&sc);
     inv_name_ok(t);
     inv_folder_ok(t);
+}
+
+/* Tables laid out at a few widths: each laid-out line fits, the map stays
+ * in order, and a text without tables comes back as it was. */
+static void run_tables(const char *t)
+{
+    static const int widths[] = { 1, 7, 13, 24, 40, 80, 200 };
+    if (strchr(t, MDT_ROW) || strchr(t, MDT_HEAD))
+        return;                             /* (the marks themselves: not ours to judge) */
+    for (size_t wi = 0; wi < sizeof widths / sizeof widths[0]; wi++) {
+        Buf d = {0};
+        IdxVec m = {0};
+        buf_add(&d, "", 0);
+        for (const char *p = t; ; ) {
+            iv_push(&m, (size_t)(p - t));
+            iv_push(&m, d.len);
+            const char *e = strchr(p, '\n');
+            if (!e) {
+                buf_adds(&d, p);
+                break;
+            }
+            buf_add(&d, p, (size_t)(e - p + 1));
+            p = e + 1;
+        }
+        char *before = xstrdup(d.s);
+        mdtable_layout(&d, &m, widths[wi]);
+        int laid = 0;
+        for (const char *p = d.s; *p; ) {
+            const char *e = strchr(p, '\n');
+            size_t n = e ? (size_t)(e - p) : strlen(p);
+            if (*p == MDT_ROW || *p == MDT_HEAD) {
+                laid = 1;
+                if (mdt_cells(p + 1, n - 1) > widths[wi])
+                    abort();                /* (a laid-out line wider than the preview) */
+            }
+            if (!e)
+                break;
+            p = e + 1;
+        }
+        if (!laid && strcmp(before, d.s))
+            abort();                        /* (no table, yet the text changed) */
+        for (size_t k = 2; k + 1 < m.len; k += 2)
+            if (m.items[k] <= m.items[k - 2] || m.items[k + 1] <= m.items[k - 1] ||
+                m.items[k + 1] > d.len)
+                abort();                    /* (the map out of order) */
+        free(before);
+        buf_free(&d);
+        iv_free(&m);
+    }
 }
 
 /* The subnet calculator on the first words of any text. */
@@ -471,6 +523,7 @@ int main(int argc, char **argv)
         run_text(a.s);
         run_inventory(a.s, b.s);
         run_netcalc(a.s);
+        run_tables(a.s);
         put(dir, "A.md", a.s);
         put(dir, "B.md", b.s);
         char q[64];

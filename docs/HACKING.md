@@ -53,6 +53,7 @@ for the current `a.mode` handles it. Nothing is drawn anywhere else, so
 | `ui_notes.c` | Actions on notes: open in the editor, create, follow links, rename, delete and undo, daily notes, tasks, the clipboard |
 | `ui_setup.c` | First-time setup's screens (cnotes setup) and the software check with its install offer |
 | `inventory.c` | The host inventory's core: `import` (ssh-config, CSV, Ansible INI, nmap XML), choosing hosts (`inv_select`), checking ports (`inv_probe`: non-blocking connects, all at once), when each last answered, backup profiles, cleaning a configuration, and the line diff (Myers) |
+| `mdtable.c` | Markdown tables laid out for the preview: finds them (outside code fences), sizes the columns to the width as a browser does (every column its longest word, the rest shared in proportion), wraps cells, draws the box, and keeps the map from the note's offsets to the preview's (a pair per row and per cell). The UI redoes it when the width changes (`display_refit`) |
 | `netcalc.c` | The subnet calculator: an address with a prefix or netmask (IPv4 or IPv6, as 16 bytes), its network and last address, what kind it is, and splitting it |
 | `cli_net.c` | `cnotes subnet`, which main.c runs before loading settings or a vault |
 | `cli_inventory.c`, `cli.h` | The inventory's commands (`import`, `status`, `inventory`, `fanout`, `backup`, `backups`, `backup-diff`); fanout and backup run ssh for many hosts at once (`run_jobs`: fork, pipes, poll, a timeout per host). `cli.h` holds what they share with main.c (`Ctx`) |

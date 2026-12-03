@@ -184,6 +184,7 @@ static void pv_put(PV *pv, const char *p, size_t len, int cells, int attr)
 typedef struct {
     int heading, quote, fence, fence_line;
     int bold, ital, code, link, prop;
+    int table, thead;               /* a line of a laid-out table; its header */
     const char *mark_lo, *mark_hi;  /* a list bullet or number */
     const char *line_p;             /* where the line starts */
     const char *md_end;             /* a Markdown link ends there */
@@ -193,6 +194,8 @@ typedef struct {
 static void draw_line_number(const PV *pv, size_t lineno)
 {
     size_t num = g_lnum ? (lineno < g_lnum->len ? g_lnum->items[lineno] : 0) : lineno + 1;
+    if (g_lnum && lineno && lineno - 1 < g_lnum->len && g_lnum->items[lineno - 1] == num)
+        num = 0;                            /* (a table row's other lines) */
     attr_t was;
     short pair;
     attr_get(&was, &pair, NULL);
@@ -281,6 +284,8 @@ static int md_attr(const MdState *st, int in_marker)
         attr |= A_BOLD | COLOR_PAIR(CP_HEAD);
     if (st->quote || st->prop)
         attr |= A_DIM;
+    if (st->thead)
+        attr |= A_BOLD;
     if (st->bold)
         attr |= A_BOLD;
     if (st->ital)
@@ -332,6 +337,13 @@ static void draw_preview(const char *start, const IdxVec *hits,
             continue;
         }
 
+        if (*p == MDT_ROW || *p == MDT_HEAD) {  /* a table's line: no block styles */
+            st.table = 1;
+            st.thead = *p == MDT_HEAD;
+            line_start = 0;
+            p++;
+            continue;
+        }
         if (*p == PROP_ROW) {               /* a property: name, then its value */
             st.prop = 1;
             line_start = 0;
@@ -361,9 +373,15 @@ static void draw_preview(const char *start, const IdxVec *hits,
 
         size_t toklen = 1;
         int closes = 0, in_marker = st.mark_lo && p >= st.mark_lo && p < st.mark_hi;
-        if (!st.fence && !st.fence_line && !in_marker)
+        int border = st.table && (unsigned char)p[0] == 0xE2 &&
+                     ((unsigned char)p[1] == 0x94 || (unsigned char)p[1] == 0x95);
+        if (border) {                       /* a table's lines: dim, and a cell's */
+            st.bold = st.ital = st.code = st.link = 0;  /* styles end at its edge */
+            st.md_end = NULL;
+        } else if (!st.fence && !st.fence_line && !in_marker) {
             toklen = inline_token(&st, p, &closes);
-        int attr = md_attr(&st, in_marker);
+        }
+        int attr = border ? (int)A_DIM : md_attr(&st, in_marker);
 
         for (size_t k = 0; k < toklen; k++) {
             int cells;

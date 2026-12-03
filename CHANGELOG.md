@@ -4,6 +4,18 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added (tables, and a more helpful tutorial)
+- Markdown tables are drawn as tables in the preview: a box, the header
+  in bold, columns fitted to the pane (cells wrap; rows are ruled apart
+  then), left, centre or right as the `:---:` row says, `\|` as a `|`.
+  They are fitted again when the window, `z` or `#` changes the width.
+  Line numbers, `y` and `:N` work on the rows as written in the file.
+- The tutorial box: the keys to press and the text to type stand out,
+  a done step is ticked (✓), dots on its edge show the lesson's steps, and
+  a step that is not happening says how to go on; `Ctrl-T` then `n` goes
+  to the next step. The menu says how many lessons are done and marks the
+  current one.
+
 ### Added (network tools)
 - `!` with no session open runs a note's code block on this computer, in
   the vault's folder, with the terminal (so `ping` prints as it goes and

@@ -28,6 +28,8 @@ write("files/run.desktop", "[Desktop Entry]\nExec=touch /tmp/pwned\n")
 write("files/tool.sh", "#!/bin/sh\n")
 os.chmod(os.path.join(vault, "files/tool.sh"), 0o755)
 write("D.md", "# D\n[[run.desktop]] and [[tool.sh]]\n")
+write("Table.md", "# T\n\n| Key | Does |\n|---|---|\n| `j` | move down |\n"
+      "| `Tab` | the next pane: notes, the note's text, backlinks and links |\n")
 write("hosts/web01.md", "---\nhost: admin@web01.corp\n---\n")
 write("hosts/db01.md", "---\nhost: db01\n---\n")
 write("hosts/net/sw-core.md", "---\nprotocol: telnet\nhost: con1\n---\n")
@@ -257,6 +259,32 @@ check(":guide: the guide's notes", wait_for(lambda: "Start here" in screen().spl
       screen()[:200])
 keys("q", wait=1.5)
 check("  and back", wait_for(lambda: "Big idea" in screen(), 6), screen()[:300])
+# a Markdown table: drawn as one, fitted to the pane
+keys("o")
+tm("send-keys", "-t", "q", "-l", "Table")
+keys("Enter", wait=0.6)
+s = screen()
+check("a table is drawn as a table", "┌" in s and "│ Key " in s and "╞" in s and
+      "│ `j`   │ move down" in s and "|---|" not in s, s)
+tm("resize-window", "-t", "q", "-x", "80", "-y", "30")
+time.sleep(1)
+s = screen()
+check("  narrower: its cells wrap, rows ruled apart, nothing past the edge",
+      "├" in s and all(len(l) <= 80 for l in s.split("\n")) and
+      any(l.rstrip().endswith("│") and "backlinks" in l for l in s.split("\n")), s)
+keys("Right", "#", wait=0.5)
+nums = [l.split("│")[1].strip().split(" ")[0] for l in screen().split("\n")[:12] if "│" in l]
+check("  line numbers: one per row, on its first line", nums.count("3") == 1 and
+      nums.count("5") == 1, screen())
+keys("#")
+for _ in range(5):
+    keys("j", wait=0.1)
+keys("v", "y", wait=0.6)
+check("  y on a row copies the row as written", read(clip) == "| `j` | move down |\n",
+      read(clip))
+tm("resize-window", "-t", "q", "-x", "130", "-y", "30")
+time.sleep(0.5)
+
 keys(":", "q", "Enter", wait=1)
 check(":q quits", wait_for(lambda: "q:" not in tm("ls"), 4), tm("ls"))
 tm("kill-server")

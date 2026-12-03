@@ -59,8 +59,35 @@ void refilter(App *a)
         a->sel = a->view.len ? a->view.len - 1 : 0;
 }
 
+/* The width the preview's tables are laid out for: the preview's, less the
+ * line numbers (as wide as the note's last line number needs). */
+static int table_width(const App *a, const Note *n)
+{
+    int rows, cols;
+    screen_size(&rows, &cols);
+    if (zoomed(a))
+        return cols;
+    Layout L;
+    layout(rows, cols, &L);
+    int w = L.pv_w;
+    if (a->numbers) {
+        size_t lines = 0;
+        const char *t = n->text;
+        for (const char *p = t; *p; p++)
+            lines += *p == '\n';
+        if (*t && t[strlen(t) - 1] != '\n')
+            lines++;
+        int d = 2;                          /* digits, and a space */
+        for (; lines >= 10; lines /= 10)
+            d++;
+        w -= d;
+    }
+    return w;
+}
+
 /* The preview text: the properties (as a table, or as written, or not at
- * all, per the setting), then the note with its embeds filled in. */
+ * all, per the setting), then the note with its embeds filled in, and its
+ * tables laid out for the width. */
 static void build_display(App *a, const Note *n)
 {
     Buf head = {0}, body = {0};
@@ -107,6 +134,8 @@ static void build_display(App *a, const Note *n)
         buf_adds(&head, "\n");
     }
     links_expand(&a->vault, a->view.items[a->sel], &body, &a->dmap);
+    a->disp_w = table_width(a, n);
+    a->disp_tables = mdtable_layout(&body, &a->dmap, a->disp_w);
     for (size_t k = 1; k < a->dmap.len; k += 2)
         a->dmap.items[k] += head.len;       /* the table comes first */
     buf_add(&a->disp, head.s ? head.s : "", head.len);
@@ -143,6 +172,26 @@ static void build_display(App *a, const Note *n)
             break;
         p = e + 1;
     }
+    /* a table's borders and wrapped lines: the line of the row they belong
+     * to (the top border, the header's), for y and :N; the gutter shows a
+     * number only where it changes */
+    size_t k = 0;
+    int prev_table = 0;
+    for (const char *p = a->disp.s; k < a->lnum.len; k++) {
+        int table = *p == MDT_ROW || *p == MDT_HEAD;
+        if (table && !a->lnum.items[k]) {
+            if (prev_table && k)
+                a->lnum.items[k] = a->lnum.items[k - 1];
+            else
+                for (size_t j = k + 1; j < a->lnum.len && !a->lnum.items[k]; j++)
+                    a->lnum.items[k] = a->lnum.items[j];
+        }
+        prev_table = table;
+        const char *e = strchr(p, '\n');
+        if (!e)
+            break;
+        p = e + 1;
+    }
     buf_free(&head);
     buf_free(&body);
 }
@@ -172,6 +221,24 @@ void recompute(App *a)
         search_hits(a->disp.s, a->query, &a->hits);
         a->scroll_to_hit = a->hits.len > 0;
     }
+}
+
+void display_refit(App *a)
+{
+    const Note *n = current(a);
+    if (!n || !a->disp_tables || a->trashview || table_width(a, n) == a->disp_w)
+        return;
+    size_t cur = a->cur;
+    buf_free(&a->disp);
+    a->dmap.len = 0;
+    build_display(a, n);
+    size_t lines = line_count(a->disp.s ? a->disp.s : "");
+    a->cur = cur < lines ? cur : lines ? lines - 1 : 0;
+    if (text_query(a)) {
+        a->hits.len = 0;
+        search_hits(a->disp.s, a->query, &a->hits);
+    }
+    scroll_rows(a, 0);                      /* (in range for the new rows) */
 }
 
 /* The unlinked mentions of the selected note, if not found yet. recompute

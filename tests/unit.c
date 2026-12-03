@@ -1,4 +1,5 @@
 /* Unit tests for the core modules. Build and run: make test */
+#include <locale.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,6 +14,7 @@
 #include "hosts.h"
 #include "inventory.h"
 #include "netcalc.h"
+#include "mdtable.h"
 #include "json.h"
 #include "links.h"
 #include "ops.h"
@@ -1737,6 +1739,122 @@ static const char *ikv(const ImportHost *h, const char *k)
 }
 
 /* The inventory: import, choosing hosts, status, backups, diff. */
+/* The preview text and map for a note's text, as links_expand makes them
+ * for a note with no embeds: one pair per line. */
+static void mdt_input(const char *t, Buf *d, IdxVec *m)
+{
+    memset(d, 0, sizeof *d);
+    memset(m, 0, sizeof *m);
+    buf_add(d, "", 0);
+    for (const char *p = t; ; ) {
+        iv_push(m, (size_t)(p - t));
+        iv_push(m, d->len);
+        const char *e = strchr(p, '\n');
+        if (!e) {
+            buf_adds(d, p);
+            break;
+        }
+        buf_add(d, p, (size_t)(e - p + 1));
+        p = e + 1;
+    }
+}
+
+/* Every laid-out line within the width; the map ascending both ways. */
+static int mdt_sane(const Buf *d, const IdxVec *m, int width)
+{
+    for (const char *p = d->s; *p; ) {
+        const char *e = strchr(p, '\n');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        if ((*p == MDT_ROW || *p == MDT_HEAD) && mdt_cells(p + 1, n - 1) > width)
+            return 0;
+        if (!e)
+            break;
+        p = e + 1;
+    }
+    for (size_t k = 2; k + 1 < m->len; k += 2)
+        if (m->items[k] <= m->items[k - 2] || m->items[k + 1] <= m->items[k - 1])
+            return 0;
+    for (size_t k = 1; k < m->len; k += 2)
+        if (m->items[k] > d->len)
+            return 0;
+    return 1;
+}
+
+static void test_mdtable(void)
+{
+    Buf d;
+    IdxVec m;
+    const char *t = "Text\n\n| Key | Does |\n|---|:-:|\n| `j` | move \\| go |\n| [[A\\|b]] |\n\nEnd";
+    mdt_input(t, &d, &m);
+    CHECK(mdtable_layout(&d, &m, 40) == 1, "one table");
+    CHECK(strstr(d.s, "Text\n\n\x04\xE2\x94\x8C") && strstr(d.s, "\x05\xE2\x94\x82 Key ") &&
+          strstr(d.s, "\xE2\x95\x9E") && strstr(d.s, "move | go") && strstr(d.s, "[[A|b]]") &&
+          strstr(d.s, "\xE2\x94\x98\n\nEnd") && !strstr(d.s, "|---"), "laid out: %s", d.s);
+    CHECK(strstr(d.s, "\xE2\x94\x82   Does    \xE2\x94\x82") != NULL, "centred: %s", d.s);
+    CHECK(mdt_sane(&d, &m, 40), "within the width, map in order");
+    /* the header row's line maps to where its line starts, and its cells */
+    size_t hdr = (size_t)(strstr(t, "| Key") - t);
+    int found = 0;
+    for (size_t k = 0; k + 1 < m.len; k += 2)
+        if (m.items[k] == hdr && d.s[m.items[k + 1]] == MDT_HEAD)
+            found = 1;
+    CHECK(found, "the header's pair");
+    size_t key = (size_t)(strstr(t, "Key") - t);
+    found = 0;
+    for (size_t k = 0; k + 1 < m.len; k += 2)
+        if (m.items[k] == key && !strncmp(d.s + m.items[k + 1], "Key", 3))
+            found = 1;
+    CHECK(found, "a cell's pair");
+    buf_free(&d);
+    iv_free(&m);
+
+    /* narrow: cells wrap, rows ruled apart; too narrow: as written */
+    t = "| a | b |\n| --- | --- |\n| one two three four | five six seven eight nine |\n| x | y |\n";
+    mdt_input(t, &d, &m);
+    CHECK(mdtable_layout(&d, &m, 24) == 1 && mdt_sane(&d, &m, 24) &&
+          strstr(d.s, "\xE2\x94\x9C") && strstr(d.s, "seven"), "wrapped: %s", d.s);
+    buf_free(&d);
+    iv_free(&m);
+    mdt_input(t, &d, &m);
+    CHECK(mdtable_layout(&d, &m, 8) == 1 && !strcmp(d.s, t), "too narrow: as written");
+    buf_free(&d);
+    iv_free(&m);
+    t = "| a | b |\n| --- | --- |\n| supercalifragilistic | x |\n";
+    mdt_input(t, &d, &m);
+    CHECK(mdtable_layout(&d, &m, 18) == 1 && mdt_sane(&d, &m, 18) && strstr(d.s, "supercal"),
+          "a long word broken: %s", d.s);
+    buf_free(&d);
+    iv_free(&m);
+
+    /* not tables */
+    const char *nots[] = {
+        "```\n| a | b |\n|---|---|\n```\n",            /* in a fence */
+        "| a | b |\n|---|\n",                         /* the delimiter's count differs */
+        "| a | b |\n| x | y |\n",                     /* no delimiter row */
+        "    | a | b |\n    |---|---|\n",             /* indented: code */
+        "a \\| b\n---\n",                             /* an escaped pipe, a rule */
+        "|\n|\n",
+    };
+    for (size_t i = 0; i < sizeof nots / sizeof nots[0]; i++) {
+        mdt_input(nots[i], &d, &m);
+        CHECK(mdtable_layout(&d, &m, 60) == 0 && !strcmp(d.s, nots[i]), "not a table: %s",
+              nots[i]);
+        buf_free(&d);
+        iv_free(&m);
+    }
+    /* no outer pipes; right-aligned; a table at the very end, no \n */
+    t = "Right | b\n--: | ---\n1 | 2";
+    mdt_input(t, &d, &m);
+    CHECK(mdtable_layout(&d, &m, 60) == 1 && strstr(d.s, "\xE2\x94\x82     1 \xE2\x94\x82") &&
+          d.s[d.len - 1] != '\n', "no outer pipes: %s", d.s);
+    buf_free(&d);
+    iv_free(&m);
+    /* wide characters count as 2 */
+    if (setlocale(LC_CTYPE, "C.UTF-8") || setlocale(LC_CTYPE, "en_US.UTF-8"))
+        CHECK(mdt_cells("\xE6\x97\xA5\xE6\x9C\xAC", 6) == 4 && mdt_cells("ab", 2) == 2, "cells");
+    setlocale(LC_CTYPE, "C");
+}
+
 static void test_netcalc(void)
 {
     NetRange r;
@@ -2136,6 +2254,7 @@ int main(void)
     test_tutorial();
     test_inventory();
     test_netcalc();
+    test_mdtable();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

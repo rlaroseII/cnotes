@@ -342,6 +342,7 @@ int tui_run(const char *root, const Settings *set)
     for (int running = 1, dirty = 1; running; ) {
         int cy, cx;
         if (dirty) {                        /* idle wake-ups draw nothing */
+            display_refit(&a);              /* (a resize, z or #: tables fit again) */
             draw(&a, &cy, &cx);
             tut_draw(&a, &cy, &cx);         /* (cnotes tutorial: its box) */
             if (cy >= 0) {

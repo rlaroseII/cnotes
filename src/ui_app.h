@@ -70,6 +70,7 @@ typedef struct {
     size_t pscroll;         /* preview scroll, in wrapped rows */
     Buf disp;               /* the note as the preview shows it: embeds filled in */
     IdxVec dmap;            /* note offset -> disp offset (links_expand) */
+    int disp_w, disp_tables;   /* the width its tables were laid out for, and how many */
     IdxVec hits;            /* text query: (start, end) offset pairs in disp */
     int scroll_to_hit;      /* scroll the preview to the first hit when drawn */
     StrVec tagnames;        /* tag pane contents */
@@ -164,8 +165,16 @@ typedef struct {
     int pv_h, pv_w;         /* preview text area */
 } Layout;
 
+#include "mdtable.h"
+
 #define PROP_ROW '\x02'      /* a property row in the preview; its name ends at: */
 #define PROP_NAME_END '\x03'
+
+/* The preview's marks that take no column: property rows, table lines. */
+static inline int zw_mark(char c)
+{
+    return c == PROP_ROW || c == PROP_NAME_END || c == MDT_ROW || c == MDT_HEAD;
+}
 
 extern int g_hit_attr;              /* ui_draw.c: how search matches are shown */
 extern int g_theme;                 /* ui_draw.c: THEME_*, as in effect */
@@ -224,10 +233,10 @@ static inline int wrap_break(const char *s, const char *p, int c, int col, int w
     }
     char prev = p > s ? p[-1] : '\n';
     if (*p != LINKS_EMBED_MARK && (prev == ' ' || prev == '\n' || prev == LINKS_EMBED_MARK ||
-                                   prev == PROP_ROW || prev == PROP_NAME_END)) {
+                                   zw_mark(prev))) {
         int word = 0;                       /* a word starts: does all of it fit? */
         for (const char *q = p; *q && *q != ' ' && *q != '\n' && *q != '\r' &&
-             *q != LINKS_EMBED_MARK && *q != PROP_ROW && *q != PROP_NAME_END && word <= w; ) {
+             *q != LINKS_EMBED_MARK && !zw_mark(*q) && word <= w; ) {
             int qc;
             size_t n = char_cells(q, &qc);
             if (!n)
@@ -255,6 +264,8 @@ void screen_size(int *rows, int *cols);
 const Note *current(const App *a);
 void refilter(App *a);
 void recompute(App *a);
+/* The preview's tables laid out again if the width changed (a resize, z, #). */
+void display_refit(App *a);
 void ensure_mentions(App *a);
 void select_note(App *a, size_t note_idx);
 const TrashItem *trash_cur(const App *a);

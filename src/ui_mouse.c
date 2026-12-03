@@ -21,7 +21,8 @@ static char *mouse_text(const char *lo, const char *hi)
             buf_adds(&b, ": ");
             for (int k = 0; k < 2 && p + 1 < hi && p[1] == ' '; k++)
                 p++;
-        } else if (*p != LINKS_EMBED_MARK && *p != PROP_ROW && *p != '\r') {
+        } else if (*p != LINKS_EMBED_MARK && *p != PROP_ROW && *p != MDT_ROW &&
+                   *p != MDT_HEAD && *p != '\r') {
             buf_add(&b, p, 1);
         }
     }

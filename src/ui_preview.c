@@ -88,7 +88,7 @@ size_t wrap_row(const char *s, int w, const char *stop)
         }
         if (*p == LINKS_EMBED_MARK)         /* drawn as a 2-cell bar */
             c = 2;
-        if (*p == PROP_ROW || *p == PROP_NAME_END) {
+        if (zw_mark(*p)) {
             if (p == stop)                  /* a property row starts here */
                 return row;
             p += n;
@@ -118,7 +118,7 @@ void wrap_pos(const char *s, int w, const char *stop, size_t *row_out, int *col_
         if (*p == '\n') {
             row++;
             col = 0;
-        } else if (*p != '\r' && *p != PROP_ROW && *p != PROP_NAME_END) {
+        } else if (*p != '\r' && !zw_mark(*p)) {
             if (*p == LINKS_EMBED_MARK)
                 c = 2;
             int hidden;
@@ -130,8 +130,7 @@ void wrap_pos(const char *s, int w, const char *stop, size_t *row_out, int *col_
         }
         p += n;
     }
-    if (*stop && *stop != '\n' && *stop != '\r' && *stop != PROP_ROW &&
-        *stop != PROP_NAME_END) {
+    if (*stop && *stop != '\n' && *stop != '\r' && !zw_mark(*stop)) {
         int c, hidden;                      /* stop itself may start the next row */
         char_cells(stop, &c);
         if (*stop == LINKS_EMBED_MARK)
@@ -163,7 +162,7 @@ size_t text_at(const char *s, int w, size_t trow, int tcol)
             p += n;
             continue;
         }
-        if (*p == '\r' || *p == PROP_ROW || *p == PROP_NAME_END) {
+        if (*p == '\r' || zw_mark(*p)) {
             p += n;
             continue;
         }
@@ -283,7 +282,7 @@ static char *clean_text(const char *lo, const char *hi)
 {
     Buf b = {0};
     for (const char *p = lo; p < hi; p++)
-        if (*p != LINKS_EMBED_MARK && *p != PROP_ROW && *p != PROP_NAME_END)
+        if (*p != LINKS_EMBED_MARK && !zw_mark(*p))
             buf_add(&b, p, 1);
     if (!b.s)
         buf_add(&b, "", 0);
