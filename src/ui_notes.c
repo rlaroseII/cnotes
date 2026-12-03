@@ -5,6 +5,7 @@
  */
 #define _XOPEN_SOURCE 700         /* POSIX and X/Open (wcwidth) */
 #include "ui_app.h"
+#include "clip.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -135,7 +136,6 @@ static int jump_to_anchor(App *a, const char *anchor)
     return 0;
 }
 
-static int on_path(const char *prog);
 
 /* Opens a web link or a file with the desktop's opener (the opener
  * setting, else open on macOS, xdg-open elsewhere), apart from cnotes so
@@ -148,7 +148,7 @@ static void open_external(App *a, const char *what, const char *label)
         prog = "open";
 #else
     const char *x = getenv("DISPLAY"), *wl = getenv("WAYLAND_DISPLAY");
-    if (!prog && ((x && *x) || (wl && *wl)) && on_path("xdg-open"))
+    if (!prog && ((x && *x) || (wl && *wl)) && cn_on_path("xdg-open"))
         prog = "xdg-open";
 #endif
     if (!prog) {
@@ -169,9 +169,11 @@ static void open_external(App *a, const char *what, const char *label)
             _exit(0);
         setsid();
         int null = open("/dev/null", O_RDWR);
-        dup2(null, 0);
-        dup2(null, 1);
-        dup2(null, 2);
+        if (null >= 0) {
+            dup2(null, 0);
+            dup2(null, 1);
+            dup2(null, 2);
+        }
         execlp(prog, prog, what, (char *)NULL);
         int e = errno;
         if (write(fd[1], &e, sizeof e) < 0)
@@ -538,77 +540,18 @@ void tick_task(App *a)
     free(rel);
 }
 
-static int on_path(const char *cmd)
-{
-    const char *path = getenv("PATH");
-    if (!path)
-        return 0;
-    for (const char *p = path; *p; ) {
-        const char *e = strchr(p, ':');
-        size_t n = e ? (size_t)(e - p) : strlen(p);
-        Buf f = {0};
-        buf_add(&f, p, n);
-        buf_adds(&f, "/");
-        buf_adds(&f, cmd);
-        int ok = access(f.s, X_OK) == 0;
-        buf_free(&f);
-        if (ok)
-            return 1;
-        p = e ? e + 1 : p + n;
-    }
-    return 0;
-}
 
-static void base64(const char *s, size_t n, Buf *out)
-{
-    static const char t[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    for (size_t i = 0; i < n; i += 3) {
-        unsigned v = (unsigned char)s[i] << 16;
-        if (i + 1 < n) v |= (unsigned char)s[i + 1] << 8;
-        if (i + 2 < n) v |= (unsigned char)s[i + 2];
-        char q[4] = { t[v >> 18 & 63], t[v >> 12 & 63],
-                      i + 1 < n ? t[v >> 6 & 63] : '=', i + 2 < n ? t[v & 63] : '=' };
-        buf_add(out, q, 4);
-    }
-}
-
-/* Puts text on the system clipboard: the clipboard setting, else wl-copy
- * (Wayland), xclip or xsel (X11), pbcopy (macOS), else the terminal's OSC 52. Sets *via to
- * what was used; returns 0 if a program took it. */
+/* Puts text on the system clipboard: a program for it (clip.c), else the
+ * terminal's OSC 52. Sets *via to what was used; returns 0 if a program
+ * took it, 1 if the terminal was asked, -1 if the clipboard setting failed. */
 int copy_text(const App *a, const char *s, const char **via)
 {
-    const char *cmd = NULL;
+    if (cn_clip_copy(a->set, s, via) == 0)
+        return 0;
     if (a->set->clipboard[0])
-        cmd = a->set->clipboard, *via = "your clipboard setting";
-    else if (getenv("WAYLAND_DISPLAY") && on_path("wl-copy"))
-        cmd = "wl-copy", *via = "wl-copy";
-    else if (getenv("DISPLAY") && on_path("xclip"))
-        cmd = "xclip -selection clipboard", *via = "xclip";
-    else if (getenv("DISPLAY") && on_path("xsel"))
-        cmd = "xsel --clipboard --input", *via = "xsel";
-    else if (on_path("pbcopy") && !getenv("SSH_CONNECTION"))
-        cmd = "pbcopy", *via = "pbcopy";    /* macOS, sitting at it */
-    if (cmd) {
-        Buf c = {0};                        /* grouped: its own > still works */
-        buf_adds(&c, "{ ");
-        buf_adds(&c, cmd);
-        buf_adds(&c, "\n} >/dev/null 2>&1");    /* keep the screen clean */
-        FILE *f = popen(c.s, "w");
-        buf_free(&c);
-        if (f) {
-            fwrite(s, 1, strlen(s), f);
-            int rc = pclose(f);
-            cn_log("copy %zu bytes with '%s' -> %d", strlen(s), cmd, rc);
-            if (rc == 0)
-                return 0;
-        }
-        if (a->set->clipboard[0])
-            return -1;
-    }
+        return -1;
     Buf e = {0};                            /* the terminal's clipboard */
-    buf_adds(&e, "\033]52;c;");
-    base64(s, strlen(s), &e);
-    buf_adds(&e, "\a");
+    cn_clip_osc52(s, &e);
     fwrite(e.s, 1, e.len, stdout);
     fflush(stdout);
     buf_free(&e);

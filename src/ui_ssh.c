@@ -10,6 +10,7 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <unistd.h>
 #include <sys/wait.h>
@@ -21,8 +22,14 @@
  * so every character of every command shows. */
 static int run_box_w(const App *a, int cols)
 {
-    const char *keys = "y  run them        any other key  cancel";
+    const char *keys = a->mode == MODE_RUNBOOK
+                       ? "y  run this step    s  skip it    Esc  stop (the run is recorded)"
+                       : a->run_local
+                       ? "y  run them here (Ctrl-C stops)        any other key  cancel"
+                       : "y  run them        any other key  cancel";
     int w = ulen(keys) + 6, t = ulen(a->ssh_host) + 13;
+    if (a->mode == MODE_RUNBOOK && ulen(a->rb_where) + 30 > t)
+        t = ulen(a->rb_where) + 30;
     if (t > w)
         w = t;
     for (size_t i = 0; i < a->run.len; i++)
@@ -67,10 +74,15 @@ static int run_rows(const App *a, int width)
  * full: long ones wrap, so nothing that will run is out of sight. */
 void draw_run(const App *a, int rows, int cols)
 {
-    const char *keys = a->run_local ? "y  run them here (Ctrl-C stops)        any other key  cancel"
-                                    : "y  run them        any other key  cancel";
-    char title[300];
-    if (a->run_local)
+    const char *keys = a->mode == MODE_RUNBOOK ? "y  run this step    s  skip it    "
+                       "Esc  stop (the run is recorded)"
+                     : a->run_local ? "y  run them here (Ctrl-C stops)        any other key  cancel"
+                     : "y  run them        any other key  cancel";
+    char title[400];
+    if (a->mode == MODE_RUNBOOK)
+        snprintf(title, sizeof title, " Runbook: step %zu of %zu, %s ", a->rb_at + 1, a->rb_n,
+                 a->rb_where);
+    else if (a->run_local)
         snprintf(title, sizeof title, " Run on this computer? ");
     else
         snprintf(title, sizeof title, " Run on %s? ", a->ssh_host);
@@ -518,6 +530,7 @@ static void run_here(App *a)
     buf_free(&body);
     if (rc != 0) {
         snprintf(a->msg, sizeof a->msg, "ran (%s), but cannot write %s", state, rel);
+        snprintf(a->run_state, sizeof a->run_state, "%s", state);
         free(rel);
         return;
     }
@@ -529,6 +542,7 @@ static void run_here(App *a)
     }
     snprintf(a->msg, sizeof a->msg, "ran %zu command%s here (%s): the output is at the end",
              count, count == 1 ? "" : "s", state);
+    snprintf(a->run_state, sizeof a->run_state, "%s", state);
     free(rel);
 }
 
@@ -549,7 +563,9 @@ void run_commands(App *a)
     if (sent < a->run.len) {
         snprintf(a->msg, sizeof a->msg, "the session to %s has ended%s", a->ssh_host,
                  sent ? " part way" : "");
+        snprintf(a->run_state, sizeof a->run_state, "the session had ended");
     } else {
+        snprintf(a->run_state, sizeof a->run_state, "sent to %s", a->ssh_host);
         char *sel[] = { "tmux", "select-pane", "-t", a->ssh_pane, NULL };
         hosts_run(sel, NULL);               /* over to the session, to watch it */
         snprintf(a->msg, sizeof a->msg, "sent %zu command%s to %s", sent,
@@ -1175,4 +1191,265 @@ void status_stop(App *a)
     sv_free(&a->stat_names);
     iv_free(&a->stat_state);
     sv_free(&a->stat_seen);
+}
+
+/* ---------------------------------------------------------------- runbook */
+
+/* Is the fence line (file line `ln`, 1-based) for a shell? "```sh",
+ * "```bash", "~~~console" and the like. */
+static int shell_fence(const char *text, size_t ln, int *tagged)
+{
+    const char *p = text;
+    for (size_t k = 1; k < ln && p; k++) {
+        p = strchr(p, '\n');
+        if (p)
+            p++;
+    }
+    *tagged = 0;
+    if (!p)
+        return 0;
+    while (*p == ' ')
+        p++;
+    while (*p == '`' || *p == '~')
+        p++;
+    while (*p == ' ')
+        p++;
+    size_t l = strcspn(p, " \r\n{");
+    if (!l)
+        return 0;
+    *tagged = 1;
+    static const char *const sh[] = { "sh", "bash", "shell", "console", "zsh", "fish", "ksh",
+                                      "powershell", "ps1", "pwsh", "cmd", "bat", "batch", NULL };
+    for (size_t i = 0; sh[i]; i++)
+        if (strlen(sh[i]) == l && !strncasecmp(p, sh[i], l))
+            return 1;
+    return 0;
+}
+
+/* Where cnotes's own records start (a dated "## 2026-..." heading, or
+ * "## Run"), so output kept there is not taken for steps: a line number,
+ * or 0. */
+static size_t records_start(const char *text)
+{
+    size_t ln = 1;
+    for (const char *p = text; *p; ln++) {
+        if (!strncmp(p, "## 20", 5) || !strncmp(p, "## Run ", 7))
+            return ln;
+        const char *e = strchr(p, '\n');
+        if (!e)
+            break;
+        p = e + 1;
+    }
+    return 0;
+}
+
+void runbook_free(App *a)
+{
+    for (size_t i = 0; i < a->rb_n; i++)
+        sv_free(&a->rb_steps[i]);
+    free(a->rb_steps);
+    a->rb_steps = NULL;
+    a->rb_n = a->rb_at = 0;
+    sv_free(&a->rb_log);
+}
+
+/* The step's commands into a->run, for the box (and for running). */
+static void runbook_show(App *a)
+{
+    sv_free(&a->run);
+    for (size_t i = 0; a->rb_at < a->rb_n && i < a->rb_steps[a->rb_at].len; i++)
+        sv_push(&a->run, xstrdup(a->rb_steps[a->rb_at].items[i]));
+}
+
+void runbook_start(App *a)
+{
+    const Note *n = current(a);
+    if (!n || a->trashview || a->sessview) {
+        snprintf(a->msg, sizeof a->msg, ":runbook steps through the code blocks of the note "
+                 "on screen: open one first");
+        return;
+    }
+    if (turned_off(a, a->set->ssh_runbooks, "ssh_runbooks", ":runbook"))
+        return;
+    a->run_local = !a->ssh_pane[0];
+    if (a->run_local && turned_off(a, a->set->local_run, "local_run",
+                                   ":runbook on this computer (with no session open)"))
+        return;
+    runbook_free(a);
+    size_t stop = records_start(n->text), lines = 1;
+    for (const char *p = n->text; *p; p++)
+        lines += *p == '\n';
+    /* the shell blocks; or, if no block says what it is, all of them */
+    for (int pass = 0; pass < 2 && !a->rb_n; pass++) {
+        int any_tagged = 0;
+        for (size_t ln = 1; ln <= lines; ln++) {
+            size_t first, last;
+            if (stop && ln >= stop)
+                break;
+            if (hosts_code_block(n->text, ln, &first, &last) != 0)
+                continue;
+            int tagged;
+            int shell = shell_fence(n->text, first - 1, &tagged);
+            any_tagged |= tagged;
+            if (pass == 0 ? shell : !tagged) {
+                StrVec cmds = {0};
+                hosts_commands(n->text, first, last, &cmds);
+                if (cmds.len) {
+                    a->rb_steps = xrealloc(a->rb_steps, (a->rb_n + 1) * sizeof *a->rb_steps);
+                    a->rb_steps[a->rb_n++] = cmds;
+                } else {
+                    sv_free(&cmds);
+                }
+            }
+            ln = last + 1;                  /* (on past its closing fence) */
+        }
+        if (pass == 0 && any_tagged && !a->rb_n)
+            break;                          /* tagged, but none of them a shell */
+    }
+    if (!a->rb_n) {
+        snprintf(a->msg, sizeof a->msg, "no steps: a runbook is a note with ```sh code blocks, "
+                 "one per step");
+        return;
+    }
+    for (size_t k = 0; k < a->rb_n; k++)
+        for (size_t i = 0; i < a->rb_steps[k].len; i++)
+            for (const char *p = a->rb_steps[k].items[i]; *p; p++)
+                if (((unsigned char)*p < 0x20 && *p != '\t') || *p == 0x7f) {
+                    snprintf(a->msg, sizeof a->msg, "not run: step %zu has a control "
+                             "character, which would act unseen", k + 1);
+                    runbook_free(a);
+                    return;
+                }
+    snprintf(a->rb_rel, sizeof a->rb_rel, "%s", n->rel);
+    if (a->run_local)
+        snprintf(a->rb_where, sizeof a->rb_where, "on this computer");
+    else
+        snprintf(a->rb_where, sizeof a->rb_where, "on %s", a->ssh_host);
+    a->rb_t0 = (long long)time(NULL);
+    a->rb_done = a->rb_skipped = 0;
+    a->rb_at = 0;
+    a->selecting = 0;
+    runbook_show(a);
+    a->mode = MODE_RUNBOOK;
+}
+
+static void hhmm(char *out, size_t n)
+{
+    time_t t = time(NULL);
+    struct tm tm;
+    localtime_r(&t, &tm);
+    strftime(out, n, "%H:%M", &tm);
+}
+
+/* A step's line in the record: "- [x] 14:02 step 2: `cmd` (exit 0)". */
+static void runbook_note(App *a, int done, const char *how)
+{
+    char t[16];
+    hhmm(t, sizeof t);
+    const StrVec *st = &a->rb_steps[a->rb_at];
+    Buf b = {0};
+    char head[80];
+    if (done)
+        snprintf(head, sizeof head, "- [x] %s step %zu: `", t, a->rb_at + 1);
+    else                                    /* (no time for a step not run) */
+        snprintf(head, sizeof head, "- [ ] step %zu: `", a->rb_at + 1);
+    buf_adds(&b, head);
+    for (const char *p = st->len ? st->items[0] : ""; *p; p++)
+        buf_add(&b, *p == '`' ? "'" : p, 1);
+    buf_adds(&b, st->len > 1 ? "` and more" : "`");
+    if (how && *how) {
+        buf_adds(&b, " (");
+        buf_adds(&b, how);
+        buf_adds(&b, ")");
+    }
+    sv_push(&a->rb_log, buf_take(&b));
+}
+
+/* The record, at the end of the runbook's note; then back to the notes. */
+static void runbook_finish(App *a, int stopped)
+{
+    while (stopped && a->rb_at < a->rb_n) {  /* what was left */
+        runbook_note(a, 0, "not run");
+        a->rb_at++;
+    }
+    char from[16], to[16], day[16];
+    struct tm tm;
+    time_t t0 = (time_t)a->rb_t0, t1 = time(NULL);
+    localtime_r(&t0, &tm);
+    strftime(day, sizeof day, "%Y-%m-%d", &tm);
+    strftime(from, sizeof from, "%H:%M", &tm);
+    localtime_r(&t1, &tm);
+    strftime(to, sizeof to, "%H:%M", &tm);
+    char head[400];
+    snprintf(head, sizeof head, "## Run %s %s\xE2\x80\x93%s, %s: %d of %zu done%s", day, from, to,
+             a->rb_where, a->rb_done, a->rb_n, stopped ? " (stopped)" : "");
+    char *path = ops_note_path(a->root, a->rb_rel);
+    char *text = read_file(path);
+    Buf b = {0};
+    buf_adds(&b, text ? text : "");
+    if (b.len && b.s[b.len - 1] != '\n')
+        buf_adds(&b, "\n");
+    buf_adds(&b, "\n");
+    buf_adds(&b, head);
+    buf_adds(&b, "\n\n");
+    for (size_t i = 0; i < a->rb_log.len; i++) {
+        buf_adds(&b, a->rb_log.items[i]);
+        buf_adds(&b, "\n");
+    }
+    int rc = write_file_atomic(path, b.s, b.len);
+    buf_free(&b);
+    free(text);
+    free(path);
+    a->mode = MODE_NORMAL;
+    sv_free(&a->run);
+    char rel[512];
+    snprintf(rel, sizeof rel, "%s", a->rb_rel);
+    int done = a->rb_done, skipped = a->rb_skipped;
+    size_t total = a->rb_n;
+    runbook_free(a);
+    reload(a, rel);
+    if (rc != 0)
+        snprintf(a->msg, sizeof a->msg, "runbook: %d of %zu done, but %s cannot be written",
+                 done, total, rel);
+    else
+        snprintf(a->msg, sizeof a->msg, "runbook: %d of %zu done%s%s; the run is at the end "
+                 "of the note", done, total, skipped ? ", skipped " : "",
+                 skipped ? "some" : "");
+}
+
+void runbook_key(App *a, int ch)
+{
+    if (a->rb_at >= a->rb_n) {
+        runbook_finish(a, 0);
+        return;
+    }
+    if (ch == 'y' || ch == 'Y' || ch == '\n' || ch == KEY_ENTER) {
+        a->run_state[0] = '\0';
+        runbook_show(a);
+        if (a->run_local) {
+            a->mode = MODE_NORMAL;          /* (run_here takes the screen) */
+            run_here(a);
+        } else {
+            run_commands(a);
+        }
+        runbook_note(a, 1, a->run_state);
+        a->rb_done++;
+    } else if (ch == 's' || ch == 'S') {
+        runbook_note(a, 0, "skipped");
+        a->rb_skipped++;
+    } else if (ch == 27 || ch == 'q') {
+        runbook_finish(a, 1);
+        return;
+    } else {
+        snprintf(a->msg, sizeof a->msg, "runbook: y runs step %zu, s skips it, Esc stops",
+                 a->rb_at + 1);
+        return;
+    }
+    a->rb_at++;
+    if (a->rb_at >= a->rb_n) {
+        runbook_finish(a, 0);
+        return;
+    }
+    runbook_show(a);
+    a->mode = MODE_RUNBOOK;
 }

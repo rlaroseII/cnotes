@@ -4,19 +4,27 @@
  */
 #define _POSIX_C_SOURCE 200809L
 #include "cli.h"
+#include "clip.h"
 #include "hosts.h"
 #include "inventory.h"
 #include "json.h"
+#include "netcalc.h"
 #include "ops.h"
 #include "props.h"
 
+#include <arpa/inet.h>
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -95,9 +103,10 @@ static char *note_now(const Vault *v, size_t idx)
 
 /* ------------------------------------------------------------------ import */
 
+static int write_imports(const Ctx *c, const Vault *v, const ImportSet *set);
+
 int cmd_import(const Ctx *c, const Vault *v)
 {
-    const Settings *s = c->set;
     int kind = c->argc >= 1 ? inv_import_kind(c->argv[0]) : -1;
     if (kind < 0 || c->argc > 2 || (kind != IMPORT_SSH_CONFIG && c->argc != 2)) {
         fprintf(stderr, "usage: cnotes import ssh-config [FILE]\n"
@@ -141,6 +150,17 @@ int cmd_import(const Ctx *c, const Vault *v)
         inv_import_free(&set);
         return 1;
     }
+    int failed = write_imports(c, v, &set);
+    inv_import_free(&set);
+    return failed ? 1 : 0;
+}
+
+/* The set's hosts into notes: made, or with --update added to. Prints
+ * what it did; returns how many failed. */
+static int write_imports(const Ctx *c, const Vault *v, const ImportSet *set_in)
+{
+    const Settings *s = c->set;
+    ImportSet set = *set_in;
     int made = 0, updated = 0, kept = 0, failed = 0;
     for (size_t i = 0; i < set.len; i++) {
         ImportHost *h = &set.items[i];
@@ -198,8 +218,7 @@ int cmd_import(const Ctx *c, const Vault *v)
     }
     printf("%s%d new, %d updated, %d already there%s%s\n", c->dry ? "(dry run) " : "", made,
            updated, kept, failed ? ", failed: " : "", failed ? "see above" : "");
-    inv_import_free(&set);
-    return failed ? 1 : 0;
+    return failed;
 }
 
 /* ------------------------------------------------------------------ status */
@@ -721,27 +740,34 @@ int cmd_fanout(const Ctx *c, const Vault *v)
 
 /* ----------------------------------------------------------------- backup */
 
-/* "- 2026-12-03 14:00: +3 -1, [[path|2026-12-03_140000]]" under "## Config
- * backups", newest first. */
-static char *note_backup_line(const char *text, const char *line)
+/* `line` first under "## HEADING" (made at the end if there is none):
+ * "- 2026-12-03 14:00: +3 -1, [[path|2026-12-03_140000]]", newest first. */
+static char *note_section_line(const char *text, const char *heading, const char *line)
 {
-    const char *h = strstr(text, "\n## Config backups\n");
+    Buf hd = {0};
+    buf_adds(&hd, "\n## ");
+    buf_adds(&hd, heading);
+    buf_adds(&hd, "\n");
+    const char *h = strstr(text, hd.s);
     Buf b = {0};
     if (h) {
-        const char *after = h + strlen("\n## Config backups\n");
+        const char *after = h + hd.len;
         while (*after == '\n')
             after++;
         buf_add(&b, text, (size_t)(h - text));
-        buf_adds(&b, "\n## Config backups\n\n");
+        buf_adds(&b, hd.s);
+        buf_adds(&b, "\n");
         buf_adds(&b, line);
         buf_adds(&b, after);
     } else {
         buf_adds(&b, text);
         if (b.len && b.s[b.len - 1] != '\n')
             buf_adds(&b, "\n");
-        buf_adds(&b, "\n## Config backups\n\n");
+        buf_adds(&b, hd.s);
+        buf_adds(&b, "\n");
         buf_adds(&b, line);
     }
+    buf_free(&hd);
     return buf_take(&b);
 }
 
@@ -875,7 +901,7 @@ int cmd_backup(const Ctx *c, const Vault *v)
                 buf_adds(&line, file);
                 buf_adds(&line, "]]\n");
                 char *now = note_now(v, j->note);
-                char *with = note_backup_line(now, line.s);
+                char *with = note_section_line(now, "Config backups", line.s);
                 write_note(v, n->rel, with);
                 free(now);
                 free(with);
@@ -950,6 +976,9 @@ int cmd_backups(const Ctx *c, const Vault *v)
 }
 
 /* "1" is the newest, "2" the one before; or a file's date part. */
+static int diff_versions(const Ctx *c, const Vault *v, long idx, const StrVec *bv, int at,
+                         const char *what, const char *lister);
+
 static long which_backup(const StrVec *b, const char *arg)
 {
     char *end = NULL;
@@ -972,18 +1001,27 @@ int cmd_backup_diff(const Ctx *c, const Vault *v)
     char key[600];
     backup_key(&v->notes[idx], c->set->ssh_folder, key, sizeof key);
     inv_backups(v->root, c->set->ssh_folder, key, &b);
-    if (b.len < 2 && c->argc < 3) {
-        printf("%s has %zu backup%s: nothing to compare yet\n", v->notes[idx].title, b.len,
+    int rc = diff_versions(c, v, idx, &b, 1, "backup", "backups");
+    sv_free(&b);
+    return rc;
+}
+
+/* The diff between two kept versions: argv[at] and argv[at + 1] if given
+ * (1 the newest, 2 the one before, or part of a date), else the last two. */
+static int diff_versions(const Ctx *c, const Vault *v, long idx, const StrVec *bv, int at,
+                         const char *what, const char *lister)
+{
+    const StrVec b = *bv;
+    if (b.len < 2 && c->argc < at + 2) {
+        printf("%s has %zu %s%s: nothing to compare yet\n", v->notes[idx].title, b.len, what,
                b.len == 1 ? "" : "s");
-        sv_free(&b);
         return 0;
     }
-    long oi = c->argc >= 2 ? which_backup(&b, c->argv[1]) : (long)b.len - 2;
-    long ni = c->argc >= 3 ? which_backup(&b, c->argv[2]) : (long)b.len - 1;
+    long oi = c->argc > at ? which_backup(&b, c->argv[at]) : (long)b.len - 2;
+    long ni = c->argc > at + 1 ? which_backup(&b, c->argv[at + 1]) : (long)b.len - 1;
     if (oi < 0 || ni < 0) {
-        fprintf(stderr, "cnotes: no such backup (cnotes backups %s lists them)\n",
+        fprintf(stderr, "cnotes: no such %s (cnotes %s %s lists them)\n", what, lister,
                 v->notes[idx].title);
-        sv_free(&b);
         return 2;
     }
     char *texts[2] = { NULL, NULL };
@@ -1006,6 +1044,805 @@ int cmd_backup_diff(const Ctx *c, const Vault *v)
     free(d);
     free(texts[0]);
     free(texts[1]);
-    sv_free(&b);
     return 0;
+}
+
+/* -------------------------------------------------------------------- scan */
+
+#define SCAN_MAX 65536      /* addresses: a /16 at most */
+#define SCAN_PORTS 32
+#define SCAN_BATCH 2048     /* probes at a time */
+
+static const char *port_service(int port)
+{
+    switch (port) {
+    case 21: return "ftp";
+    case 22: return "ssh";
+    case 23: return "telnet";
+    case 25: return "smtp";
+    case 53: return "dns";
+    case 80: return "http";
+    case 443: return "https";
+    case 445: return "smb";
+    case 3389: return "rdp";
+    case 8080: return "http-alt";
+    case 8443: return "https-alt";
+    }
+    return port >= 5900 && port <= 5909 ? "vnc" : "";
+}
+
+/* The session a port means, for --add: ssh, telnet, rdp, vnc, or NULL. */
+static const char *port_session(int port)
+{
+    const char *s = port_service(port);
+    return !strcmp(s, "ssh") || !strcmp(s, "telnet") || !strcmp(s, "rdp") || !strcmp(s, "vnc")
+           ? s : NULL;
+}
+
+static int parse_ports(const char *list, int *ports)
+{
+    int n = 0;
+    for (const char *p = list; *p; ) {
+        char *end;
+        long v = strtol(p, &end, 10);
+        if (end == p || v < 1 || v > 65535 || n >= SCAN_PORTS)
+            return -1;
+        int dup = 0;
+        for (int k = 0; k < n; k++)
+            dup |= ports[k] == (int)v;
+        if (!dup)
+            ports[n++] = (int)v;
+        p = end;
+        if (*p == ',')
+            p++;
+        else if (*p)
+            return -1;
+    }
+    return n;
+}
+
+typedef struct {
+    char addr[48];
+    char name[256];
+    int alive;
+    int open[SCAN_PORTS];
+    int nopen;
+} ScanHost;
+
+int cmd_scan(const Ctx *c, const Vault *v)
+{
+    if (c->argc != 1) {
+        fprintf(stderr, "cnotes scan NET/PREFIX [--ports 22,23,3389,5900] [--names] [--add "
+                        "[--folder F]]\n  cnotes scan 10.20.0.0/24\n");
+        return 2;
+    }
+    NetRange r;
+    char err[300];
+    if (net_parse(c->argv[0], NULL, &r, err, sizeof err) != 0) {
+        fprintf(stderr, "cnotes scan: %s\n", err);
+        return 2;
+    }
+    if (r.v6) {
+        fprintf(stderr, "cnotes scan: an IPv6 network is too big to sweep; give a host's "
+                        "address to cnotes status instead\n");
+        return 2;
+    }
+    if (32 - r.prefix > 16) {
+        fprintf(stderr, "cnotes scan: /%d is %llu addresses; a /16 (65536) at most\n", r.prefix,
+                1ULL << (32 - r.prefix));
+        return 2;
+    }
+    if (c->folder && !inv_folder_ok(c->folder)) {
+        fprintf(stderr, "cnotes: --folder '%s' is not a folder name like lab or site1/core\n",
+                c->folder);
+        return 2;
+    }
+    int ports[SCAN_PORTS];
+    int np = parse_ports(c->ports ? c->ports : "22,23,80,443,3389,5900", ports);
+    if (np < 1) {
+        fprintf(stderr, "cnotes scan: --ports is a list of up to %d port numbers: 22,443,3389\n",
+                SCAN_PORTS);
+        return 2;
+    }
+    uint32_t first = (uint32_t)r.net[0] << 24 | (uint32_t)r.net[1] << 16 |
+                     (uint32_t)r.net[2] << 8 | r.net[3];
+    uint32_t count = 1u << (32 - r.prefix);
+    if (r.prefix <= 30) {                   /* not the network or the broadcast */
+        first++;
+        count -= 2;
+    }
+    ScanHost *hs = xmalloc(count * sizeof *hs);
+    memset(hs, 0, count * sizeof *hs);
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t a = first + i;
+        snprintf(hs[i].addr, sizeof hs[i].addr, "%u.%u.%u.%u", a >> 24, a >> 16 & 255,
+                 a >> 8 & 255, a & 255);
+    }
+    int timeout = c->timeout ? c->timeout * 1000 : 1000;
+    if (!c->json)
+        fprintf(stderr, "checking %u address%s on %d port%s...\n", count, count == 1 ? "" : "es",
+                np, np == 1 ? "" : "s");
+    size_t total = (size_t)count * (size_t)np;
+    Probe *pr = xmalloc(SCAN_BATCH * sizeof *pr);
+    for (size_t at = 0; at < total; at += SCAN_BATCH) {
+        size_t n = total - at < SCAN_BATCH ? total - at : SCAN_BATCH;
+        memset(pr, 0, n * sizeof *pr);
+        for (size_t k = 0; k < n; k++) {
+            size_t idx = at + k;
+            ScanHost *h = &hs[idx / (size_t)np];
+            snprintf(pr[k].name, sizeof pr[k].name, "%s", h->addr);
+            snprintf(pr[k].host, sizeof pr[k].host, "%s", h->addr);
+            pr[k].port = ports[idx % (size_t)np];
+        }
+        inv_probe(pr, n, timeout);
+        for (size_t k = 0; k < n; k++) {
+            ScanHost *h = &hs[(at + k) / (size_t)np];
+            if (pr[k].state == PROBE_UP || pr[k].state == PROBE_CLOSED)
+                h->alive = 1;               /* (refused: something is there) */
+            if (pr[k].state == PROBE_UP && h->nopen < SCAN_PORTS)
+                h->open[h->nopen++] = pr[k].port;
+        }
+    }
+    free(pr);
+    int alive = 0, withopen = 0;
+    ImportSet set = {0};
+    if (c->json)
+        printf("[");
+    for (uint32_t i = 0; i < count; i++) {
+        ScanHost *h = &hs[i];
+        if (!h->alive)
+            continue;
+        if (c->names) {                     /* its name, if the DNS knows it */
+            struct sockaddr_in sa;
+            memset(&sa, 0, sizeof sa);
+            sa.sin_family = AF_INET;
+            inet_pton(AF_INET, h->addr, &sa.sin_addr);
+            if (getnameinfo((struct sockaddr *)&sa, sizeof sa, h->name, sizeof h->name, NULL,
+                            0, NI_NAMEREQD) != 0)
+                h->name[0] = '\0';
+            for (char *q = h->name; *q; q++)    /* (printable, whatever the DNS says) */
+                if ((unsigned char)*q < 0x21 || *q == 0x7f)
+                    *q = '?';
+        }
+        if (c->json) {
+            printf("%s{\"address\":", alive ? "," : "");
+            json_put_str(stdout, h->addr);
+            printf(",\"name\":");
+            if (h->name[0])
+                json_put_str(stdout, h->name);
+            else
+                printf("null");
+            printf(",\"open\":[");
+            for (int k = 0; k < h->nopen; k++)
+                printf("%s{\"port\":%d,\"service\":\"%s\"}", k ? "," : "", h->open[k],
+                       port_service(h->open[k]));
+            printf("]}");
+        } else {
+            Buf line = {0};
+            for (int k = 0; k < h->nopen; k++) {
+                char one[40];
+                const char *sv = port_service(h->open[k]);
+                snprintf(one, sizeof one, "%s%s%s%d", k ? ", " : "", sv, sv[0] ? " " : "",
+                         h->open[k]);
+                buf_adds(&line, one);
+            }
+            printf("%-16s %-28s %s\n", h->addr, h->name[0] ? h->name : "",
+                   line.s ? line.s : "(answers; none of those ports open)");
+            buf_free(&line);
+        }
+        alive++;
+        withopen += h->nopen > 0;
+        const char *proto = NULL;
+        int pport = 0;
+        for (int k = 0; k < h->nopen && !proto; k++)
+            if ((proto = port_session(h->open[k])) != NULL)
+                pport = h->open[k];
+        if (c->add && proto) {
+            const char *nm = h->name[0] && inv_name_ok(h->name) ? h->name : h->addr;
+            ImportHost *ih = inv_add_host(&set, nm);
+            snprintf(ih->folder, sizeof ih->folder, "%s", c->folder ? c->folder : "scan");
+            inv_set(ih, "protocol", proto);
+            inv_set(ih, "host", h->addr);
+            int dflt = !strcmp(proto, "ssh") ? 22 : !strcmp(proto, "telnet") ? 23
+                     : !strcmp(proto, "rdp") ? 3389 : 5900;
+            if (pport != dflt) {
+                char pp[12];
+                snprintf(pp, sizeof pp, "%d", pport);
+                inv_set(ih, "port", pp);
+            }
+        }
+    }
+    if (c->json) {
+        printf("]\n");
+    } else {
+        printf("%d of %u answer, %d with one of those ports open\n", alive, count, withopen);
+        if (alive && !c->add)
+            printf("(--add makes a host note for each with ssh, telnet, rdp or vnc open)\n");
+    }
+    int failed = 0;
+    if (c->add && !c->json) {
+        if (set.len)
+            failed = write_imports(c, v, &set);
+        else
+            printf("nothing to add: no ssh, telnet, rdp or vnc open\n");
+    }
+    inv_import_free(&set);
+    free(hs);
+    return failed ? 1 : 0;
+}
+
+/* --------------------------------------------------------------- snapshot */
+
+/* The snapshot names a host's note gives (snapshot: disk, routes). */
+static void snapshot_names(const Note *n, StrVec *out)
+{
+    const Property *p = props_get(&n->props, "snapshot");
+    if (!p)
+        p = props_get(&n->props, "snapshots");
+    for (size_t i = 0; p && i < p->values.len; i++) {
+        const char *s = p->values.items[i];
+        while (*s) {
+            size_t l = strcspn(s, ", ");
+            if (l) {
+                char *w = xstrndup(s, l);
+                int dup = 0;
+                for (size_t k = 0; k < out->len; k++)
+                    dup |= !strcmp(out->items[k], w);
+                if (!dup)
+                    sv_push(out, w);
+                else
+                    free(w);
+            }
+            s += l;
+            while (*s == ',' || *s == ' ')
+                s++;
+        }
+    }
+}
+
+int cmd_snapshot(const Ctx *c, const Vault *v)
+{
+    const Settings *s = c->set;
+    IdxVec hosts = {0};
+    pick(c, v, c->argc, &hosts);
+    int everything = !c->argc;
+    for (int a = 0; a < c->argc; a++)
+        everything |= !strcmp(c->argv[a], "all");
+    size_t cap = 16, nj = 0;
+    Job *js = xmalloc(cap * sizeof *js);
+    StrVec jname = {0};
+    int skipped = 0;
+    for (size_t i = 0; i < hosts.len; i++) {
+        const Note *n = &v->notes[hosts.items[i]];
+        StrVec names = {0};
+        snapshot_names(n, &names);
+        if (!names.len) {
+            if (!everything)
+                printf("skipped  %s: no snapshots: add snapshot: disk, routes (or another) "
+                       "to its note\n", n->title);
+            skipped++;
+        }
+        for (size_t k = 0; k < names.len; k++) {
+            if (nj == cap) {
+                cap *= 2;
+                js = xrealloc(js, cap * sizeof *js);
+            }
+            Job *j = &js[nj++];
+            memset(j, 0, sizeof *j);
+            j->note = hosts.items[i];
+            j->fd = -1;
+            sv_push(&jname, xstrdup(names.items[k]));
+            Buf scratch = {0};
+            const char *cmd = inv_snapshot_name_ok(names.items[k])
+                              ? inv_snapshot_command(s->snapshot_profiles, names.items[k],
+                                                     &scratch) : NULL;
+            char why[400];
+            if (!cmd) {
+                j->skip = 1;
+                snprintf(why, sizeof why, "no snapshot '%s' (built in: disk, routes, listening, "
+                         "mounts, packages-rpm, packages-deb, ios-routes, ios-interfaces, "
+                         "ios-neighbors; or snapshot_profile in the settings)", names.items[k]);
+                buf_adds(&j->out, why);
+            } else if (job_argv(c, n, cmd, &j->argv, why, sizeof why) != 0) {
+                j->skip = 1;
+                buf_adds(&j->out, why);
+            }
+            buf_free(&scratch);
+        }
+        sv_free(&names);
+    }
+    if (!hosts.len)
+        fprintf(stderr, "cnotes: no host notes to take snapshots of (in %s/)\n", s->ssh_folder);
+    if (c->dry) {
+        for (size_t i = 0; i < nj; i++) {
+            printf("%s %s:", v->notes[js[i].note].title, jname.items[i]);
+            if (js[i].skip)
+                printf(" skipped: %s", js[i].out.s);
+            for (size_t k = 0; k < js[i].argv.len; k++) {
+                Buf q = {0};
+                hosts_shell_quote(&q, js[i].argv.items[k]);
+                printf(" %s", q.s);
+                buf_free(&q);
+            }
+            printf("\n");
+        }
+    } else if (nj) {
+        run_jobs(js, nj, c->jobs > 0 ? c->jobs : 8, c->timeout ? c->timeout : 60);
+    }
+    char when[32], file[32];
+    now_stamp(when, sizeof when, file, sizeof file);
+    int changed = 0, same = 0, failed = 0;
+    for (size_t i = 0; i < nj && !c->dry; i++) {
+        Job *j = &js[i];
+        const Note *n = &v->notes[j->note];
+        const char *name = jname.items[i];
+        if (j->skip) {
+            printf("skipped  %s %s: %s\n", n->title, name, j->out.s);
+            failed++;
+            continue;
+        }
+        if (j->status != 0) {
+            const char *o = j->out.s ? j->out.s : "";
+            printf("failed   %s %s: %s%.*s\n", n->title, name,
+                   j->status == -2 ? "timed out; " : "", (int)strcspn(o, "\n"),
+                   o[0] ? o : "no output");
+            failed++;
+            continue;
+        }
+        char *clean = inv_backup_clean(j->out.s ? j->out.s : "");
+        char *keep = redacted(s, clean, s->backup_redact);
+        free(clean);
+        char key[600], dir[900], rel[1000];
+        backup_key(n, s->ssh_folder, key, sizeof key);
+        inv_snapshot_dir(s->ssh_folder, key, name, dir, sizeof dir);
+        StrVec old = {0};
+        inv_versions(v->root, dir, &old);
+        char *prev = NULL;
+        if (old.len) {
+            Buf pp = {0};
+            buf_adds(&pp, v->root);
+            buf_adds(&pp, "/");
+            buf_adds(&pp, old.items[old.len - 1]);
+            prev = read_file(pp.s);
+            buf_free(&pp);
+        }
+        if (prev && !strcmp(prev, keep)) {
+            printf("same     %s %s\n", n->title, name);
+            same++;
+        } else {
+            snprintf(rel, sizeof rel, "%s/%s.txt", dir, file);
+            Buf path = {0};
+            buf_adds(&path, v->root);
+            buf_adds(&path, "/");
+            buf_adds(&path, rel);
+            cn_mkdir_parents(path.s);
+            if (write_file_atomic(path.s, keep, strlen(keep)) != 0) {
+                printf("failed   %s %s: cannot write %s\n", n->title, name, path.s);
+                failed++;
+            } else {
+                int add = 0, rem = 0;
+                char *d = prev ? inv_diff(prev, keep, "a", "b", 0, &add, &rem) : NULL;
+                free(d);
+                char what[120];
+                if (prev)
+                    snprintf(what, sizeof what, "%s changed: +%d -%d lines", name, add, rem);
+                else
+                    snprintf(what, sizeof what, "%s: the first", name);
+                printf("%-8s %s %s\n", prev ? "changed" : "kept", n->title, what);
+                Buf line = {0};
+                buf_adds(&line, "- ");
+                buf_adds(&line, when);
+                buf_adds(&line, ": ");
+                buf_adds(&line, what);
+                buf_adds(&line, ", [[");
+                buf_adds(&line, rel);
+                buf_adds(&line, "|");
+                buf_adds(&line, file);
+                buf_adds(&line, "]]\n");
+                char *now = note_now(v, j->note);
+                char *with = note_section_line(now, "Snapshots", line.s);
+                write_note(v, n->rel, with);
+                free(now);
+                free(with);
+                buf_free(&line);
+                changed++;
+            }
+            buf_free(&path);
+        }
+        free(prev);
+        free(keep);
+        sv_free(&old);
+    }
+    if (!c->dry)
+        printf("%d changed or new, %d the same, %d failed%s\n", changed, same, failed,
+               skipped ? "; hosts without snapshots left out" : "");
+    for (size_t i = 0; i < nj; i++) {
+        sv_free(&js[i].argv);
+        buf_free(&js[i].out);
+    }
+    free(js);
+    sv_free(&jname);
+    iv_free(&hosts);
+    return failed ? 1 : 0;
+}
+
+int cmd_snapshots(const Ctx *c, const Vault *v)
+{
+    long idx = host_or_fail(c, v, "usage: cnotes snapshots HOST [NAME]\n");
+    if (idx < 0)
+        return 2;
+    const Note *n = &v->notes[idx];
+    char key[600], dir[900];
+    backup_key(n, c->set->ssh_folder, key, sizeof key);
+    StrVec names = {0};
+    if (c->argc >= 2)
+        sv_push(&names, xstrdup(c->argv[1]));
+    else
+        snapshot_names(n, &names);
+    if (!names.len)
+        printf("%s has no snapshots: add snapshot: disk, routes (or another) to its note\n",
+               n->title);
+    for (size_t k = 0; k < names.len; k++) {
+        if (!inv_snapshot_name_ok(names.items[k])) {
+            fprintf(stderr, "cnotes: '%s' is not a snapshot name\n", names.items[k]);
+            continue;
+        }
+        inv_snapshot_dir(c->set->ssh_folder, key, names.items[k], dir, sizeof dir);
+        StrVec b = {0};
+        inv_versions(v->root, dir, &b);
+        printf("%s (%zu kept)\n", names.items[k], b.len);
+        for (size_t i = b.len; i > 0; i--)
+            printf("  %2zu  %s\n", b.len - i + 1, b.items[i - 1]);
+        sv_free(&b);
+    }
+    sv_free(&names);
+    return 0;
+}
+
+int cmd_snapshot_diff(const Ctx *c, const Vault *v)
+{
+    if (c->argc < 2) {
+        fprintf(stderr, "usage: cnotes snapshot-diff HOST NAME [OLD [NEW]]\n"
+                        "  OLD, NEW: 1 the newest, 2 the one before, ... or a date\n");
+        return 2;
+    }
+    long idx = host_or_fail(c, v, "");
+    if (idx < 0)
+        return 2;
+    if (!inv_snapshot_name_ok(c->argv[1])) {
+        fprintf(stderr, "cnotes: '%s' is not a snapshot name\n", c->argv[1]);
+        return 2;
+    }
+    char key[600], dir[900];
+    backup_key(&v->notes[idx], c->set->ssh_folder, key, sizeof key);
+    inv_snapshot_dir(c->set->ssh_folder, key, c->argv[1], dir, sizeof dir);
+    StrVec b = {0};
+    inv_versions(v->root, dir, &b);
+    char what[80];
+    snprintf(what, sizeof what, "%s snapshot", c->argv[1]);
+    int rc = diff_versions(c, v, idx, &b, 2, what, "snapshots");
+    sv_free(&b);
+    return rc;
+}
+
+/* ------------------------------------------------------------------ certs */
+
+/* Runs argv with `in` on its standard input; what it printed into out.
+ * Returns its exit status, or -1. */
+static int run_input(char *const argv[], const char *in, Buf *out)
+{
+    int ip[2], op[2];
+    if (pipe(ip) != 0)
+        return -1;
+    if (pipe(op) != 0) {
+        close(ip[0]);
+        close(ip[1]);
+        return -1;
+    }
+    pid_t pid = fork();
+    if (pid == 0) {
+        dup2(ip[0], 0);
+        dup2(op[1], 1);
+        int null = open("/dev/null", O_WRONLY);
+        if (null >= 0)
+            dup2(null, 2);
+        close(ip[0]);
+        close(ip[1]);
+        close(op[0]);
+        close(op[1]);
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    close(ip[0]);
+    close(op[1]);
+    if (pid < 0) {
+        close(ip[1]);
+        close(op[0]);
+        return -1;
+    }
+    signal(SIGPIPE, SIG_IGN);
+    size_t n = strlen(in), w = 0;
+    while (w < n) {                         /* (a certificate: well under a pipe's room) */
+        ssize_t k = write(ip[1], in + w, n - w);
+        if (k <= 0)
+            break;
+        w += (size_t)k;
+    }
+    close(ip[1]);
+    char chunk[4096];
+    ssize_t got;
+    while ((got = read(op[0], chunk, sizeof chunk)) > 0)
+        if (out->len < 65536)
+            buf_add(out, chunk, (size_t)got);
+    close(op[0]);
+    int st = 0;
+    cn_waitpid(pid, &st);
+    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+/* What a note's cert: property names: 443, 8443, or host:port. */
+static void cert_targets(const Note *n, const char *host, const char *ports, StrVec *out)
+{
+    StrVec words = {0};
+    if (ports) {
+        sv_push(&words, xstrdup(ports));
+    } else {
+        const Property *p = props_get(&n->props, "cert");
+        if (!p)
+            p = props_get(&n->props, "certs");
+        for (size_t i = 0; p && i < p->values.len; i++)
+            sv_push(&words, xstrdup(p->values.items[i]));
+    }
+    for (size_t i = 0; i < words.len; i++) {
+        for (const char *s = words.items[i]; *s; ) {
+            size_t l = strcspn(s, ", ");
+            if (l) {
+                char w[300];
+                snprintf(w, sizeof w, "%.*s", (int)l, s);
+                char t[600];
+                if (strspn(w, "0123456789") == strlen(w))
+                    snprintf(t, sizeof t, "%s:%s", host, w);
+                else if (!strcmp(w, "yes") || !strcmp(w, "true") || !strcmp(w, "https"))
+                    snprintf(t, sizeof t, "%s:443", host);
+                else if (strchr(w, ':'))
+                    snprintf(t, sizeof t, "%s", w);
+                else
+                    snprintf(t, sizeof t, "%s:443", w);
+                sv_push(out, xstrdup(t));
+            }
+            s += l;
+            while (*s == ',' || *s == ' ')
+                s++;
+        }
+    }
+    sv_free(&words);
+}
+
+/* host:port, each part as a host and a port may be (nothing that is an
+ * option, nothing a shell would see: it is an argument of its own). */
+static int cert_target_ok(const char *t, char *host, size_t hn)
+{
+    const char *colon = strrchr(t, ':');
+    if (!colon || colon == t || !colon[1] || strlen(colon + 1) > 5 ||
+        strspn(colon + 1, "0123456789") != strlen(colon + 1) || atoi(colon + 1) < 1 ||
+        atoi(colon + 1) > 65535)
+        return 0;
+    snprintf(host, hn, "%.*s", (int)(colon - t), t);
+    if (host[0] == '[') {                   /* [::1]:443 */
+        size_t l = strlen(host);
+        if (l < 3 || host[l - 1] != ']')
+            return 0;
+        memmove(host, host + 1, l - 2);
+        host[l - 2] = '\0';
+    }
+    if (!host[0] || host[0] == '-')
+        return 0;
+    for (const char *p = host; *p; p++)
+        if (!isalnum((unsigned char)*p) && !strchr(".-_:", *p))
+            return 0;
+    return 1;
+}
+
+/* The renewal task in the host's note: added once per end date; an open
+ * one for an older end date of the same certificate is ticked off. */
+static char *cert_task(const char *text, const char *target, const char *ends,
+                       const char *remind, int *added)
+{
+    Buf want = {0};
+    buf_adds(&want, "Renew the certificate for ");
+    buf_adds(&want, target);
+    buf_adds(&want, ": it ends ");
+    buf_adds(&want, ends);
+    *added = 0;
+    if (strstr(text, want.s)) {
+        buf_free(&want);
+        return xstrdup(text);
+    }
+    Buf b = {0};
+    Buf old = {0};
+    buf_adds(&old, "- [ ] Renew the certificate for ");
+    buf_adds(&old, target);
+    buf_adds(&old, ": it ends ");
+    for (const char *p = text; *p; ) {      /* the old ones: done */
+        const char *e = strchr(p, '\n');
+        size_t l = e ? (size_t)(e - p) + 1 : strlen(p);
+        const char *q = p;
+        while (*q == ' ')
+            q++;
+        if (!strncmp(q, old.s, old.len)) {
+            buf_add(&b, p, (size_t)(q - p));
+            buf_adds(&b, "- [x]");
+            buf_add(&b, q + 5, l - (size_t)(q - p) - 5);
+        } else {
+            buf_add(&b, p, l);
+        }
+        p += l;
+    }
+    if (b.len && b.s[b.len - 1] != '\n')
+        buf_adds(&b, "\n");
+    char *body = buf_take(&b);
+    Buf line = {0};
+    buf_adds(&line, "- [ ] ");
+    buf_adds(&line, want.s);
+    buf_adds(&line, " \xF0\x9F\x93\x85 ");    /* 📅: due then */
+    buf_adds(&line, remind);
+    buf_adds(&line, "\n");
+    char *with = note_section_line(body, "Certificates", line.s);
+    free(body);
+    buf_free(&line);
+    buf_free(&old);
+    buf_free(&want);
+    *added = 1;
+    return with;
+}
+
+int cmd_certs(const Ctx *c, const Vault *v)
+{
+    if (!cn_on_path("openssl")) {
+        fprintf(stderr, "cnotes: certs uses openssl, which is not installed\n");
+        return 1;
+    }
+    int warn_days = c->days > 0 ? c->days : 30;
+    IdxVec hosts = {0};
+    pick(c, v, c->argc, &hosts);
+    size_t cap = 16, nj = 0;
+    Job *js = xmalloc(cap * sizeof *js);
+    StrVec target = {0};
+    int skipped = 0;
+    for (size_t i = 0; i < hosts.len; i++) {
+        const Note *n = &v->notes[hosts.items[i]];
+        HostSession hs;
+        char why[400];
+        const char *host = n->title;
+        if (hosts_session(n, n->title, &hs, why, sizeof why) == 0 && hs.host[0])
+            host = hs.host;
+        StrVec ts = {0};
+        cert_targets(n, host, c->ports, &ts);
+        if (!ts.len)
+            skipped++;
+        for (size_t k = 0; k < ts.len; k++) {
+            if (nj == cap) {
+                cap *= 2;
+                js = xrealloc(js, cap * sizeof *js);
+            }
+            Job *j = &js[nj++];
+            memset(j, 0, sizeof *j);
+            j->note = hosts.items[i];
+            j->fd = -1;
+            sv_push(&target, xstrdup(ts.items[k]));
+            char h[300];
+            if (!cert_target_ok(ts.items[k], h, sizeof h)) {
+                j->skip = 1;
+                buf_adds(&j->out, "not host:port");
+                continue;
+            }
+            sv_push(&j->argv, xstrdup("openssl"));
+            sv_push(&j->argv, xstrdup("s_client"));
+            sv_push(&j->argv, xstrdup("-connect"));
+            sv_push(&j->argv, xstrdup(ts.items[k]));
+            unsigned char tmp[16];
+            if (inet_pton(AF_INET, h, tmp) != 1 && inet_pton(AF_INET6, h, tmp) != 1) {
+                sv_push(&j->argv, xstrdup("-servername"));
+                sv_push(&j->argv, xstrdup(h));
+            }
+        }
+        sv_free(&ts);
+    }
+    if (!nj) {
+        fprintf(stderr, "cnotes: no certificates to check: give a host's note cert: 443 (or "
+                        "443, 8443, or mail.corp:993), or --ports 443\n");
+        free(js);
+        iv_free(&hosts);
+        return hosts.len ? 1 : 2;
+    }
+    run_jobs(js, nj, c->jobs > 0 ? c->jobs : 8, c->timeout ? c->timeout : 15);
+    long long now = (long long)cn_now();
+    int bad = 0, ok = 0;
+    if (c->json)
+        printf("[");
+    for (size_t i = 0; i < nj; i++) {
+        Job *j = &js[i];
+        const Note *n = &v->notes[j->note];
+        char subject[300] = "", issuer[300] = "", ends[16] = "", state[40] = "";
+        long long end = -1, days = 0;
+        char *pem = j->skip ? NULL : inv_cert_pem(j->out.s ? j->out.s : "");
+        if (j->skip) {
+            snprintf(state, sizeof state, "not host:port");
+        } else if (j->status == -2) {
+            snprintf(state, sizeof state, "timed out");
+        } else if (!pem) {
+            snprintf(state, sizeof state, "no certificate (no TLS there?)");
+        } else {
+            char *argv[] = { (char[]){ "openssl" }, (char[]){ "x509" }, (char[]){ "-noout" },
+                             (char[]){ "-enddate" }, (char[]){ "-subject" }, (char[]){ "-issuer" },
+                             NULL };
+            Buf x = {0};
+            if (run_input(argv, pem, &x) == 0 && x.s &&
+                inv_cert_parse(x.s, &end, subject, sizeof subject, issuer, sizeof issuer) == 0) {
+                inv_epoch_date(end, ends, sizeof ends);
+                days = (end - now) / 86400;
+                snprintf(state, sizeof state, end < now ? "EXPIRED" : days < warn_days ? "soon"
+                         : "ok");
+            } else {
+                snprintf(state, sizeof state, "unreadable certificate");
+            }
+            buf_free(&x);
+        }
+        free(pem);
+        int good = !strcmp(state, "ok");
+        bad += !good;
+        ok += good;
+        if (c->json) {
+            printf("%s{\"host\":", i ? "," : "");
+            json_put_str(stdout, n->title);
+            printf(",\"target\":");
+            json_put_str(stdout, target.items[i]);
+            printf(",\"state\":");
+            json_put_str(stdout, state);
+            printf(",\"ends\":");
+            if (ends[0])
+                json_put_str(stdout, ends);
+            else
+                printf("null");
+            printf(",\"days\":");
+            if (ends[0])
+                printf("%lld", days);
+            else
+                printf("null");
+            printf(",\"subject\":");
+            json_put_str(stdout, subject);
+            printf(",\"issuer\":");
+            json_put_str(stdout, issuer);
+            printf("}");
+        } else if (ends[0]) {
+            printf("%-8s %-30s ends %s (%lld day%s)  %s\n", state, target.items[i], ends,
+                   days, days == 1 || days == -1 ? "" : "s", subject);
+        } else {
+            printf("%-8s %-30s %s\n", "failed", target.items[i], state);
+        }
+        if (ends[0] && end >= now && !c->dry) {  /* a task to renew it, a month before */
+            char remind[16];
+            inv_epoch_date(end - (long long)warn_days * 86400, remind, sizeof remind);
+            char *text = note_now(v, j->note);
+            int added;
+            char *with = cert_task(text, target.items[i], ends, remind, &added);
+            if (added)
+                write_note(v, n->rel, with);
+            free(with);
+            free(text);
+        }
+    }
+    if (c->json)
+        printf("]\n");
+    else
+        printf("%d fine, %d to see to (expired, ending within %d days, or not read)%s\n", ok,
+               bad, warn_days, skipped ? "; hosts without cert: left out" : "");
+    for (size_t i = 0; i < nj; i++) {
+        sv_free(&js[i].argv);
+        buf_free(&js[i].out);
+    }
+    free(js);
+    sv_free(&target);
+    iv_free(&hosts);
+    return bad ? 1 : 0;
 }

@@ -134,6 +134,16 @@ static void set_kv(ImportHost *h, const char *key, const char *val)
     sv_push(&h->vals, xstrdup(val));
 }
 
+ImportHost *inv_add_host(ImportSet *s, const char *name)
+{
+    return add_host(s, name);
+}
+
+void inv_set(ImportHost *h, const char *key, const char *val)
+{
+    set_kv(h, key, val);
+}
+
 static const char *get_kv(const ImportHost *h, const char *key)
 {
     for (size_t i = 0; i < h->keys.len; i++)
@@ -1196,6 +1206,19 @@ const char *const INV_PROFILES[] = {
     NULL
 };
 
+const char *const INV_SNAPSHOTS[] = {
+    "disk: df -hP",
+    "routes: ip route",
+    "listening: ss -tlnH",
+    "mounts: findmnt -rn -o TARGET,SOURCE,FSTYPE",
+    "packages-rpm: rpm -qa | sort",
+    "packages-deb: dpkg-query -W",
+    "ios-routes: show ip route",
+    "ios-interfaces: show ip interface brief",
+    "ios-neighbors: show cdp neighbors",
+    NULL
+};
+
 /* The command for `name` in "name: command" lines, or NULL. */
 static const char *profile_in(const char *lines, const char *name, Buf *scratch)
 {
@@ -1240,6 +1263,41 @@ const char *inv_profile_command(const char *profiles, const char *name, Buf *scr
     return c;
 }
 
+const char *inv_snapshot_command(const char *custom, const char *name, Buf *scratch)
+{
+    if (!name || !*name)
+        return NULL;
+    const char *c = profile_in(custom, name, scratch);
+    if (c)
+        return c;
+    Buf all = {0};
+    for (size_t i = 0; INV_SNAPSHOTS[i]; i++) {
+        buf_adds(&all, INV_SNAPSHOTS[i]);
+        buf_adds(&all, "\n");
+    }
+    c = profile_in(all.s, name, scratch);
+    buf_free(&all);
+    return c;
+}
+
+int inv_snapshot_name_ok(const char *name)
+{
+    size_t n = strlen(name);
+    if (n < 1 || n > 40 || name[0] == '-')
+        return 0;
+    for (const char *p = name; *p; p++)
+        if (!islower((unsigned char)*p) && !isdigit((unsigned char)*p) && *p != '-' &&
+            *p != '_')
+            return 0;
+    return 1;
+}
+
+void inv_snapshot_dir(const char *folder, const char *key, const char *name, char *out,
+                      size_t n)
+{
+    snprintf(out, n, "%s%ssnapshots/%s/%s", folder, folder[0] ? "/" : "", key, name);
+}
+
 void inv_backup_dir(const char *folder, const char *name, char *out, size_t n)
 {
     snprintf(out, n, "%s%sconfigs/%s", folder, folder[0] ? "/" : "", name);
@@ -1254,6 +1312,11 @@ void inv_backups(const char *root, const char *folder, const char *name, StrVec 
 {
     char rel[700];
     inv_backup_dir(folder, name, rel, sizeof rel);
+    inv_versions(root, rel, out);
+}
+
+void inv_versions(const char *root, const char *rel, StrVec *out)
+{
     Buf path = {0};
     buf_adds(&path, root);
     buf_adds(&path, "/");
@@ -1551,4 +1614,94 @@ char *inv_diff(const char *ta, const char *tb, const char *name_a, const char *n
     free(b.s);
     free(b.len);
     return buf_take(&o);
+}
+
+/* ------------------------------------------------------------ certificates */
+
+/* Days since 1970-01-01 for a civil date (Howard Hinnant's algorithm). */
+static long long days_from_civil(int y, int m, int d)
+{
+    y -= m <= 2;
+    long long era = (y >= 0 ? y : y - 399) / 400;
+    long long yoe = y - era * 400;
+    long long doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    long long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+char *inv_cert_pem(const char *s)
+{
+    const char *b = strstr(s, "-----BEGIN CERTIFICATE-----");
+    if (!b)
+        return NULL;
+    const char *e = strstr(b, "-----END CERTIFICATE-----");
+    if (!e)
+        return NULL;
+    e += strlen("-----END CERTIFICATE-----");
+    Buf o = {0};
+    buf_add(&o, b, (size_t)(e - b));
+    buf_adds(&o, "\n");
+    return buf_take(&o);
+}
+
+/* "Mar  5 12:00:00 2027 GMT": seconds since 1970, or -1. */
+static long long cert_time(const char *s)
+{
+    static const char *const mon[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug",
+                                       "Sep", "Oct", "Nov", "Dec" };
+    char m[4];
+    int d, h, mi, se, y;
+    if (sscanf(s, "%3s %d %d:%d:%d %d", m, &d, &h, &mi, &se, &y) != 6)
+        return -1;
+    int mo = -1;
+    for (int i = 0; i < 12; i++)
+        if (!strcmp(m, mon[i]))
+            mo = i + 1;
+    if (mo < 0 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 60 || y < 1970 || y > 9999)
+        return -1;
+    return days_from_civil(y, mo, d) * 86400LL + h * 3600 + mi * 60 + se;
+}
+
+/* A value after "key=" on its own line, made printable. */
+static void cert_field(const char *s, const char *key, char *out, size_t n)
+{
+    out[0] = '\0';
+    size_t kl = strlen(key);
+    for (const char *p = s; *p; ) {
+        const char *e = strchr(p, '\n');
+        size_t l = e ? (size_t)(e - p) : strlen(p);
+        if (l > kl && !strncmp(p, key, kl) && p[kl] == '=') {
+            size_t k = 0;
+            for (const char *q = p + kl + 1; q < p + l && k + 1 < n; q++)
+                out[k++] = (unsigned char)*q < 0x20 || *q == 0x7f ? '?' : *q;
+            out[k] = '\0';
+            return;
+        }
+        p += l + (e != NULL);
+    }
+}
+
+int inv_cert_parse(const char *x509, long long *not_after, char *subject, size_t sn,
+                   char *issuer, size_t in)
+{
+    char end[80];
+    cert_field(x509, "notAfter", end, sizeof end);
+    cert_field(x509, "subject", subject, sn);
+    cert_field(x509, "issuer", issuer, in);
+    *not_after = end[0] ? cert_time(end) : -1;
+    return *not_after < 0 ? -1 : 0;
+}
+
+void inv_epoch_date(long long t, char *out, size_t n)
+{
+    long long z = (t >= 0 ? t : t - 86399) / 86400 + 719468;
+    long long era = (z >= 0 ? z : z - 146096) / 146097;
+    long long doe = z - era * 146097;
+    long long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    long long y = yoe + era * 400;
+    long long doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    long long mp = (5 * doy + 2) / 153;
+    long long d = doy - (153 * mp + 2) / 5 + 1;
+    long long m = mp + (mp < 10 ? 3 : -9);
+    snprintf(out, n, "%04lld-%02lld-%02lld", y + (m <= 2), m, d);
 }

@@ -840,6 +840,8 @@ static int run(char *const argv[], Buf *out, int with_err)
     }
     if (pid == 0) {
         int null = open("/dev/null", O_RDWR);
+        if (null < 0)
+            _exit(127);
         dup2(null, 0);
         dup2(out ? fd[1] : null, 1);
         dup2(out && with_err ? fd[1] : null, 2);

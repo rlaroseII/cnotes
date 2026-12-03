@@ -10,6 +10,7 @@
 #include <time.h>
 
 #include "cli.h"
+#include "worklog.h"
 #include "config.h"
 #include "datefmt.h"
 #include "hosts.h"
@@ -71,7 +72,23 @@ static void usage(FILE *f)
           "  backup [HOSTS]            keep each device's configuration (its note's backup\n"
           "                            profile, or --command), when it changed\n"
           "  backups HOST              its kept configurations\n"
-          "  backup-diff HOST [A [B]]  what changed between two (default: the last two)\n"
+          "  backup-diff HOST [A [B]]  what changed between two (default: the last two)\n", f);
+    fputs("  certs [HOSTS]             when each host's TLS certificates end (its note's\n"
+          "                            cert: 443, or --ports 443); a renewal task a month\n"
+          "                            before (--days N)\n"
+          "  snapshot [HOSTS]          keep the output of each host's snapshots (its note's\n"
+          "                            snapshot: disk, routes), when it changed\n"
+          "  snapshots HOST [NAME]     its kept snapshots\n"
+          "  snapshot-diff HOST NAME [A [B]]  what changed in one\n"
+          "  scan NET/PREFIX           which addresses answer, and on which ports (--ports\n"
+          "                            22,3389; --names; --add: host notes for them)\n"
+          "  log TEXT                  a timestamped line in today's note (--ticket ID: and in\n"
+          "                            the ticket's; --spent 20m; --close closes the ticket)\n"
+          "  ticket ID [TITLE]         a ticket's note (made if new) and its summary: its\n"
+          "                            log and time spent (--copy, --close, --reopen)\n"
+          "  tickets                   the open tickets (--all: closed ones too)\n"
+          "  snip [NAME [BLANK=TEXT]]  a canned reply from the snippets folder, its blanks\n"
+          "                            filled in (--copy: to the clipboard); alone: the list\n"
           "  subnet ADDR/PREFIX        network, netmask, broadcast, host range (IPv4 and\n"
           "                            IPv6; ADDR NETMASK works too; --split N: its /N's)\n"
           "  config                    show the settings in effect\n"
@@ -1335,6 +1352,8 @@ static int cmd_config(const Ctx *c)
         { "daily_format", s->daily_format },
         { "daily_template", s->daily_template },
         { "template_folder", s->template_folder },
+        { "ticket_folder", s->ticket_folder },
+        { "snippet_folder", s->snippet_folder },
         { "date_format", s->date_format },
         { "time_format", s->time_format },
         { "new_note_template", s->new_note_template },
@@ -1386,10 +1405,12 @@ static int cmd_config(const Ctx *c)
                    settings_locked(s, rows[i].k) ? "   (set by the policy)" : "");
         }
     }
-    static const char *const multi[] = { "exclude", "ssh_redact", "key", "backup_profile" };
-    for (size_t m = 0; m < 4; m++) {        /* one per line */
+    static const char *const multi[] = { "exclude", "ssh_redact", "key", "backup_profile",
+                                         "snapshot_profile" };
+    for (size_t m = 0; m < 5; m++) {        /* one per line */
         StrVec ex = {0};
-        const char *list = m == 3 ? s->backup_profiles : m == 2 ? s->keys
+        const char *list = m == 4 ? s->snapshot_profiles : m == 3 ? s->backup_profiles
+                         : m == 2 ? s->keys
                          : m ? s->ssh_redact : s->exclude;
         for (const char *p = list; *p; ) {
             const char *e = strchr(p, '\n');
@@ -2308,6 +2329,11 @@ static const struct {
     { "inventory", cmd_inventory }, { "fanout", cmd_fanout },
     { "backup", cmd_backup },     { "backups", cmd_backups },
     { "backup-diff", cmd_backup_diff },
+    { "certs", cmd_certs },
+    { "scan", cmd_scan },         { "snapshot", cmd_snapshot },
+    { "snapshots", cmd_snapshots }, { "snapshot-diff", cmd_snapshot_diff },
+    { "log", cmd_log },           { "ticket", cmd_ticket },
+    { "tickets", cmd_tickets },   { "snip", cmd_snip },
     { "subnet", NULL },                     /* (no vault: run before the settings) */
     { "config", NULL },
     { "setup", NULL },
@@ -2617,6 +2643,10 @@ int main(int argc, char **argv)
     const char *folder_opt = NULL, *command_opt = NULL;
     int jobs = 8, timeout = 0, csv = 0, tsv = 0, update = 0, no_note = 0, dashdash = -1;
     int split = 0;
+    const char *ticket_opt = NULL;
+    int spent = 0, copy = 0, close_t = 0, reopen = 0, add = 0, names = 0;
+    const char *ports_opt = NULL;
+    int days = 0;
     char **pos = calloc((size_t)argc + 1, sizeof *pos);
     int npos = 0;
     if (!pos)
@@ -2668,6 +2698,49 @@ int main(int argc, char **argv)
             csv = 1;
         } else if (!strcmp(a, "--tsv")) {
             tsv = 1;
+        } else if (!strcmp(a, "--ticket")) {
+            if (i + 1 >= argc || !wl_ticket_id_ok(argv[i + 1])) {
+                fprintf(stderr, "cnotes: --ticket needs the ticket's number or id (letters, "
+                        "digits, . _ -)\n");
+                free(pos);
+                return 2;
+            }
+            ticket_opt = argv[++i];
+        } else if (!strcmp(a, "--spent")) {
+            spent = i + 1 < argc ? wl_duration(argv[i + 1]) : -1;
+            if (spent < 0) {
+                fprintf(stderr, "cnotes: --spent needs a time: 20m, 1h, 1h30m, 90 (minutes)\n");
+                free(pos);
+                return 2;
+            }
+            i++;
+        } else if (!strcmp(a, "--ports")) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "cnotes: --ports needs a list (--ports 22,3389)\n");
+                free(pos);
+                return 2;
+            }
+            ports_opt = argv[++i];
+        } else if (!strcmp(a, "--days")) {
+            char *end = NULL;
+            long n = i + 1 < argc ? strtol(argv[i + 1], &end, 10) : 0;
+            if (n < 1 || n > 3650 || !end || *end) {
+                fprintf(stderr, "cnotes: --days needs a number of days (1 to 3650)\n");
+                free(pos);
+                return 2;
+            }
+            days = (int)n;
+            i++;
+        } else if (!strcmp(a, "--add")) {
+            add = 1;
+        } else if (!strcmp(a, "--names")) {
+            names = 1;
+        } else if (!strcmp(a, "--copy")) {
+            copy = 1;
+        } else if (!strcmp(a, "--close")) {
+            close_t = 1;
+        } else if (!strcmp(a, "--reopen")) {
+            reopen = 1;
         } else if (!strcmp(a, "--update")) {
             update = 1;
         } else if (!strcmp(a, "--split")) {
@@ -2876,7 +2949,8 @@ int main(int argc, char **argv)
 
     Ctx c = { root, &set, json, dry, all, scheduled, at, tpl, record, pane, cmd >= 0 ? npos - 1 : 0,
               cmd >= 0 ? pos + 1 : pos, folder_opt, command_opt, jobs, timeout, csv, tsv,
-              update, no_note, dashdash >= 0 && cmd >= 0 ? dashdash - 1 : -1 };
+              update, no_note, dashdash >= 0 && cmd >= 0 ? dashdash - 1 : -1,
+              ticket_opt, spent, copy, close_t, reopen, ports_opt, add, names, days };
     int rc;
     cn_log("cnotes %s: %s, vault %s", VERSION, cmd < 0 ? "the terminal UI" : COMMANDS[cmd].name,
            root ? root : "(none)");

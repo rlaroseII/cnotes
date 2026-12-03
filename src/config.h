@@ -16,7 +16,8 @@ enum { NEW_ROOT, NEW_FOLDER, NEW_CURRENT };
  *      for the keys those files actually contain
  *   5. the system's policy, /etc/cnotes/policy: settings an administrator
  *      fixes; nothing before can change them (Settings.locked lists them)
- * Keys that may be given more than once (exclude, ssh_redact, backup_profile) add up across
+ * Keys that may be given more than once (exclude, ssh_redact, backup_profile,
+ * snapshot_profile) add up across
  * the layers, so a policy can add patterns but nobody can remove one.
  * Folders are stored without leading or trailing '/'; "" is the vault root.
  */
@@ -28,6 +29,8 @@ typedef struct {
     char daily_format[64];       /* moment.js pattern, e.g. YYYY-MM-DD */
     char daily_template[256];    /* template note, "" = none */
     char template_folder[256];
+    char ticket_folder[256];         /* cnotes ticket: one note per ticket */
+    char snippet_folder[256];        /* cnotes snip: canned replies */
     char date_format[64];        /* {{date}} in templates */
     char time_format[64];        /* {{time}} in templates */
     char new_note_template[256]; /* applied to every new note, "" = none */
@@ -62,6 +65,7 @@ typedef struct {
     int  install_offers;        /* setup may offer to install missing programs */
     char ssh_redact[2048];       /* more patterns to hide, one per line */
     char backup_profiles[2048];  /* cnotes backup: "name: command", one per line */
+    char snapshot_profiles[2048];   /* cnotes snapshot: "name: command", one per line */
     int  backup_redact;          /* hide secrets in kept configurations */
     int  host_status;            /* S checks, every minute, which hosts answer */
     int  local_run;              /* ! with no session runs a note's commands here */

@@ -39,11 +39,21 @@ note; and `cnotes backup` keeps each switch's, router's and firewall's
 configuration beside its note whenever it changes, for `cnotes backup-diff`.
 See [the guide](docs/GUIDE.md#your-inventory-hosts-in-bulk).
 
+**For the help desk:** `cnotes log "called Ann"` adds a timestamped line
+to today's note, and with `--ticket 4521 --spent 20m` to the ticket's note
+too; `cnotes ticket 4521 --copy` puts its summary (timeline, time spent)
+on the clipboard for the ticketing system. Snippets are canned replies
+with blanks: `cnotes snip password reset user=jdoe --copy`.
+
 **Network tools:** with no session open, `!` on a code block in a note runs
 it on your own computer (`ping`, `dig`, `traceroute`, `nmap`...), and the
 output lands in the note. `cnotes subnet 10.20.0.0/22` gives the netmask,
 wildcard, broadcast and host range, for IPv4 and IPv6, and `--split 24`
-cuts a network into smaller ones.
+cuts a network into smaller ones. `cnotes scan 10.20.0.0/24 --add` finds
+what answers and makes host notes; `cnotes snapshot` keeps any command's
+output (disk, routes, ...) when it changes; `cnotes certs` warns before
+TLS certificates end; `:runbook` steps through a note's commands and
+records the run.
 
 **New to cnotes?** The [beginner's guide](docs/GUIDE.md) goes from install to a
 set of linked notes in about fifteen minutes.
@@ -180,6 +190,13 @@ new-note boxes, Tab completes tags, operators, folders and file names.
       backup [HOSTS]             keep each device's configuration when it changes
       backups HOST / backup-diff HOST    the kept versions / what changed
       subnet ADDR/PREFIX [--split N]     netmask, broadcast, hosts (IPv4, IPv6)
+      scan NET/PREFIX [--add]    which addresses answer, on which ports
+      snapshot [HOSTS]           keep each host's snapshots (disk, routes...)
+      snapshots HOST / snapshot-diff HOST NAME   the kept ones / what changed
+      certs [HOSTS]              when TLS certificates end; renewal tasks
+      log TEXT [--ticket ID]     a timestamped line in today's (and a ticket's) note
+      ticket ID [TITLE] / tickets   a ticket's note and summary / the open ones
+      snip NAME [BLANK=TEXT]     a canned reply, filled in (--copy)
       config                     settings in effect and where they came from
 Tab completion for bash and zsh (commands, options, note names, tags) is
 installed by `make install`; the scripts are in `contrib/completion/`.

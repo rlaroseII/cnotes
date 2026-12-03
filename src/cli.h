@@ -24,6 +24,16 @@ typedef struct {
     int update;             /* --update: import adds to notes that exist */
     int no_note;            /* --no-note: fanout only prints */
     int dashdash;           /* where -- was, in argv (fanout's command), or -1 */
+    /* the work log, tickets, snippets (cli_work.c) */
+    const char *ticket;     /* --ticket ID: log to that ticket */
+    int spent;              /* --spent: minutes, or 0 */
+    int copy;               /* --copy: to the clipboard, not printed */
+    int close, reopen;      /* --close, --reopen: a ticket */
+    /* scan, snapshot, certs */
+    const char *ports;      /* --ports 22,3389: what scan tries */
+    int add;                /* --add: scan makes host notes for what answers */
+    int names;              /* --names: scan looks up each answering address's name */
+    int days;               /* --days: certs warns this many days before (30) */
 } Ctx;
 
 typedef int (*CmdFn)(const Ctx *c, const Vault *v);
@@ -40,6 +50,17 @@ int cmd_fanout(const Ctx *c, const Vault *v);
 int cmd_backup(const Ctx *c, const Vault *v);
 int cmd_backups(const Ctx *c, const Vault *v);
 int cmd_backup_diff(const Ctx *c, const Vault *v);
+int cmd_scan(const Ctx *c, const Vault *v);
+int cmd_snapshot(const Ctx *c, const Vault *v);
+int cmd_snapshots(const Ctx *c, const Vault *v);
+int cmd_snapshot_diff(const Ctx *c, const Vault *v);
+int cmd_certs(const Ctx *c, const Vault *v);
+
+/* cli_work.c */
+int cmd_log(const Ctx *c, const Vault *v);
+int cmd_ticket(const Ctx *c, const Vault *v);
+int cmd_tickets(const Ctx *c, const Vault *v);
+int cmd_snip(const Ctx *c, const Vault *v);
 
 /* cli_net.c: no vault, no settings; `split`: --split N, or 0 */
 int cmd_subnet(int argc, char **argv, int json, int split);

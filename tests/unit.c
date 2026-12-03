@@ -15,6 +15,7 @@
 #include "inventory.h"
 #include "netcalc.h"
 #include "mdtable.h"
+#include "worklog.h"
 #include "json.h"
 #include "links.h"
 #include "ops.h"
@@ -1780,6 +1781,127 @@ static int mdt_sane(const Buf *d, const IdxVec *m, int width)
     return 1;
 }
 
+static void test_worklog(void)
+{
+    CHECK(wl_ticket_id_ok("4521") && wl_ticket_id_ok("INC0012345") && wl_ticket_id_ok("a.b_c-1") &&
+          !wl_ticket_id_ok("") && !wl_ticket_id_ok("../x") && !wl_ticket_id_ok("-x") &&
+          !wl_ticket_id_ok(".x") && !wl_ticket_id_ok("a b") && !wl_ticket_id_ok("a\"b"),
+          "ticket ids");
+    CHECK(wl_duration("20m") == 20 && wl_duration("1h") == 60 && wl_duration("1h30m") == 90 &&
+          wl_duration("90") == 90 && wl_duration("1.5h") == 90 && wl_duration("1 h 30 min") == 90 &&
+          wl_duration("20 min") == 20 && wl_duration("") < 0 && wl_duration("x") < 0 &&
+          wl_duration("0") < 0 && wl_duration("-5m") < 0 && wl_duration("1h30") < 0 &&
+          wl_duration("99999999h") < 0, "durations");
+    char d[40];
+    wl_duration_str(20, d, sizeof d);
+    CHECK(!strcmp(d, "20 min"), "%s", d);
+    wl_duration_str(90, d, sizeof d);
+    CHECK(!strcmp(d, "1 h 30 min"), "%s", d);
+    wl_duration_str(120, d, sizeof d);
+    CHECK(!strcmp(d, "2 h"), "%s", d);
+
+    char *t = wl_add_line("# Day\n\nNotes.\n", "- 09:00 a");
+    CHECK(!strcmp(t, "# Day\n\nNotes.\n\n## Log\n- 09:00 a\n"), "a Log section made: %s", t);
+    char *t2 = wl_add_line(t, "- 09:30 b");
+    CHECK(!strcmp(t2, "# Day\n\nNotes.\n\n## Log\n- 09:00 a\n- 09:30 b\n"), "added: %s", t2);
+    free(t);
+    free(t2);
+    t = wl_add_line("## Log\n- 1\n\n## Later\ntext\n", "- 2");
+    CHECK(!strcmp(t, "## Log\n- 1\n- 2\n\n## Later\ntext\n"), "before the next heading: %s", t);
+    free(t);
+    t = wl_add_line("```\n## Log\n```\n", "- x");
+    CHECK(!strcmp(t, "```\n## Log\n```\n\n## Log\n- x\n"), "a Log in a fence is not one: %s", t);
+    free(t);
+    t = wl_add_line("# T\n### log\n- a", "- b");
+    CHECK(!strcmp(t, "# T\n### log\n- a\n- b\n"), "any level, any case, no last newline: %s", t);
+    free(t);
+    t = wl_add_line("~~~~\ncode\n```\n", "- a");
+    CHECK(!strcmp(t, "~~~~\ncode\n```\n~~~~\n\n## Log\n- a\n"), "an open fence is closed first: %s",
+          t);
+    free(t);
+    t = wl_add_line("", "- a");
+    CHECK(!strcmp(t, "## Log\n- a\n"), "an empty note: %s", t);
+    free(t);
+
+    Buf b = {0};
+    wl_line(&b, 0, 1, 20, "fixed\nit");
+    CHECK(strstr(b.s, "(20 min) fixed it") && b.s[0] == '-', "a line: %s", b.s);
+    buf_free(&b);
+
+    t = wl_ticket_note("4521", "Printer\nB12", 0);
+    CHECK(strstr(t, "ticket: \"4521\"\nstatus: open\nopened: ") && strstr(t, "# 4521: Printer B12\n") &&
+          strstr(t, "## Log\n"), "ticket note: %s", t);
+    free(t);
+
+    WlEntries e = {0};
+    wl_entries("x\n## Log\n- 2026-12-03 09:14 (20 min) one\n- 14:02 two\n* (1 h) three\nplain\n"
+               "## Next\n- not\n", &e);
+    CHECK(e.len == 3 && !strcmp(e.items[0].when, "2026-12-03 09:14") && e.items[0].minutes == 20 &&
+          !strcmp(e.items[0].text, "one") && !strcmp(e.items[1].when, "14:02") &&
+          e.items[1].minutes == 0 && !strcmp(e.items[1].text, "two") &&
+          e.items[2].minutes == 60 && !strcmp(e.items[2].text, "three"), "entries: %zu", e.len);
+    wl_entries_free(&e);
+
+    wl_entries("## Log\n- 2026-12-03\n09:14 x\n- 14:0\n", &e);    /* (a date cut by a line end) */
+    CHECK(e.len == 2 && !e.items[0].when[0] && !strcmp(e.items[0].text, "2026-12-03") &&
+          !strcmp(e.items[1].text, "14:0"), "lines cut short: %zu", e.len);
+    wl_entries_free(&e);
+
+    StrVec bl = {0};
+    snip_blanks("Hi {{user}}, {{ user }} {{date}} {{title}} {{time:HH}} {{ticket}} {{}} {{a\nb}}", &bl);
+    CHECK(bl.len == 2 && !strcmp(bl.items[0], "user") && !strcmp(bl.items[1], "ticket"),
+          "blanks: %zu", bl.len);
+    sv_free(&bl);
+    Settings set;
+    memset(&set, 0, sizeof set);
+    snprintf(set.date_format, sizeof set.date_format, "YYYY-MM-DD");
+    snprintf(set.time_format, sizeof set.time_format, "HH:mm");
+    StrVec names = {0}, values = {0}, missing = {0};
+    sv_push(&names, xstrdup("USER"));
+    sv_push(&values, xstrdup("jdoe {{date}}"));
+    char *f = snip_fill("Hi {{user}} on {{date}} re {{title}}: {{ticket}} {{ticket}}", &names,
+                        &values, "Reset", 0, &set, &missing);
+    CHECK(!strncmp(f, "Hi jdoe {{date}} on 19", 21) && strstr(f, "re Reset: {{ticket}} {{ticket}}") &&
+          missing.len == 1 && !strcmp(missing.items[0], "ticket"), "fill: %s", f);
+    free(f);
+    sv_free(&names);
+    sv_free(&values);
+    sv_free(&missing);
+}
+
+static void test_certs(void)
+{
+    long long end;
+    char sub[200], iss[200];
+    CHECK(inv_cert_parse("notAfter=Mar  5 12:00:00 2027 GMT\nsubject=CN = web01\nissuer=C = US, "
+                         "O = Let's Encrypt, CN = R3\n", &end, sub, sizeof sub, iss, sizeof iss) == 0
+          && !strcmp(sub, "CN = web01") && strstr(iss, "CN = R3"), "parse");
+    char date[16];
+    inv_epoch_date(end, date, sizeof date);
+    CHECK(!strcmp(date, "2027-03-05") && end == 1804248000LL, "%s %lld", date, end);
+    inv_epoch_date(0, date, sizeof date);
+    CHECK(!strcmp(date, "1970-01-01"), "%s", date);
+    inv_epoch_date(951782400LL, date, sizeof date);       /* 2000-02-29 */
+    CHECK(!strcmp(date, "2000-02-29"), "%s", date);
+    CHECK(inv_cert_parse("subject=x\n", &end, sub, sizeof sub, iss, sizeof iss) != 0 &&
+          inv_cert_parse("notAfter=Foo 5 12:00:00 2027 GMT\n", &end, sub, sizeof sub, iss,
+                         sizeof iss) != 0, "no or bad end date");
+    char *pem = inv_cert_pem("junk\n-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----\n"
+                             "-----BEGIN CERTIFICATE-----\nBBB\n");
+    CHECK(pem && !strcmp(pem, "-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----\n"),
+          "the first PEM");
+    free(pem);
+    CHECK(!inv_cert_pem("-----BEGIN CERTIFICATE-----\nAAA\n"), "an unfinished PEM");
+    CHECK(inv_snapshot_name_ok("disk") && inv_snapshot_name_ok("ios-routes") &&
+          !inv_snapshot_name_ok("../x") && !inv_snapshot_name_ok("Disk") &&
+          !inv_snapshot_name_ok("") && !inv_snapshot_name_ok("-x"), "snapshot names");
+    Buf sc = {0};
+    CHECK(!strcmp(inv_snapshot_command("ntp: chronyc sources\n", "ntp", &sc), "chronyc sources") &&
+          !strcmp(inv_snapshot_command("", "disk", &sc), "df -hP") &&
+          !inv_snapshot_command("", "nope", &sc), "snapshot commands");
+    buf_free(&sc);
+}
+
 static void test_mdtable(void)
 {
     Buf d;
@@ -2255,6 +2377,8 @@ int main(void)
     test_inventory();
     test_netcalc();
     test_mdtable();
+    test_worklog();
+    test_certs();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

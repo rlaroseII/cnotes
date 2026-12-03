@@ -92,6 +92,15 @@ _cnotes() {
     'backups:a host'"'"'s kept configurations'
     'backup-diff:what changed in a host'"'"'s configuration'
     'subnet:a network'"'"'s mask, broadcast and hosts (IPv4, IPv6)'
+    'log:a timestamped line in today'"'"'s note (and a ticket'"'"'s)'
+    'ticket:a ticket'"'"'s note and its summary'
+    'tickets:the open tickets'
+    'snip:a canned reply, its blanks filled in'
+    'scan:which addresses answer, and on which ports'
+    'snapshot:keep each host'"'"'s snapshots when they change'
+    'snapshots:a host'"'"'s kept snapshots'
+    'snapshot-diff:what changed in a snapshot'
+    'certs:when each host'"'"'s TLS certificates end'
     'config:settings in effect'
     'setup:first-time setup, or --check the programs each feature needs'
     'tutorial:15 short lessons in a practice vault'
@@ -157,6 +166,26 @@ _cnotes() {
         subnet)
           _arguments '--split[list its subnets of this prefix]:prefix length: ' \
             '--json[machine-readable output]' '*:address/prefix: ' ;;
+        log)
+          _arguments $common '--ticket[log to this ticket too]:ticket id: ' \
+            '--spent[time spent]:time (20m, 1h30m): ' '--close[close the ticket]' '*:text: ' ;;
+        ticket)
+          _arguments $common '--copy[the summary to the clipboard]' '--close[close it]' \
+            '--reopen[open it again]' '1:ticket id: ' '*:title: ' ;;
+        tickets)
+          _arguments $common '--all[closed ones too]' ;;
+        snip)
+          _arguments $common '--copy[to the clipboard]' '*:snippet or BLANK=TEXT: ' ;;
+        scan)
+          _arguments $common '--ports[ports to try]:ports (22,3389): ' \
+            '--names[look up names]' '--add[make host notes]' '--folder[for --add]:folder: ' \
+            '--timeout[seconds]:seconds: ' '1:network/prefix: ' ;;
+        snapshot|certs)
+          _arguments $common '--jobs[at once]:number: ' '--timeout[seconds]:seconds: ' \
+            '--ports[certs: ports]:ports: ' '--days[certs: warn this many days before]:days: ' \
+            '--dry-run[show what would run]' '*:host, folder or #tag:_cnotes_hosts' ;;
+        snapshots|snapshot-diff)
+          _arguments $common '1:host:_cnotes_hosts' '2:snapshot name: ' ;;
         ssh|connect)
           _arguments $common '(--no-record)--record[record the session]' \
             '(--record)--no-record[do not record it]' '--dry-run[show what would run]' \

@@ -428,6 +428,84 @@ lists its subnets of prefix
 .B \-\-json
 gives one object per network. Needs no vault.
 .TP
+.B log \fItext\fP \fR[\fP\-\-ticket \fIid\fP\fR] [\fP\-\-spent \fItime\fP\fR] [\fP\-\-close\fR]\fP
+Adds "- HH:MM text" to today's daily note, under a
+.B ## Log
+heading (made if there is none). With
+.BR \-\-ticket ,
+the line (with the date) also goes in that ticket's note, which is made
+if new, and the day's line links it.
+.B \-\-spent
+takes 20m, 1h, 1h30m or minutes, and is added up in the ticket's summary.
+.B \-\-close
+closes the ticket.
+.TP
+.B ticket \fIid\fP \fR[\fP\fItitle\fP\fR]\fP
+The ticket's note in the
+.B ticket_folder
+(made if new, with the title), and its summary: status, when it was
+opened and closed, its log and the time spent.
+.B \-\-copy
+puts the summary on the clipboard;
+.BR \-\-close ,
+.B \-\-reopen
+change its status.
+.B \-\-json
+for scripts. An id is letters, digits, . _ and \-.
+.TP
+.B tickets
+The open tickets
+.RB ( \-\-all :
+closed ones too).
+.TP
+.B snip \fR[\fP\fIname\fP \fR[\fP\fIblank\fP\fB=\fP\fItext\fP ...\fR]]\fP
+A note in the
+.B snippet_folder
+with its
+.BI {{ blank }}
+filled in (and {{date}}, {{time}}, {{title}} as in templates); printed,
+or with
+.B \-\-copy
+put on the clipboard. A blank not given is asked for at a terminal, and
+is an error otherwise. Alone: every snippet and its blanks.
+.TP
+.B scan \fInetwork\fP\fB/\fP\fIprefix\fP
+Tries every address of an IPv4 network (a /16 at most) on
+.B \-\-ports
+(22, 23, 80, 443, 3389, 5900 by default), all at once, and lists those
+that answer.
+.B \-\-names
+looks up their names;
+.B \-\-add
+makes a host note (in
+.BR \-\-folder ,
+or scan) for each with ssh, telnet, RDP or VNC open.
+.TP
+.B snapshot \fR[\fP\fIhosts\fP\fR]\fP
+Runs the snapshots a host's note names
+.RB ( "snapshot: disk, routes" )
+over ssh, and keeps each output in hosts/snapshots/ when it changed, with a
+line in the note. Built in: disk, routes, listening, mounts, packages\-rpm,
+packages\-deb, ios\-routes, ios\-interfaces, ios\-neighbors; more with
+.BR snapshot_profile .
+.TP
+.B snapshots \fIhost\fP \fR[\fP\fIname\fP\fR]\fP, \fBsnapshot\-diff\fP \fIhost\fP \fIname\fP \fR[\fP\fIold\fP \fR[\fP\fInew\fP\fR]]\fP
+The kept ones; what changed between two (by default the two newest).
+.TP
+.B certs \fR[\fP\fIhosts\fP\fR]\fP
+Asks each TLS port a host's note names
+.RB ( "cert: 443, 8443" ,
+or
+.IR host : port ;
+or
+.BR \-\-ports )
+for its certificate, with
+.BR openssl (1),
+and says when it ends: ok, soon (within
+.B \-\-days
+30) or EXPIRED. Adds a renewal task to the note, due a month before it
+ends. Exits 1 if any is not ok.
+.TP
 .B config
 Shows the settings in effect.
 .TP
@@ -562,6 +640,15 @@ says (default on).
 The Sessions view checks every minute which hosts answer (default on;
 .B off
 makes no connections).
+.TP
+.BR ticket_folder ", " snippet_folder
+Where tickets (tickets) and snippets (snippets) are kept.
+.TP
+.B snapshot_profile
+.I name: command
+adds a snapshot a host's note may name
+.RB ( "snapshot_profile = ntp: chronyc sources" );
+may be given more than once.
 .TP
 .B local_run
 With no session open,
@@ -888,6 +975,16 @@ the vault's folder, with the terminal (Ctrl-C stops a command); its output,
 with secrets hidden, is added to the end of the note under a dated heading.
 .B local_run = off
 turns that off.
+.B :runbook
+steps through the note's
+.B ```sh
+blocks one at a time:
+.B y
+runs a step,
+.B s
+skips it,
+.B Esc
+stops; the run is recorded at the end of the note.
 .TP
 .B e n N d R D r q
 Edit, new note, new note from a template, daily note, rename, delete (asks

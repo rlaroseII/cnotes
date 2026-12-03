@@ -28,6 +28,9 @@ COMMANDS = [
     ("status", ["status"]), ("inventory", ["inventory"]),
     ("subnet", ["subnet", "10.0.0.0/22", "2001:db8::/64"]),
     ("subnet --split", ["subnet", "10.0.0.0/22", "--split", "24"]),
+    ("log", ["log", "--ticket", "77", "--spent", "5m", "shape"]),
+    ("ticket", ["ticket", "77"]), ("tickets", ["tickets", "--all"]),
+    ("snip", ["snip"]),
 ]
 
 def kind(v):

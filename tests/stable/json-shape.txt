@@ -107,6 +107,8 @@ config: .protocols string
 config: .rdp_command string
 config: .remind_at string
 config: .serial_command string
+config: .snapshot_profile array
+config: .snippet_folder string
 config: .ssh_capture string
 config: .ssh_command string
 config: .ssh_folder string
@@ -119,6 +121,7 @@ config: .system_config string
 config: .telnet_command string
 config: .template_folder string
 config: .theme string
+config: .ticket_folder string
 config: .time_format string
 config: .vault string
 config: .vnc_command string
@@ -223,3 +226,34 @@ subnet --split: [].subnets_total string
 subnet --split: [].usable string
 subnet --split: [].version number
 subnet --split: [].wildcard string
+log: . object
+log: .daily string
+log: .ticket string
+ticket: . object
+ticket: .closed null
+ticket: .entries array
+ticket: .entries[] object
+ticket: .entries[].minutes number
+ticket: .entries[].text string
+ticket: .entries[].when string
+ticket: .id string
+ticket: .minutes number
+ticket: .opened string
+ticket: .path string
+ticket: .status string
+ticket: .title string
+tickets: . array
+tickets: [] object
+tickets: [].closed null
+tickets: [].entries array
+tickets: [].entries[] object
+tickets: [].entries[].minutes number
+tickets: [].entries[].text string
+tickets: [].entries[].when string
+tickets: [].id string
+tickets: [].minutes number
+tickets: [].opened string
+tickets: [].path string
+tickets: [].status string
+tickets: [].title string
+snip: . array

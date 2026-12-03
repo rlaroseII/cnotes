@@ -28,7 +28,7 @@
 
 enum { FOCUS_LIST, FOCUS_PREVIEW, FOCUS_BACK, FOCUS_LINKS, FOCUS_COUNT };
 enum { MODE_NORMAL, MODE_SEARCH, MODE_NEW, MODE_RENAME, MODE_PICK, MODE_SWITCH,
-       MODE_HELP, MODE_DELETE, MODE_AGENDA, MODE_GOTO, MODE_RUN, MODE_MENU };
+       MODE_HELP, MODE_DELETE, MODE_AGENDA, MODE_GOTO, MODE_RUN, MODE_MENU, MODE_RUNBOOK };
 
 /* A choice in the right-click menu: what it says, and the key it presses. */
 typedef struct {
@@ -133,6 +133,14 @@ typedef struct {
     long ylinked;           /* Y just copied this note's link (index + 1): Y again, its path */
     StrVec run;             /* !: commands waiting for a yes */
     int run_local;          /* ...to run on this computer (no session open) */
+    char run_state[300];    /* how the last ! ended: "exit 0", "stopped", "sent" */
+    /* :runbook: the note's code blocks, one step at a time */
+    StrVec *rb_steps;       /* each step's commands */
+    size_t rb_n, rb_at;
+    StrVec rb_log;          /* the run's record, a line per step */
+    long long rb_t0;
+    char rb_rel[512], rb_where[300];
+    int rb_done, rb_skipped;
     int help_top;           /* ?: the first row shown */
     int help_rows, help_page; /*  how many rows it has (wrapped), and fit on screen */
     int ment_due;             /* unlinked mentions not yet found for this note */
@@ -330,6 +338,11 @@ int no_session(App *a, const char *what);
 void capture_screen(App *a);
 void ask_run(App *a);
 void run_commands(App *a);
+/* :runbook: steps through the note's code blocks; y runs one, s skips it,
+ * Esc stops; the run is recorded at the end of the note. */
+void runbook_start(App *a);
+void runbook_key(App *a, int ch);
+void runbook_free(App *a);
 
 /* ui_mouse.c */
 void mouse_copy(App *a);

@@ -20,6 +20,7 @@
 #include "inventory.h"
 #include "netcalc.h"
 #include "mdtable.h"
+#include "worklog.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -67,6 +68,10 @@ static const char *const SEEDS[] = {
     "10.20.1.5 255.255.252.0", "2001:db8::1/48 64", "192.168.1.0/31", "0.0.0.0/0 /32",
     "| Key | Does |\n|---|:-:|\n| `j` | move \\| go |\n| [[A\\|b]] | a long cell that wraps |\n\n"
     "a | b\n--: | :--\n\xE6\x97\xA5\xE6\x9C\xAC | x\n```\n|a|b|\n|-|-|\n```\n",
+    "# Day\n\n## Log\n- 2026-12-03 09:14 (20 min) one\n- 14:02 two\n* (1 h 30 min) x\n\n## Next\n"
+    "Hi {{user}}, {{ ticket }} {{date}} {{time:HH}} {{title}}\n",
+    "notAfter=Mar  5 12:00:00 2027 GMT\nsubject=CN = a\nissuer=CN = b\n"
+    "-----BEGIN CERTIFICATE-----\nAA\n-----END CERTIFICATE-----\n",
 };
 #define NSEEDS (sizeof SEEDS / sizeof SEEDS[0])
 
@@ -231,6 +236,46 @@ static void run_tables(const char *t)
         buf_free(&d);
         iv_free(&m);
     }
+}
+
+/* The work log, snippets and certificate parsing on any text. */
+static void run_worklog(const char *t)
+{
+    char *x = wl_add_line(t, "- 09:00 fuzz");
+    WlEntries e = {0};
+    wl_entries(x, &e);
+    int found = 0;
+    for (size_t i = 0; i < e.len; i++)
+        found |= !strcmp(e.items[i].text, "fuzz");
+    if (!found)
+        abort();                            /* (the line added is not read back) */
+    wl_entries_free(&e);
+    free(x);
+    wl_entries(t, &e);
+    wl_entries_free(&e);
+    char w[64];
+    snprintf(w, sizeof w, "%.20s", t);
+    wl_duration(w);
+    wl_ticket_id_ok(w);
+    StrVec b = {0}, names = {0}, values = {0}, missing = {0};
+    snip_blanks(t, &b);
+    for (size_t i = 0; i < b.len && i < 3; i++) {
+        sv_push(&names, xstrdup(b.items[i]));
+        sv_push(&values, xstrdup("{{v}}"));
+    }
+    Settings set;
+    memset(&set, 0, sizeof set);
+    snprintf(set.date_format, sizeof set.date_format, "YYYY-MM-DD");
+    snprintf(set.time_format, sizeof set.time_format, "HH:mm");
+    free(snip_fill(t, &names, &values, "T", 0, &set, &missing));
+    sv_free(&b);
+    sv_free(&names);
+    sv_free(&values);
+    sv_free(&missing);
+    long long end;
+    char sub[100], iss[100];
+    inv_cert_parse(t, &end, sub, sizeof sub, iss, sizeof iss);
+    free(inv_cert_pem(t));
 }
 
 /* The subnet calculator on the first words of any text. */
@@ -524,6 +569,7 @@ int main(int argc, char **argv)
         run_inventory(a.s, b.s);
         run_netcalc(a.s);
         run_tables(a.s);
+        run_worklog(a.s);
         put(dir, "A.md", a.s);
         put(dir, "B.md", b.s);
         char q[64];

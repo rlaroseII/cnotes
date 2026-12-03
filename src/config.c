@@ -39,6 +39,8 @@ void settings_defaults(Settings *s)
     s->protocols = 0x1f;                    /* ssh, telnet, serial, rdp, vnc */
     COPY(s->daily_format, "YYYY-MM-DD");
     COPY(s->template_folder, "templates");
+    COPY(s->ticket_folder, "tickets");
+    COPY(s->snippet_folder, "snippets");
     COPY(s->date_format, "YYYY-MM-DD");
     COPY(s->time_format, "HH:mm");
     s->new_location = NEW_ROOT;
@@ -166,6 +168,8 @@ static int set_key(Settings *s, const char *k, const char *v)
         { "daily_format",      s->daily_format,      sizeof s->daily_format, 0 },
         { "daily_template",    s->daily_template,    sizeof s->daily_template, 1 },
         { "template_folder",   s->template_folder,   sizeof s->template_folder, 1 },
+        { "ticket_folder",     s->ticket_folder,     sizeof s->ticket_folder, 1 },
+        { "snippet_folder",    s->snippet_folder,    sizeof s->snippet_folder, 1 },
         { "date_format",       s->date_format,       sizeof s->date_format, 0 },
         { "time_format",       s->time_format,       sizeof s->time_format, 0 },
         { "new_note_template", s->new_note_template, sizeof s->new_note_template, 1 },
@@ -237,6 +241,12 @@ static int set_key(Settings *s, const char *k, const char *v)
         if (!colon || colon == v || !colon[1])
             return -10;
         return add_line(s->backup_profiles, sizeof s->backup_profiles, v);
+    }
+    if (!strcmp(k, "snapshot_profile")) {   /* may be given more than once */
+        const char *colon = strchr(v, ':');
+        if (!colon || colon == v || !colon[1])
+            return -10;
+        return add_line(s->snapshot_profiles, sizeof s->snapshot_profiles, v);
     }
     if (!strcmp(k, "backup_redact"))
         return set_bool(&s->backup_redact, v);
@@ -443,6 +453,10 @@ static int read_settings_file(Settings *s, const char *path, int must, char *key
         } else if (r == -10 && !strcmp(k, "backup_profile")) {
             snprintf(err, errlen, "%s:%d: backup_profile is NAME: COMMAND "
                      "(backup_profile = ios: show running-config)", path, line);
+            rc = -1;
+        } else if (r == -10 && !strcmp(k, "snapshot_profile")) {
+            snprintf(err, errlen, "%s:%d: snapshot_profile is NAME: COMMAND "
+                     "(snapshot_profile = ntp: chronyc sources)", path, line);
             rc = -1;
         } else if (r == -10) {
             snprintf(err, errlen, "%s:%d: %s must be default, colorblind or mono", path, line, k);

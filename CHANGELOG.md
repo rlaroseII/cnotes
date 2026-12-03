@@ -4,6 +4,37 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added (the help desk, and more network tools)
+- `cnotes log TEXT`: a timestamped line in today's note under `## Log`;
+  `--ticket ID` puts it in the ticket's note too (the day's line links
+  it), `--spent 20m` records the time it took, `--close` closes the
+  ticket. `:log` inside cnotes, to the ticket on screen.
+- `cnotes ticket ID [TITLE]`: a note per ticket (`ticket_folder`), and its
+  summary (status, log, time spent) to read or, with `--copy`, to paste
+  into the ticketing system; `--close`, `--reopen`, `--json`.
+  `cnotes tickets` lists the open ones.
+- `cnotes snip NAME BLANK=TEXT`: canned replies from the snippets folder
+  (`snippet_folder`) with `{{blanks}}` filled in (asked for at a terminal
+  if left out), printed or copied (`--copy`); `:snip` copies.
+- `cnotes scan NET/PREFIX`: every address at once, on the usual ports or
+  `--ports`; `--names`; `--add` makes host notes for what has ssh, telnet,
+  RDP or VNC open.
+- `cnotes snapshot`, `snapshots`, `snapshot-diff`: any command's output,
+  kept when it changes, like configuration backups. A note names them
+  (`snapshot: disk, routes`); the commands are built in or
+  `snapshot_profile` settings.
+- `cnotes certs`: when each TLS certificate a note names (`cert: 443`)
+  ends, via openssl; a renewal task a month before; exit 1 when any is
+  expired or ending soon (`--days`).
+- `:runbook`: steps through a note's ```` ```sh ```` blocks, one at a time
+  (y run, s skip, Esc stop), on this computer or in the session beside
+  it, and records the run in the note.
+- The clipboard code is shared by the UI and the command line (clip.c).
+
+### Fixed
+- A log line cut short in a note (a date at the end of a line) could
+  make the work log read past it (found by the fuzzer before release).
+
 ### Changed (the tutorial walks you through)
 - Each lesson opens with a card (what it is about, what it practises) and
   ends with one (what you practised, its chapter, what is next), and

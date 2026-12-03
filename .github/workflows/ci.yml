@@ -49,6 +49,8 @@ jobs:
         run: python3 tests/test_inventory.py
       - name: Network tools (sanitizers on)
         run: python3 tests/test_nettools.py
+      - name: The help desk and network tools (sanitizers on)
+        run: python3 tests/test_helpdesk.py
       - name: The practice vault matches the guide
         run: python3 tools/tutorial_vault.py --check
       - name: Fuzz the parsers (sanitizers on)
@@ -162,6 +164,8 @@ jobs:
         run: python3 tests/test_inventory.py
       - name: Network tools (sanitizers on)
         run: python3 tests/test_nettools.py
+      - name: The help desk and network tools (sanitizers on)
+        run: python3 tests/test_helpdesk.py
       - name: The practice vault matches the guide
         run: python3 tools/tutorial_vault.py --check
       - name: Fuzz the parsers (sanitizers on)

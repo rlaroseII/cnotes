@@ -102,6 +102,7 @@ static void app_free(App *a)
     sv_free(&a->undo_rel);
     sv_free(&a->undo_as);
     sv_free(&a->run);
+    runbook_free(a);
     trash_free(&a->trash);
     buf_free(&a->trashtext);
     iv_free(&a->sw);
@@ -309,6 +310,9 @@ static int dispatch_key(App *a, int ch)
         else
             snprintf(a->msg, sizeof a->msg, "not deleted");
         a->purging = 0;
+        break;
+    case MODE_RUNBOOK:
+        runbook_key(a, ch);
         break;
     case MODE_RUN:
         a->mode = MODE_NORMAL;

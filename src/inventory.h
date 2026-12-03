@@ -44,6 +44,11 @@ void inv_import_free(ImportSet *s);
 
 /* Is `name` usable as a host note's name: letters, digits, . _ - @ and
  * spaces, not starting with . or -, at most 200 bytes? */
+/* A host for the set (made if new; one per name), and a property on it
+ * (key and value both non-empty, or nothing). For imports made in code. */
+ImportHost *inv_add_host(ImportSet *s, const char *name);
+void inv_set(ImportHost *h, const char *key, const char *val);
+
 int inv_name_ok(const char *name);
 /* A folder under the hosts folder: names as above, joined by /. */
 int inv_folder_ok(const char *folder);
@@ -94,8 +99,8 @@ void inv_seen_set(StrVec *names, StrVec *times, const char *name, long long t);
 
 /* The command a backup profile runs: `profiles` (backup_profile settings,
  * "name: command" per line) first, then the built-in ones (ios, iosxe,
- * nxos, eos, asa: show running-config; junos; fortios; mikrotik; panos;
- * linux). NULL if there is none by that name. */
+ * nxos, eos, asa, aruba: show running-config; junos; fortios; mikrotik).
+ * NULL if there is none by that name. */
 const char *inv_profile_command(const char *profiles, const char *name, Buf *scratch);
 /* The built-in profiles, for listing. */
 extern const char *const INV_PROFILES[];
@@ -107,6 +112,22 @@ extern const char *const INV_PROFILES[];
 void inv_backups(const char *root, const char *folder, const char *key, StrVec *out);
 /* The folder they go in (vault-relative). */
 void inv_backup_dir(const char *folder, const char *key, char *out, size_t n);
+/* The kept versions in a folder (vault-relative), YYYY-MM-DD_HHMMSS.txt,
+ * oldest first. */
+void inv_versions(const char *root, const char *rel_dir, StrVec *out);
+
+/* --- snapshots: any command's output, kept when it changes --------------- */
+
+/* The command a snapshot runs: `custom` (snapshot_profile settings) first,
+ * then the built-in ones (disk, routes, listening, mounts, packages-rpm,
+ * packages-deb, ios-routes, ios-interfaces, ios-neighbors). NULL if none. */
+const char *inv_snapshot_command(const char *custom, const char *name, Buf *scratch);
+extern const char *const INV_SNAPSHOTS[];
+/* A snapshot's name: a-z 0-9 - _, 1 to 40 (it names a folder). */
+int inv_snapshot_name_ok(const char *name);
+/* Where a host's snapshots called `name` go: hosts/snapshots/KEY/NAME. */
+void inv_snapshot_dir(const char *folder, const char *key, const char *name, char *out,
+                      size_t n);
 
 /* Text as it should be kept: \r\n made \n, trailing spaces and the
  * prompt-like last line ("router#") taken off, one newline at the end. */
@@ -117,5 +138,17 @@ char *inv_backup_clean(const char *text);
  * Empty when they are the same. Caller frees. */
 char *inv_diff(const char *a, const char *b, const char *name_a, const char *name_b,
                int context, int *added, int *removed);
+
+/* --- certificates (cnotes certs) ---------------------------------------- */
+
+/* The first PEM certificate in openssl s_client's output. Caller frees;
+ * NULL if there is none. */
+char *inv_cert_pem(const char *s_client_out);
+/* From openssl x509 -noout -enddate -subject -issuer: when it ends
+ * (seconds since 1970, UTC), its subject and issuer. -1 if no end date. */
+int inv_cert_parse(const char *x509, long long *not_after, char *subject, size_t sn,
+                   char *issuer, size_t in);
+/* A time (seconds since 1970, UTC) as YYYY-MM-DD. */
+void inv_epoch_date(long long t, char *out, size_t n);
 
 #endif

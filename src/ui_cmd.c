@@ -20,12 +20,13 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-enum { C_SCREEN, C_SHOW, C_CHANGE, C_UI };
+enum { C_SCREEN, C_SHOW, C_CHANGE, C_UI, C_COPY };
 
 typedef struct {
     const char *name;
     int kind;
-    int note_arg;           /* with no argument: 1, the note on screen; 2, the host */
+    int note_arg;           /* with no argument: 1, the note on screen; 2, the host;
+                               3: --ticket, if the note on screen is a ticket */
     const char *what;       /* for Tab's list and :help */
 } Cmd;
 
@@ -54,6 +55,10 @@ static const Cmd CMDS[] = {
     { "import",          C_CHANGE, 0, "host notes from ssh-config, csv, ansible or nmap" },
     { "fanout",          C_CHANGE, 0, "run a command on many hosts: HOSTS -- COMMAND" },
     { "backup",          C_CHANGE, 2, "keep the configuration of hosts (or this one)" },
+    { "log",             C_CHANGE, 3, "a timestamped line in today's note (and this ticket's)" },
+    { "ticket",          C_CHANGE, 0, "a ticket's note (made if new) and its summary" },
+    { "tickets",         C_SHOW,   0, "the open tickets (--all: closed ones too)" },
+    { "snip",            C_COPY,   0, "a snippet, filled in, to the clipboard: NAME BLANK=TEXT" },
     { "new",             C_CHANGE, 0, "a new note (no editor)" },
     { "daily",           C_CHANGE, 0, "today's note, made if need be (no editor)" },
     { "rename",          C_CHANGE, 0, "rename NOTE NEW, links follow" },
@@ -61,6 +66,7 @@ static const Cmd CMDS[] = {
     { "restore",         C_CHANGE, 0, "bring NOTE back from the trash" },
     { "done",            C_CHANGE, 0, "tick the task on NOTE:LINE" },
     { "rename-property", C_CHANGE, 0, "rename a property in every note" },
+    { "runbook",         C_UI,     0, "step through this note's code blocks, a run recorded" },
     { "help",            C_UI,     0, "the keys (?)" },
     { "q",               C_UI,     0, "quit (as q)" },
     { "quit",            C_UI,     0, "quit (as q)" },
@@ -200,6 +206,9 @@ int run_colon(App *a, const char *line)
         sv_free(&a->out);
         a->mode = MODE_HELP;
         a->help_top = 0;
+    } else if (c->kind == C_UI && !strcmp(c->name, "runbook")) {
+        a->mode = MODE_NORMAL;
+        runbook_start(a);
     } else if (c->kind == C_UI) {
         a->mode = MODE_NORMAL;
         keep = key_normal(a, 'q');          /* (as q: the tmux home asks first) */
@@ -228,6 +237,17 @@ int run_colon(App *a, const char *line)
         } else if (c->note_arg == 1 && w.len == 1 && n) {
             sv_push(&argv, xstrdup("--"));
             sv_push(&argv, xstrdup(n->rel));
+        } else if (c->note_arg == 3 && n) {   /* :log in a ticket's note: to that ticket */
+            const char *tf = a->set->ticket_folder;
+            size_t tl = strlen(tf);
+            int given = 0;
+            for (size_t i = 1; i < w.len; i++)
+                given |= !strcmp(w.items[i], "--ticket");
+            if (!given && tl && !strncmp(n->rel, tf, tl) && n->rel[tl] == '/' &&
+                !strchr(n->rel + tl + 1, '/')) {
+                sv_push(&argv, xstrdup("--ticket"));
+                sv_push(&argv, xstrdup(n->rel + tl + 1));
+            }
         }
         const Note *was = current(a);
         char *keep_rel = was ? xstrdup(was->rel) : NULL;
@@ -248,7 +268,21 @@ int run_colon(App *a, const char *line)
             argv.len--;
             char title[200];
             snprintf(title, sizeof title, ":%.150s", line);
-            if (c->kind == C_CHANGE) {
+            if (c->kind == C_COPY && rc == 0 && w.len > 1 && out.len) {
+                const char *via = "";       /* a snippet: to the clipboard */
+                int cr = copy_text(a, out.s, &via);
+                size_t lines = 0;
+                for (size_t i = 0; i < out.len; i++)
+                    lines += out.s[i] == '\n';
+                if (cr < 0)
+                    snprintf(a->msg, sizeof a->msg, "copy failed: '%s' did not work",
+                             a->set->clipboard);
+                else
+                    snprintf(a->msg, sizeof a->msg, "copied %s (%zu line%s) via %s%s%s",
+                             w.items[1], lines, lines == 1 ? "" : "s", via,
+                             cr > 0 ? "; if pasting gives nothing, " : "",
+                             cr > 0 ? clip_hint() : "");
+            } else if (c->kind == C_CHANGE) {
                 reload(a, keep_rel);
                 size_t len = out.s ? strcspn(out.s, "\n") : 0;
                 if (out.s && out.s[len] == '\n' && out.s[len + 1] == '\0' && len < 300) {

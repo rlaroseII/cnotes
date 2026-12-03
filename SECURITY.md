@@ -66,6 +66,19 @@ with a control character in it is refused, as for sessions; but a code
 block in a vault someone else wrote is still their commands, so read the
 box. `local_run = off` (in the policy, for everyone) turns it off.
 
+**Snapshots, scans and certificates.** As with backups, a note only
+names a snapshot (`snapshot: disk`); the command comes from cnotes or your
+`snapshot_profile` settings, and a name is a-z 0-9 - _ (it names a folder),
+so a shared vault cannot choose what runs. `cnotes certs` runs `openssl
+s_client` and `openssl x509` with the host and port as arguments of their
+own, checked to be a host and a port (nothing starting with `-`), never
+through a shell. `cnotes scan` only opens TCP connections, sends nothing,
+and is limited to a /16: sweep only networks you are allowed to.
+`:runbook` runs a note's commands only after a `y` for each step, with the
+same refusal of control characters as `!`, and only where `!` may run
+(`ssh_runbooks`, `local_run`). Ticket ids and snippet names never become
+paths outside their folders: an id is letters, digits, `. _ -`.
+
 **The inventory** (`cnotes fanout`, `cnotes backup`) runs commands over ssh
 on many hosts. The command for `fanout` is what you type; the one for
 `backup` comes from a profile in your settings (or the built-in ones), and

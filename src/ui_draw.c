@@ -1304,7 +1304,7 @@ static void draw_overlay(App *a, const char *bar, int rows, int cols, int *cy, i
     case MODE_HELP:   draw_help(a, rows, cols); break;
     case MODE_AGENDA: draw_agenda(a, rows, cols); break;
     case MODE_DELETE: draw_delete(a, rows, cols); break;
-    case MODE_RUN:    draw_run(a, rows, cols); break;
+    case MODE_RUN: case MODE_RUNBOOK: draw_run(a, rows, cols); break;
     case MODE_MENU:   draw_menu(a, rows, cols); break;
     }
 }

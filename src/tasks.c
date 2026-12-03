@@ -122,6 +122,8 @@ static void find_fields(const char *s, const char *e, Fields *f, Span *spans, in
     memset(f, 0, sizeof *f);
     f->remind = -1;
     *nspans = 0;
+    if (!s || !e)
+        return;
     for (const char *p = s; p < e; p++) {
         const char *v, *end = NULL;
         if (!f->due && (size_t)(e - p) >= 4 && memcmp(p, CALENDAR, 4) == 0) {

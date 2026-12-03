@@ -538,6 +538,26 @@ links to the notes involved.
 
 To keep daily notes in their own folder, see [section 12](#12-settings).
 
+### A work log, and tickets
+
+```sh
+cnotes log "called Ann: the printer in B12 is offline"
+cnotes ticket 4521 Printer in B12           # its note, in tickets/ (made if new)
+cnotes log --ticket 4521 --spent 20m "replaced the toner; it prints"
+cnotes ticket 4521 --copy                   # its summary, to paste into the ticket
+cnotes log --ticket 4521 --close "Ann confirmed"
+cnotes tickets                              # the open ones (--all: closed too)
+```
+
+`cnotes log` adds a line with the time to today's note, under a `## Log`
+heading (made the first time). With `--ticket`, the line also goes in the
+ticket's note, with the date, and the day's line links the ticket, so the
+day's note ends up as a timeline of everything you did. `--spent 20m` (or
+`1h`, `1h30m`, `90`) records the time it took; a ticket's summary adds it
+up. Inside cnotes, `:log TEXT` does the same, and in a ticket's note it
+goes to that ticket. `:ticket 4521 VPN down` makes one; `ticket_folder`
+in the settings says where they go.
+
 > **Practice it:** lesson 7 (`cnotes tutorial --lesson 7`).
 
 ## 9. Tasks and reminders
@@ -695,6 +715,29 @@ Date formats use the same letters as Obsidian: `YYYY` year, `MM` month number,
 `MMMM` month name, `DD` day, `Do` day with "th", `dddd` weekday, `HH:mm` time.
 
 To make daily notes start from a template, see [section 12](#12-settings).
+
+### Snippets: canned replies
+
+A note in the `snippets` folder is a reply you send again and again, with
+`{{blanks}}` for what changes:
+
+```markdown
+Hi {{user}},
+
+Your password was reset for ticket {{ticket}} on {{date}}. Please sign in
+and change it.
+```
+
+```sh
+cnotes snip                                 # every snippet, with its blanks
+cnotes snip password reset user=jdoe ticket=4521 --copy
+```
+
+It fills in the blanks (and `{{date}}`, `{{time}}`, as templates do) and
+prints it, or with `--copy` puts it on the clipboard. A blank left out is
+asked for at the terminal. Inside cnotes, `:snip password reset user=jdoe
+ticket=4521` copies it. `snippet_folder` in the settings says where they
+are.
 
 > **Practice it:** lesson 9 (`cnotes tutorial --lesson 9`).
 
@@ -1064,6 +1107,81 @@ they are (private, carrier-grade NAT, link-local, documentation...). A
 `--json` is for scripts; `:subnet 10.0.0.0/24` shows it inside cnotes. It
 needs no vault.
 
+### Finding hosts: a subnet sweep
+
+```sh
+cnotes scan 10.20.0.0/24                    # who answers, on which ports
+cnotes scan 10.20.0.0/24 --ports 22,3389 --names
+cnotes scan 10.20.0.0/24 --add --folder site2   # a host note for each
+```
+
+It tries every address at once, on ssh, telnet, http, https, RDP and VNC
+unless `--ports` says others, and lists what answers. An address that
+refuses a port still answers: it is there. `--names` looks up each one's
+name; `--add` makes a host note for each with ssh, telnet, RDP or VNC open,
+its session set from the port. A /16 at most. Only sweep networks you look
+after.
+
+### Snapshots of any command
+
+```markdown
+---
+host: web01
+snapshot: disk, routes, listening
+---
+```
+
+```sh
+cnotes snapshot all                         # nightly, from cron
+cnotes snapshot-diff web01 disk             # what changed since the last
+cnotes snapshots web01                      # every kept one
+```
+
+Like configuration backups, for any output: each is kept in
+`hosts/snapshots/`, only when it changed, with a line in the host's note.
+Built in: `disk` (df -hP), `routes` (ip route), `listening` (ss -tlnH),
+`mounts`, `packages-rpm`, `packages-deb`, `ios-routes`, `ios-interfaces`,
+`ios-neighbors`. Your own: `snapshot_profile = ntp: chronyc sources` in
+the settings. As with backups, a note only names a snapshot; what runs
+comes from the settings.
+
+### Certificates that are about to end
+
+```markdown
+---
+host: web01
+cert: 443, 8443
+---
+```
+
+```sh
+cnotes certs all
+```
+
+It asks each port (or `mail.corp:993`) for its TLS certificate (with
+`openssl`) and says when it ends: `ok`, `soon` (within 30 days; `--days`
+changes it) or `EXPIRED`, and exits 1 if any is not ok, for cron. A
+certificate that ends adds a task to the host's note, a month before:
+"Renew the certificate for web01:443: it ends 2027-03-05". `--ports 443`
+checks hosts whose notes do not say.
+
+### Runbooks, step by step
+
+`:runbook` steps through the note's ```` ```sh ```` blocks one at a time: a
+box shows the step, `y` runs it (in the session beside it, or on this
+computer), `s` skips it, `Esc` stops. When it ends, the run is added to the
+note: when, where, and each step ticked with the time it ran:
+
+```markdown
+## Run 2026-12-03 14:02–14:31, on web01: 5 of 6 done
+
+- [x] 14:02 step 1: `sudo systemctl stop nginx` (sent to web01)
+- [ ] step 4: `sudo reboot` (skipped)
+```
+
+Blocks marked as something else (```` ```yaml ````) are not steps, nor is
+output cnotes kept in the note before.
+
 ### Where sessions open
 
 Connections run in tmux. If cnotes is already running inside tmux,
@@ -1278,6 +1396,12 @@ what you expected, and what happened.
 | `:status`, `:fanout`, `:backup` | the inventory's commands, from inside cnotes |
 | `!` with no session | run a note's code block on this computer, output into the note |
 | `cnotes subnet 10.0.0.0/22` | network, mask, broadcast, hosts (`--split 24`; IPv6 too) |
+| `cnotes log TEXT`, `:log TEXT` | a timestamped line in today's note (`--ticket 4521`, `--spent 20m`) |
+| `cnotes ticket 4521 --copy` | a ticket's summary, to paste; `cnotes tickets` the open ones |
+| `cnotes snip NAME user=jdoe`, `:snip` | a canned reply, filled in (`--copy`) |
+| `cnotes scan 10.0.0.0/24` | who answers, on which ports (`--add` host notes) |
+| `cnotes snapshot`, `cnotes certs` | keep any command's output when it changes; certificates about to end |
+| `:runbook` | step through a note's ```` ```sh ```` blocks, the run recorded |
 | `z` | the note fills the window (for copying with the mouse); `z` or `Esc` to go back |
 | `Enter` | notes: edit · backlinks: go there · links: follow or create |
 | `L` | backlinks: turn the selected unlinked mention into a link |

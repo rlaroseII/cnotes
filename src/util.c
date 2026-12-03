@@ -130,7 +130,7 @@ char *read_file_len(const char *path, size_t *len_out)
 
 void buf_add(Buf *b, const char *s, size_t n)
 {
-    if (b->len + n + 1 > b->cap) {
+    if (!b->s || b->len + n + 1 > b->cap) {
         size_t c = b->cap ? b->cap : 256;
         while (c < b->len + n + 1)
             c *= 2;
