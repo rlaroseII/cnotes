@@ -48,7 +48,7 @@ The practice vault holds the guide too, a note per chapter: `cnotes guide`.
 
 **From a package repository**, which keeps it up to date:
 
-    sudo dnf copr enable rlaroseII/cnotes && sudo dnf install cnotes    # Fedora, RHEL 9/10
+    sudo dnf copr enable rlarose/cnotes && sudo dnf install cnotes    # Fedora, RHEL 9/10
     sudo add-apt-repository ppa:rlaroseii/cnotes && sudo apt install cnotes   # Ubuntu
 
 **From a release file.** Each [release](https://github.com/rlaroseII/cnotes/releases)

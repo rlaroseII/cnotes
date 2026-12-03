@@ -323,7 +323,7 @@ when you add fields on purpose, record them with
 
 ### Package repositories: set up once
 
-**Fedora, RHEL: COPR** (`sudo dnf copr enable rlaroseII/cnotes`, then
+**Fedora, RHEL: COPR** (`sudo dnf copr enable rlarose/cnotes`, then
 `sudo dnf install cnotes`; `dnf upgrade` brings new versions).
 
 1. Sign in at https://copr.fedorainfracloud.org with a Fedora account
