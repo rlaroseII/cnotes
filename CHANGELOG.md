@@ -4,6 +4,16 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added (network tools)
+- `!` with no session open runs a note's code block on this computer, in
+  the vault's folder, with the terminal (so `ping` prints as it goes and
+  `Ctrl-C` stops it); the output is added to the note under a dated
+  heading, secrets hidden. `local_run = off` turns it off.
+- `cnotes subnet ADDR/PREFIX` (or `ADDR NETMASK`): the network, netmask,
+  wildcard mask, broadcast, host range and count, and the kind of
+  addresses, for IPv4 and IPv6; `--split N` lists its subnets, `--json`
+  for scripts, `:subnet` inside cnotes. Lesson 13 of the tutorial shows it.
+
 ### Added (the host inventory)
 - `cnotes import ssh-config|csv|ansible|nmap [FILE]`: host notes in bulk,
   from `~/.ssh/config`, a CSV asset list (the usual column names, any

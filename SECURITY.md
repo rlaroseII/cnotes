@@ -59,6 +59,13 @@ is, none may start with `-`, a serial device must be under `/dev` with no
 `..`, and each goes to the program as an argument of its own, never
 through a shell. A shared vault can say where to connect, not what to run.
 
+**Running a note's commands here.** With no session open, `!` runs a
+code block on this computer as you, in the vault's folder. Nothing runs
+until the box showing the exact commands has had its `y`, and a command
+with a control character in it is refused, as for sessions; but a code
+block in a vault someone else wrote is still their commands, so read the
+box. `local_run = off` (in the policy, for everyone) turns it off.
+
 **The inventory** (`cnotes fanout`, `cnotes backup`) runs commands over ssh
 on many hosts. The command for `fanout` is what you type; the one for
 `backup` comes from a profile in your settings (or the built-in ones), and

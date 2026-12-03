@@ -93,6 +93,7 @@ config: .install_offers string
 config: .key array
 config: .line_numbers string
 config: .link_style string
+config: .local_run string
 config: .locked array
 config: .mouse string
 config: .new_note_folder string
@@ -190,3 +191,35 @@ inventory: [].tags[] string
 inventory: [].user string
 inventory: [].vendor string
 inventory: [].warranty string
+subnet: . array
+subnet: [] object
+subnet: [].address string
+subnet: [].addresses string
+subnet: [].broadcast string
+subnet: [].first string
+subnet: [].kind string
+subnet: [].last string
+subnet: [].netmask string
+subnet: [].network string
+subnet: [].prefix number
+subnet: [].usable string
+subnet: [].version number
+subnet: [].wildcard string
+subnet --split: . array
+subnet --split: [] object
+subnet --split: [].address string
+subnet --split: [].addresses string
+subnet --split: [].broadcast string
+subnet --split: [].first string
+subnet --split: [].kind string
+subnet --split: [].last string
+subnet --split: [].netmask string
+subnet --split: [].network string
+subnet --split: [].prefix number
+subnet --split: [].split number
+subnet --split: [].subnets array
+subnet --split: [].subnets[] string
+subnet --split: [].subnets_total string
+subnet --split: [].usable string
+subnet --split: [].version number
+subnet --split: [].wildcard string

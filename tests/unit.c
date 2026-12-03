@@ -1,4 +1,5 @@
 /* Unit tests for the core modules. Build and run: make test */
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,7 @@
 #include "datefmt.h"
 #include "hosts.h"
 #include "inventory.h"
+#include "netcalc.h"
 #include "json.h"
 #include "links.h"
 #include "ops.h"
@@ -1735,6 +1737,116 @@ static const char *ikv(const ImportHost *h, const char *k)
 }
 
 /* The inventory: import, choosing hosts, status, backups, diff. */
+static void test_netcalc(void)
+{
+    NetRange r;
+    char err[300], a[64];
+    CHECK(net_parse("10.20.1.5/22", NULL, &r, err, sizeof err) == 0 && !r.v6 && r.prefix == 22,
+          "v4 with prefix");
+    net_addr_str(0, r.net, a, sizeof a);
+    CHECK(!strcmp(a, "10.20.0.0"), "network %s", a);
+    net_addr_str(0, r.last, a, sizeof a);
+    CHECK(!strcmp(a, "10.20.3.255"), "last %s", a);
+    CHECK(!strcmp(net_kind(&r), "private (RFC 1918)"), "kind %s", net_kind(&r));
+    CHECK(net_parse("10.20.1.5", "255.255.252.0", &r, err, sizeof err) == 0 && r.prefix == 22,
+          "netmask word");
+    CHECK(net_parse("10.20.1.5/255.255.255.128", NULL, &r, err, sizeof err) == 0 &&
+          r.prefix == 25, "netmask after /");
+    CHECK(net_parse("10.0.0.1/255.0.255.0", NULL, &r, err, sizeof err) != 0 &&
+          strstr(err, "not a netmask"), "a broken mask: %s", err);
+    CHECK(net_parse("10.0.0.1/33", NULL, &r, err, sizeof err) != 0, "/33");
+    CHECK(net_parse("10.0.0.1/2x", NULL, &r, err, sizeof err) != 0, "/2x");
+    CHECK(net_parse("10.0.0.1/-1", NULL, &r, err, sizeof err) != 0, "/-1");
+    CHECK(net_parse("10.0.0.1/", NULL, &r, err, sizeof err) != 0, "a bare /");
+    CHECK(net_parse("10.0.0/8", NULL, &r, err, sizeof err) != 0, "three octets");
+    CHECK(net_parse("", NULL, &r, err, sizeof err) != 0, "nothing");
+    CHECK(net_parse("1.2.3.4/8", "255.0.0.0", &r, err, sizeof err) != 0, "both");
+    CHECK(net_parse("  8.8.8.8 ", NULL, &r, err, sizeof err) == 0 && r.prefix == 32 &&
+          !strcmp(net_kind(&r), "public"), "bare, spaces");
+    CHECK(net_parse("0.0.0.0/0", NULL, &r, err, sizeof err) == 0 && r.last[0] == 255 &&
+          r.last[3] == 255 && r.net[0] == 0, "/0");
+    int p;
+    CHECK(net_is_mask("255.255.255.0", &p) && p == 24 && net_is_mask("0.0.0.0", &p) && p == 0 &&
+          net_is_mask("255.255.255.255", &p) && p == 32 && !net_is_mask("255.0.255.0", &p) &&
+          !net_is_mask("0.0.0.255", &p) && !net_is_mask("x", &p), "netmasks");
+
+    struct { const char *in, *kind; } K[] = {
+        { "172.31.0.1", "private (RFC 1918)" }, { "172.32.0.1", "public" },
+        { "100.127.0.1", "carrier-grade NAT (RFC 6598)" }, { "127.0.0.1", "loopback" },
+        { "169.254.3.4", "link-local (APIPA)" }, { "203.0.113.9", "documentation (RFC 5737)" },
+        { "239.1.1.1", "multicast" }, { "250.0.0.1", "reserved" },
+        { "255.255.255.255", "broadcast" }, { "10.0.0.0/7", "mixed (a range this wide spans several kinds)" },
+        { "::1", "loopback" }, { "::", "unspecified (::)" }, { "fe80::1%eth0", "link-local" },
+        { "fd12::1", "unique local (ULA, RFC 4193)" }, { "ff02::1", "multicast" },
+        { "2001:db8::1", "documentation (RFC 3849)" }, { "2606:4700::1", "global unicast" },
+        { "::ffff:10.0.0.1", "IPv4-mapped" }, { "4000::1", "reserved" },
+    };
+    for (size_t i = 0; i < sizeof K / sizeof K[0]; i++)
+        CHECK(net_parse(K[i].in, NULL, &r, err, sizeof err) == 0 &&
+              !strcmp(net_kind(&r), K[i].kind), "kind of %s: %s", K[i].in, net_kind(&r));
+
+    Buf b = {0};
+    net_parse("192.168.1.77/26", NULL, &r, err, sizeof err);
+    net_report(&r, &b);
+    CHECK(strstr(b.s, "address     192.168.1.77") && strstr(b.s, "network     192.168.1.64/26") &&
+          strstr(b.s, "netmask     255.255.255.192") && strstr(b.s, "wildcard    0.0.0.63") &&
+          strstr(b.s, "broadcast   192.168.1.127") &&
+          strstr(b.s, "hosts       192.168.1.65 - 192.168.1.126") &&
+          strstr(b.s, "usable      62 (of 64 addresses)"), "report: %s", b.s);
+    buf_free(&b);
+    net_parse("10.0.0.6/31", NULL, &r, err, sizeof err);
+    net_report(&r, &b);
+    CHECK(strstr(b.s, "10.0.0.6 - 10.0.0.7") && strstr(b.s, "RFC 3021") && !strstr(b.s, "broadcast   "),
+          "/31: %s", b.s);
+    buf_free(&b);
+    net_parse("2001:db8:abcd:12::5/56", NULL, &r, err, sizeof err);
+    net_report(&r, &b);
+    CHECK(strstr(b.s, "network     2001:db8:abcd::/56") &&
+          strstr(b.s, "last        2001:db8:abcd:ff:ffff:ffff:ffff:ffff") &&
+          strstr(b.s, "2^72 (256 /64 networks)"), "v6 report: %s", b.s);
+    buf_free(&b);
+    net_parse("10.1.2.3/30", NULL, &r, err, sizeof err);
+    net_report_json(&r, &b);
+    JsonValue j;
+    CHECK(json_parse(b.s, &j) == 0, "json parses: %s", b.s);
+    const JsonValue *f = json_object_get(&j, "first");
+    CHECK(f && f->type == JSON_STRING && !strcmp(f->str, "10.1.2.1"), "json first");
+    json_value_free(&j);
+    buf_free(&b);
+    net_parse("10.0.0.0/31", NULL, &r, err, sizeof err);
+    net_report_json(&r, &b);
+    CHECK(json_parse(b.s, &j) == 0 && strstr(b.s, "\"broadcast\": null") &&
+          strstr(b.s, "\"first\": \"10.0.0.0\"") && strstr(b.s, "\"usable\": \"2\""),
+          "/31 json: %s", b.s);
+    json_value_free(&j);
+    buf_free(&b);
+
+    StrVec v = {0};
+    size_t total;
+    net_parse("10.0.0.0/22", NULL, &r, err, sizeof err);
+    CHECK(net_split(&r, 24, 100, &v, &total, err, sizeof err) == 0 && total == 4 && v.len == 4 &&
+          !strcmp(v.items[3], "10.0.3.0/24"), "split /24");
+    sv_free(&v);
+    CHECK(net_split(&r, 22, 100, &v, &total, err, sizeof err) != 0 &&
+          net_split(&r, 33, 100, &v, &total, err, sizeof err) != 0, "split bounds");
+    net_parse("10.255.255.0/24", NULL, &r, err, sizeof err);
+    CHECK(net_split(&r, 26, 100, &v, &total, err, sizeof err) == 0 && v.len == 4 &&
+          !strcmp(v.items[3], "10.255.255.192/26"), "split carries");
+    sv_free(&v);
+    net_parse("255.255.255.252/30", NULL, &r, err, sizeof err);
+    CHECK(net_split(&r, 32, 100, &v, &total, err, sizeof err) == 0 && v.len == 4 &&
+          !strcmp(v.items[3], "255.255.255.255/32"), "split to the top");
+    sv_free(&v);
+    net_parse("2001:db8:0:ff00::/56", NULL, &r, err, sizeof err);
+    CHECK(net_split(&r, 64, 1000, &v, &total, err, sizeof err) == 0 && total == 256 &&
+          !strcmp(v.items[255], "2001:db8:0:ffff::/64"), "v6 split: %s", v.len ? v.items[v.len - 1] : "");
+    sv_free(&v);
+    net_parse("::/0", NULL, &r, err, sizeof err);
+    CHECK(net_split(&r, 128, 3, &v, &total, err, sizeof err) == 0 && v.len == 3 &&
+          total == SIZE_MAX && !strcmp(v.items[2], "::2/128"), "a huge split: the first few");
+    sv_free(&v);
+}
+
 static void test_inventory(void)
 {
     ImportSet s = {0};
@@ -2023,6 +2135,7 @@ int main(void)
     test_setup();
     test_tutorial();
     test_inventory();
+    test_netcalc();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

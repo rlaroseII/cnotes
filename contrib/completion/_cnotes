@@ -91,6 +91,7 @@ _cnotes() {
     'backup:keep each device'"'"'s configuration'
     'backups:a host'"'"'s kept configurations'
     'backup-diff:what changed in a host'"'"'s configuration'
+    'subnet:a network'"'"'s mask, broadcast and hosts (IPv4, IPv6)'
     'config:settings in effect'
     'setup:first-time setup, or --check the programs each feature needs'
     'tutorial:15 short lessons in a practice vault'
@@ -153,6 +154,9 @@ _cnotes() {
             '*:host, folder or #tag:_cnotes_hosts' ;;
         backups|backup-diff)
           _arguments $common '1:host:_cnotes_hosts' ;;
+        subnet)
+          _arguments '--split[list its subnets of this prefix]:prefix length: ' \
+            '--json[machine-readable output]' '*:address/prefix: ' ;;
         ssh|connect)
           _arguments $common '(--no-record)--record[record the session]' \
             '(--record)--no-record[do not record it]' '--dry-run[show what would run]' \

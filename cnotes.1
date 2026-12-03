@@ -415,6 +415,19 @@ Its kept configurations, newest first.
 A unified diff between two kept configurations: by default the two
 newest; 1 is the newest, 2 the one before, or part of a file's date.
 .TP
+.B subnet \fIaddress\fP\fB/\fP\fIprefix\fP \fR[\fP\-\-split \fIn\fP\fR]\fP
+The network, netmask, wildcard mask, broadcast, host range, the number of
+hosts and the kind of addresses, for IPv4 and IPv6. An IPv4 address may be
+followed by a netmask instead
+.RB ( "cnotes subnet 10.0.0.5 255.255.255.0" ).
+.B \-\-split
+.I n
+lists its subnets of prefix
+.I n
+(1024 at most, as text).
+.B \-\-json
+gives one object per network. Needs no vault.
+.TP
 .B config
 Shows the settings in effect.
 .TP
@@ -549,6 +562,13 @@ says (default on).
 The Sessions view checks every minute which hosts answer (default on;
 .B off
 makes no connections).
+.TP
+.B local_run
+With no session open,
+.B !
+runs a note's code block on this computer (default on;
+.B off
+in the policy stops it for everyone).
 .TP
 .B theme
 .B colorblind
@@ -863,7 +883,11 @@ sends them, any other key cancels. A leading
 .B "$ "
 is left out, as are blank lines and
 .B #
-comments.
+comments. With no session open, the block runs on this computer instead, in
+the vault's folder, with the terminal (Ctrl-C stops a command); its output,
+with secrets hidden, is added to the end of the note under a dated heading.
+.B local_run = off
+turns that off.
 .TP
 .B e n N d R D r q
 Edit, new note, new note from a template, daily note, rename, delete (asks
@@ -1073,6 +1097,7 @@ ssh_redact        = (id=)[0-9]+   # more to hide; may repeat
 backup_profile    = ios: show running-config  # cnotes backup; may repeat
 backup_redact     = on            # hide secrets in kept configurations
 host_status       = on            # S shows which hosts answer
+local_run         = on            # off: ! with no session does nothing
 protocols         = ssh, serial   # the kinds of session allowed
 telnet_command    = telnet        # telnet sessions
 serial_command    = picocom       # serial consoles (or tio, minicom, screen)

@@ -39,6 +39,12 @@ note; and `cnotes backup` keeps each switch's, router's and firewall's
 configuration beside its note whenever it changes, for `cnotes backup-diff`.
 See [the guide](docs/GUIDE.md#your-inventory-hosts-in-bulk).
 
+**Network tools:** with no session open, `!` on a code block in a note runs
+it on your own computer (`ping`, `dig`, `traceroute`, `nmap`...), and the
+output lands in the note. `cnotes subnet 10.20.0.0/22` gives the netmask,
+wildcard, broadcast and host range, for IPv4 and IPv6, and `--split 24`
+cuts a network into smaller ones.
+
 **New to cnotes?** The [beginner's guide](docs/GUIDE.md) goes from install to a
 set of linked notes in about fifteen minutes.
 
@@ -173,6 +179,7 @@ new-note boxes, Tab completes tags, operators, folders and file names.
       fanout HOSTS -- COMMAND    run COMMAND over ssh on each host at once
       backup [HOSTS]             keep each device's configuration when it changes
       backups HOST / backup-diff HOST    the kept versions / what changed
+      subnet ADDR/PREFIX [--split N]     netmask, broadcast, hosts (IPv4, IPv6)
       config                     settings in effect and where they came from
 Tab completion for bash and zsh (commands, options, note names, tags) is
 installed by `make install`; the scripts are in `contrib/completion/`.

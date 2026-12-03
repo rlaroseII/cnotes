@@ -1035,6 +1035,21 @@ one (`backup_profile = linux: cat /etc/network/interfaces`). The command
 comes from your settings, never from a note, so a shared vault cannot make
 `cnotes backup` run something else on your devices.
 
+### The subnet calculator
+
+```sh
+cnotes subnet 10.20.1.5/22                    # or: 10.20.1.5 255.255.252.0
+cnotes subnet 10.0.0.0/22 --split 24          # its four /24s, with their hosts
+cnotes subnet 2001:db8::/48 --split 64        # IPv6 too
+```
+
+It shows the network, netmask, wildcard mask (for ACLs), broadcast, the
+first and last host and how many there are, and what kind of addresses
+they are (private, carrier-grade NAT, link-local, documentation...). A
+/31 is a point-to-point link (two hosts, no broadcast) and a /32 one host.
+`--json` is for scripts; `:subnet 10.0.0.0/24` shows it inside cnotes. It
+needs no vault.
+
 ### Where sessions open
 
 Connections run in tmux. If cnotes is already running inside tmux,
@@ -1110,6 +1125,16 @@ they will run on; `y` sends them to the session, any other key cancels. A
 only some of the lines, select them with `v` first. Commands that ask for
 something (a password, a yes) take the next line you send as the answer, so
 put those in a block of their own.
+
+**With no session open, `!` runs the block on this computer.** The box
+says "Run on this computer?"; `y` hands the terminal to the commands, in
+the vault's folder, so `ping`, `dig`, `traceroute`, `curl` or `nmap` print
+as they go and a `sudo` password can be typed. `Ctrl-C` stops a command
+that runs on (a `ping` without `-c`), and what was left of the block is not
+run. Then `Enter` brings cnotes back, with the output at the end of the
+note under a dated heading ("on this computer (exit 0)", or "(stopped)"),
+secrets hidden as in captures. Full-screen programs need their plain mode
+here (`mtr -r`, `top -b -n 1`). `local_run = off` turns this off.
 
 **Recording a session.** `cnotes ssh --record web01` saves everything the
 session shows, as plain text, in a note under `hosts/logs`, linked from that
@@ -1237,6 +1262,8 @@ what you expected, and what happened.
 | `cnotes ssh HOST` | SSH beside the host's note; `c` captures the screen, `!` runs a code block |
 | `S`, `C`, `F` | Sessions (▲ up, ▼ DOWN); connect (ssh, telnet, serial, RDP, VNC); sftp |
 | `:status`, `:fanout`, `:backup` | the inventory's commands, from inside cnotes |
+| `!` with no session | run a note's code block on this computer, output into the note |
+| `cnotes subnet 10.0.0.0/22` | network, mask, broadcast, hosts (`--split 24`; IPv6 too) |
 | `z` | the note fills the window (for copying with the mouse); `z` or `Esc` to go back |
 | `Enter` | notes: edit · backlinks: go there · links: follow or create |
 | `L` | backlinks: turn the selected unlinked mention into a link |

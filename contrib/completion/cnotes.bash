@@ -2,7 +2,7 @@
 # ~/.bashrc:  . /path/to/cnotes/contrib/completion/cnotes.bash
 # Completes commands, options, note names, tags and the vault directory.
 
-_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff config setup tutorial guide dump"
+_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff subnet config setup tutorial guide dump"
 
 # The --vault given so far on the line, as arguments for cnotes.
 _cnotes_vault_args() {
@@ -75,6 +75,7 @@ _cnotes() {
             inventory) opts+=" --csv" ;;
             fanout) opts+=" --jobs --timeout --no-note --command --dry-run" ;;
             backup) opts+=" --jobs --timeout --command --dry-run" ;;
+            subnet) opts+=" --split --json" ;;
             tasks) opts+=" --all" ;;
             new) opts+=" --template" ;;
             remind) opts+=" --scheduled --at" ;;

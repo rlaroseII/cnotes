@@ -130,6 +130,7 @@ typedef struct {
     char sessq[128];        /* / in Sessions: only hosts that match */
     long ylinked;           /* Y just copied this note's link (index + 1): Y again, its path */
     StrVec run;             /* !: commands waiting for a yes */
+    int run_local;          /* ...to run on this computer (no session open) */
     int help_top;           /* ?: the first row shown */
     int help_rows, help_page; /*  how many rows it has (wrapped), and fit on screen */
     int ment_due;             /* unlinked mentions not yet found for this note */

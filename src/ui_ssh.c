@@ -5,10 +5,12 @@
 #define _XOPEN_SOURCE 700         /* POSIX and X/Open (wcwidth) */
 #include "ui_app.h"
 
+#include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/wait.h>
 
@@ -65,9 +67,13 @@ static int run_rows(const App *a, int width)
  * full: long ones wrap, so nothing that will run is out of sight. */
 void draw_run(const App *a, int rows, int cols)
 {
-    const char *keys = "y  run them        any other key  cancel";
+    const char *keys = a->run_local ? "y  run them here (Ctrl-C stops)        any other key  cancel"
+                                    : "y  run them        any other key  cancel";
     char title[300];
-    snprintf(title, sizeof title, " Run on %s? ", a->ssh_host);
+    if (a->run_local)
+        snprintf(title, sizeof title, " Run on this computer? ");
+    else
+        snprintf(title, sizeof title, " Run on %s? ", a->ssh_host);
     int w = run_box_w(a, cols), tw = w - 8 > 1 ? w - 8 : 1;
     int lines = run_rows(a, tw);
     int h = lines + 5 < rows ? lines + 5 : rows;
@@ -204,8 +210,11 @@ void capture_screen(App *a)
  * box; y sends them to the session. */
 void ask_run(App *a)
 {
-    if (turned_off(a, a->set->ssh_runbooks, "ssh_runbooks", "! (running a note's commands)") ||
-        no_session(a, "!"))
+    if (turned_off(a, a->set->ssh_runbooks, "ssh_runbooks", "! (running a note's commands)"))
+        return;
+    a->run_local = !a->ssh_pane[0];         /* no session: here, on this computer */
+    if (a->run_local && turned_off(a, a->set->local_run, "local_run",
+                                   "! on this computer (with no session open)"))
         return;
     const Note *n = current(a);
     if (!n || a->trashview)
@@ -258,8 +267,277 @@ void ask_run(App *a)
     a->mode = MODE_RUN;
 }
 
+/* What a command printed, as plain text for a note: escape sequences and
+ * control characters out, a \r that rewrites its line (progress meters)
+ * keeps only what was written last, a backspace takes back a character. */
+static char *plain_text(const char *s, size_t n)
+{
+    Buf o = {0};
+    buf_add(&o, "", 0);
+    size_t line = 0;                        /* where the current line starts in o */
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c == 0x1b) {                    /* ESC [ ... final, ESC ] ... BEL/ST, ESC x */
+            if (i + 1 < n && s[i + 1] == '[') {
+                i += 2;
+                while (i < n && !((unsigned char)s[i] >= 0x40 && (unsigned char)s[i] <= 0x7e))
+                    i++;
+            } else if (i + 1 < n && s[i + 1] == ']') {
+                i += 2;
+                while (i < n && s[i] != '\a' && !(s[i] == 0x1b && i + 1 < n && s[i + 1] == '\\'))
+                    i++;
+                if (i < n && s[i] == 0x1b)
+                    i++;
+            } else {
+                i++;
+            }
+            continue;
+        }
+        if (c == '\r') {
+            if (i + 1 < n && s[i + 1] == '\n')
+                continue;
+            o.len = line;                   /* the line is written again */
+            continue;
+        }
+        if (c == '\b') {
+            if (o.len > line)
+                o.len--;
+            continue;
+        }
+        if (c == '\n') {
+            buf_add(&o, "\n", 1);
+            line = o.len;
+            continue;
+        }
+        if ((c < 0x20 && c != '\t') || c == 0x7f)
+            continue;
+        buf_add(&o, s + i, 1);
+    }
+    o.s[o.len] = '\0';
+    return buf_take(&o);
+}
+
+/* At most `keep` lines: the first and last halves, with how many were
+ * left out between. Takes `s`. */
+static char *ends_of(char *s, size_t keep)
+{
+    size_t lines = 0;
+    for (const char *p = s; *p; p++)
+        lines += *p == '\n';
+    if (lines <= keep)
+        return s;
+    size_t head = keep / 2, tail = keep - head;
+    const char *p = s;
+    for (size_t k = 0; k < head; k++)
+        p = strchr(p, '\n') + 1;
+    const char *q = s + strlen(s);
+    for (size_t k = 0; k <= tail && q > s; ) {
+        q--;
+        if (*q == '\n' && ++k > tail)
+            break;
+    }
+    q++;
+    Buf o = {0};
+    buf_add(&o, s, (size_t)(p - s));
+    char m[80];
+    snprintf(m, sizeof m, "... (%zu lines left out) ...\n", lines - keep);
+    buf_adds(&o, m);
+    buf_adds(&o, q);
+    free(s);
+    return buf_take(&o);
+}
+
+/* ' quoted for sh. */
+static void sh_quote(Buf *b, const char *s)
+{
+    buf_adds(b, "'");
+    for (; *s; s++) {
+        if (*s == '\'')
+            buf_adds(b, "'\\''");
+        else
+            buf_add(b, s, 1);
+    }
+    buf_adds(b, "'");
+}
+
+#define LOCAL_KEEP_BYTES (4u << 20)     /* what a run keeps for the note, at most */
+#define LOCAL_KEEP_LINES 400
+
+/* ! with no session: the commands run here, in the vault's folder, with
+ * the terminal (so ping and a sudo password work, and Ctrl-C stops them);
+ * what they print is shown as it comes and added to the note, with
+ * secrets hidden. */
+static void run_here(App *a)
+{
+    const Note *n = current(a);
+    if (!n || !a->run.len) {
+        sv_free(&a->run);
+        return;
+    }
+    char *rel = xstrdup(n->rel);
+    Buf script = {0};
+    for (size_t i = 0; i < a->run.len; i++) {
+        Buf shown = {0};
+        buf_adds(&shown, "$ ");
+        buf_adds(&shown, a->run.items[i]);
+        buf_adds(&script, "printf '%s\\n' ");
+        sh_quote(&script, shown.s);
+        buf_adds(&script, "\n");
+        buf_adds(&script, a->run.items[i]);
+        buf_adds(&script, "\n");
+        buf_free(&shown);
+    }
+    size_t count = a->run.len;
+    sv_free(&a->run);
+
+    def_prog_mode();
+    mouse_drags(0);
+    endwin();
+    printf("\n-- cnotes: running %zu command%s on this computer, in %s (Ctrl-C stops)\n\n",
+           count, count == 1 ? "" : "s", a->root);
+    fflush(stdout);
+    struct sigaction ign, old_int, old_quit, old_tstp;
+    memset(&ign, 0, sizeof ign);
+    ign.sa_handler = SIG_IGN;
+    sigemptyset(&ign.sa_mask);
+    sigaction(SIGINT, &ign, &old_int);      /* Ctrl-C is for the commands, not us */
+    sigaction(SIGQUIT, &ign, &old_quit);
+    sigaction(SIGTSTP, &ign, &old_tstp);    /* (and stays ignored in them: no Ctrl-Z) */
+    Buf out = {0};
+    int fds[2], status = 0, cut = 0, started = 0;
+    if (pipe(fds) == 0) {
+        pid_t pid = fork();
+        if (pid == 0) {
+            struct sigaction dfl;
+            memset(&dfl, 0, sizeof dfl);
+            dfl.sa_handler = SIG_DFL;
+            sigemptyset(&dfl.sa_mask);
+            sigaction(SIGINT, &dfl, NULL);
+            sigaction(SIGQUIT, &dfl, NULL);
+            dup2(fds[1], 1);
+            dup2(fds[1], 2);
+            close(fds[0]);
+            close(fds[1]);
+            static const char *const drop[] = { "CNOTES_SSH_PANE", "CNOTES_SSH_NOTE",
+                "CNOTES_SSH_HOST", "CNOTES_HOME", "CNOTES_START_NOTE", "CNOTES_TUTORIAL", NULL };
+            for (const char *const *d = drop; *d; d++)
+                unsetenv(*d);
+            if (chdir(a->root) != 0)
+                _exit(126);
+            execl("/bin/sh", "sh", "-c", script.s, (char *)NULL);
+            _exit(127);
+        }
+        close(fds[1]);
+        if (pid > 0) {
+            started = 1;
+            char chunk[4096];
+            for (;;) {
+                ssize_t got = read(fds[0], chunk, sizeof chunk);
+                if (got < 0 && errno == EINTR)
+                    continue;
+                if (got <= 0)
+                    break;
+                size_t w = 0;
+                while (w < (size_t)got) {   /* on screen as it comes */
+                    ssize_t k = write(1, chunk + w, (size_t)got - w);
+                    if (k < 0 && errno == EINTR)
+                        continue;
+                    if (k <= 0)
+                        break;
+                    w += (size_t)k;
+                }
+                if (out.len + (size_t)got <= LOCAL_KEEP_BYTES)
+                    buf_add(&out, chunk, (size_t)got);
+                else
+                    cut = 1;
+            }
+            cn_waitpid(pid, &status);
+        }
+        close(fds[0]);
+    }
+    char state[64];
+    if (!started)
+        snprintf(state, sizeof state, "could not start");
+    else if (WIFSIGNALED(status))
+        snprintf(state, sizeof state, "stopped");
+    else
+        snprintf(state, sizeof state, "exit %d", WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+    printf("\n-- %s; the output is at the end of %s. Enter: back to cnotes ", state, rel);
+    fflush(stdout);
+    for (;;) {                              /* (Ctrl-C is still ignored here) */
+        char ch;
+        ssize_t k = read(0, &ch, 1);
+        if (k < 0 && errno == EINTR)
+            continue;
+        if (k <= 0 || ch == '\n' || ch == '\r')
+            break;
+    }
+    sigaction(SIGINT, &old_int, NULL);
+    sigaction(SIGQUIT, &old_quit, NULL);
+    sigaction(SIGTSTP, &old_tstp, NULL);
+    reset_prog_mode();
+    flushinp();
+    clearok(stdscr, TRUE);
+    refresh();
+    mouse_drags(1);
+    buf_free(&script);
+
+    char *plain = plain_text(out.s ? out.s : "", out.len);
+    buf_free(&out);
+    Redactor rd;
+    char rerr[400];
+    if (redactor_init(&rd, a->set->ssh_redact_builtin, a->set->ssh_redact, rerr,
+                      sizeof rerr) == 0) {
+        size_t ol;
+        char *safe = redact(&rd, plain, strlen(plain), &ol);
+        redactor_free(&rd);
+        free(plain);
+        plain = safe;
+    }
+    plain = ends_of(plain, LOCAL_KEEP_LINES);
+    Buf body = {0};
+    buf_adds(&body, plain[0] ? plain : "(no output)\n");
+    if (cut)
+        buf_adds(&body, "(the output went on past 4 MB: the rest is not kept)\n");
+    free(plain);
+    char when[40], head[160];
+    time_t now = time(NULL);
+    struct tm tmv;
+    localtime_r(&now, &tmv);
+    strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tmv);
+    snprintf(head, sizeof head, "%s on this computer (%s)", when, state);
+    char *path = ops_note_path(a->root, rel);
+    char *text = read_file(path);
+    char *with = hosts_add_visit(text ? text : "", head, NULL);
+    char *done = hosts_add_block(with, body.s);
+    int rc = write_file_atomic(path, done, strlen(done));
+    free(done);
+    free(with);
+    free(text);
+    free(path);
+    buf_free(&body);
+    if (rc != 0) {
+        snprintf(a->msg, sizeof a->msg, "ran (%s), but cannot write %s", state, rel);
+        free(rel);
+        return;
+    }
+    reload(a, rel);
+    const Note *back = current(a);
+    if (back && !strcmp(back->rel, rel)) {  /* show what came in */
+        a->cur = line_count(preview_text(a)) - 1;
+        scroll_rows(a, 1L << 30);
+    }
+    snprintf(a->msg, sizeof a->msg, "ran %zu command%s here (%s): the output is at the end",
+             count, count == 1 ? "" : "s", state);
+    free(rel);
+}
+
 void run_commands(App *a)
 {
+    if (a->run_local) {
+        run_here(a);
+        return;
+    }
     size_t sent = 0;
     for (size_t i = 0; i < a->run.len; i++) {
         char *text[] = { "tmux", "send-keys", "-t", a->ssh_pane, "-l", a->run.items[i], NULL };

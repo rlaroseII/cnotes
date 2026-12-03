@@ -18,6 +18,7 @@
 #include "links.h"
 #include "meta.h"
 #include "inventory.h"
+#include "netcalc.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -62,6 +63,7 @@ static const char *const SEEDS[] = {
     "portid=\"5901\"><state state=\"open\"/></port></ports></host></nmaprun>",
     "Building configuration...\r\nCurrent configuration : 12 bytes\r\n!\r\nhostname r1\r\n"
     "interface Gi1\r\n ip address 10.0.0.1 255.0.0.0\r\nend\r\n\r\nr1#",
+    "10.20.1.5 255.255.252.0", "2001:db8::1/48 64", "192.168.1.0/31", "0.0.0.0/0 /32",
 };
 #define NSEEDS (sizeof SEEDS / sizeof SEEDS[0])
 
@@ -179,6 +181,47 @@ static void run_inventory(const char *t, const char *other)
     inv_folder_ok(t);
 }
 
+/* The subnet calculator on the first words of any text. */
+static void run_netcalc(const char *t)
+{
+    char w1[160], w2[160];
+    w1[0] = w2[0] = '\0';
+    sscanf(t, "%159s %159s", w1, w2);
+    const char *words[] = { w1, "10.1.2.3/7", "fe80::1%x/10", "1.2.3.4/255.255.0.0",
+                            "::ffff:1.2.3.4/100" };
+    for (size_t i = 0; i < sizeof words / sizeof words[0]; i++) {
+        for (int m = 0; m < 2; m++) {
+            NetRange r;
+            char err[300];
+            if (net_parse(words[i], m ? w2 : NULL, &r, err, sizeof err) != 0)
+                continue;
+            Buf b = {0};
+            net_report(&r, &b);
+            net_report_json(&r, &b);
+            buf_free(&b);
+            net_kind(&r);
+            StrVec v = {0};
+            size_t total;
+            net_split(&r, r.prefix + 1 + (int)rnd(8), 40, &v, &total, err, sizeof err);
+            sv_free(&v);
+        }
+    }
+    int p;
+    net_is_mask(w1, &p);
+}
+
+/* Is ".." one of the parts of a/b/c? ("a..b" is a name like any other.) */
+static int dotdot_part(const char *path)
+{
+    for (const char *p = path; *p; ) {
+        size_t l = strcspn(p, "/");
+        if (l == 2 && p[0] == '.' && p[1] == '.')
+            return 1;
+        p += l + (p[l] == '/');
+    }
+    return 0;
+}
+
 static void run_text(const char *t)
 {
     size_t n = strlen(t);
@@ -276,7 +319,7 @@ static void run_text(const char *t)
         snprintf(line, sizeof line, "%.100s", t);
         if (hosts_parse_new(line, &ns, e, sizeof e) == 0 &&
             ((ns.proto != PROTO_SERIAL && !hosts_target_ok(ns.target)) ||
-             strstr(ns.folder, "..") || ns.folder[0] == '/' || ns.name[0] == '-' ||
+             dotdot_part(ns.folder) || ns.folder[0] == '/' || ns.name[0] == '-' ||
              (ns.proto == PROTO_SERIAL && strncmp(ns.device, "/dev/", 5))))
             abort();
     }
@@ -427,6 +470,7 @@ int main(int argc, char **argv)
         }
         run_text(a.s);
         run_inventory(a.s, b.s);
+        run_netcalc(a.s);
         put(dir, "A.md", a.s);
         put(dir, "B.md", b.s);
         char q[64];

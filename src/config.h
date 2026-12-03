@@ -64,6 +64,7 @@ typedef struct {
     char backup_profiles[2048];  /* cnotes backup: "name: command", one per line */
     int  backup_redact;          /* hide secrets in kept configurations */
     int  host_status;            /* S checks, every minute, which hosts answer */
+    int  local_run;              /* ! with no session runs a note's commands here */
     char config_path[1024];      /* config file that was read, "" if none */
     char system_path[1024];      /* the system config file that was read, or "" */
     char policy_path[1024];      /* the policy file that was read, or "" */

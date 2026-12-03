@@ -41,4 +41,7 @@ int cmd_backup(const Ctx *c, const Vault *v);
 int cmd_backups(const Ctx *c, const Vault *v);
 int cmd_backup_diff(const Ctx *c, const Vault *v);
 
+/* cli_net.c: no vault, no settings; `split`: --split N, or 0 */
+int cmd_subnet(int argc, char **argv, int json, int split);
+
 #endif

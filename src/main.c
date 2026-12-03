@@ -72,6 +72,8 @@ static void usage(FILE *f)
           "                            profile, or --command), when it changed\n"
           "  backups HOST              its kept configurations\n"
           "  backup-diff HOST [A [B]]  what changed between two (default: the last two)\n"
+          "  subnet ADDR/PREFIX        network, netmask, broadcast, host range (IPv4 and\n"
+          "                            IPv6; ADDR NETMASK works too; --split N: its /N's)\n"
           "  config                    show the settings in effect\n"
           "  setup [--check]           first-time setup (runs by itself the first time);\n"
           "                            --check: the programs each feature needs\n"
@@ -1354,6 +1356,7 @@ static int cmd_config(const Ctx *c)
         { "install_offers", s->install_offers ? "on" : "off" },
         { "backup_redact", s->backup_redact ? "on" : "off" },
         { "host_status", s->host_status ? "on" : "off" },
+        { "local_run", s->local_run ? "on" : "off" },
         { "protocols", protocols },
         { "opener", s->opener[0] ? s->opener : "(xdg-open, or open on macOS)" },
         { "telnet_command", s->telnet_command[0] ? s->telnet_command : "(telnet if found)" },
@@ -1860,9 +1863,11 @@ static int launch_viewer(const Ctx *c, const Visit *w, const StrVec *cmd)
         close(fd[0]);
         setsid();                           /* its own: not stopped with cnotes */
         int null = open("/dev/null", O_RDWR);
-        dup2(null, 0);
-        dup2(null, 1);
-        dup2(null, 2);
+        if (null >= 0) {
+            dup2(null, 0);
+            dup2(null, 1);
+            dup2(null, 2);
+        }
         char **argv = xmalloc((cmd->len + 1) * sizeof *argv);
         for (size_t i = 0; i < cmd->len; i++)
             argv[i] = cmd->items[i];
@@ -2303,6 +2308,7 @@ static const struct {
     { "inventory", cmd_inventory }, { "fanout", cmd_fanout },
     { "backup", cmd_backup },     { "backups", cmd_backups },
     { "backup-diff", cmd_backup_diff },
+    { "subnet", NULL },                     /* (no vault: run before the settings) */
     { "config", NULL },
     { "setup", NULL },
     { "tutorial", NULL },         { "guide", NULL },
@@ -2610,6 +2616,7 @@ int main(int argc, char **argv)
     int json = 0, dry = 0, all = 0, opts_done = 0, record = -1, check = 0;
     const char *folder_opt = NULL, *command_opt = NULL;
     int jobs = 8, timeout = 0, csv = 0, tsv = 0, update = 0, no_note = 0, dashdash = -1;
+    int split = 0;
     char **pos = calloc((size_t)argc + 1, sizeof *pos);
     int npos = 0;
     if (!pos)
@@ -2663,6 +2670,17 @@ int main(int argc, char **argv)
             tsv = 1;
         } else if (!strcmp(a, "--update")) {
             update = 1;
+        } else if (!strcmp(a, "--split")) {
+            const char *w = i + 1 < argc ? argv[i + 1] : "";
+            char *end = NULL;
+            long n = strtol(w + (*w == '/'), &end, 10);
+            if (!*w || n < 1 || n > 128 || !end || *end) {
+                fprintf(stderr, "cnotes: --split needs a prefix length (--split 24)\n");
+                free(pos);
+                return 2;
+            }
+            split = (int)n;
+            i++;
         } else if (!strcmp(a, "--no-note")) {
             no_note = 1;
         } else if (!strcmp(a, "--json")) {
@@ -2740,6 +2758,11 @@ int main(int argc, char **argv)
     }
 
     long cmd = npos > 0 ? find_command(pos[0]) : -1;
+    if (cmd >= 0 && !strcmp(COMMANDS[cmd].name, "subnet")) {
+        int rc = cmd_subnet((int)npos - 1, pos + 1, json, split);
+        free(pos);
+        return rc;
+    }
     const char *root = vault_opt;
     if (cmd < 0 && npos > 0) {
         /* `cnotes DIR` opens the UI on DIR; anything else is a typo. */

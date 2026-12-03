@@ -50,6 +50,7 @@ static const Cmd CMDS[] = {
     { "inventory",       C_SHOW,   0, "the hosts and their details (--csv)" },
     { "backups",         C_SHOW,   2, "a host's kept configurations" },
     { "backup-diff",     C_SHOW,   2, "what changed in a host's configuration" },
+    { "subnet",          C_SHOW,   0, "a network's range: 10.0.0.0/22 (--split 24)" },
     { "import",          C_CHANGE, 0, "host notes from ssh-config, csv, ansible or nmap" },
     { "fanout",          C_CHANGE, 0, "run a command on many hosts: HOSTS -- COMMAND" },
     { "backup",          C_CHANGE, 2, "keep the configuration of hosts (or this one)" },

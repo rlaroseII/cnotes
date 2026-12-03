@@ -524,7 +524,7 @@ int key_normal(App *a, int ch)
     case '!':
         if (!a->set->ssh_runbooks)
             ask_run(a);                     /* says it is turned off */
-        else if (!no_session(a, "!"))
+        else
             snprintf(a->msg, sizeof a->msg, "\xE2\x86\x92 into the note, put the bar on a "
                      "command block, then !");
         break;

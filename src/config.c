@@ -49,6 +49,7 @@ void settings_defaults(Settings *s)
     s->install_offers = 1;
     s->backup_redact = 1;
     s->host_status = 1;
+    s->local_run = 1;
 }
 
 void settings_norm_folder(char *f)
@@ -241,6 +242,8 @@ static int set_key(Settings *s, const char *k, const char *v)
         return set_bool(&s->backup_redact, v);
     if (!strcmp(k, "host_status"))
         return set_bool(&s->host_status, v);
+    if (!strcmp(k, "local_run"))
+        return set_bool(&s->local_run, v);
     if (!strcmp(k, "ssh_runbooks"))
         return set_bool(&s->ssh_runbooks, v);
     if (!strcmp(k, "ssh_capture"))

@@ -53,6 +53,8 @@ for the current `a.mode` handles it. Nothing is drawn anywhere else, so
 | `ui_notes.c` | Actions on notes: open in the editor, create, follow links, rename, delete and undo, daily notes, tasks, the clipboard |
 | `ui_setup.c` | First-time setup's screens (cnotes setup) and the software check with its install offer |
 | `inventory.c` | The host inventory's core: `import` (ssh-config, CSV, Ansible INI, nmap XML), choosing hosts (`inv_select`), checking ports (`inv_probe`: non-blocking connects, all at once), when each last answered, backup profiles, cleaning a configuration, and the line diff (Myers) |
+| `netcalc.c` | The subnet calculator: an address with a prefix or netmask (IPv4 or IPv6, as 16 bytes), its network and last address, what kind it is, and splitting it |
+| `cli_net.c` | `cnotes subnet`, which main.c runs before loading settings or a vault |
 | `cli_inventory.c`, `cli.h` | The inventory's commands (`import`, `status`, `inventory`, `fanout`, `backup`, `backups`, `backup-diff`); fanout and backup run ssh for many hosts at once (`run_jobs`: fork, pipes, poll, a timeout per host). `cli.h` holds what they share with main.c (`Ctx`) |
 | `ui_cmd.c` | The `:` command line: a number goes to lines (`goto_lines`); a word runs `cnotes WORD ...` (no shell): `tutorial`, `guide`, `setup` with the terminal, as the editor runs; the rest captured, their output shown in `?`'s box (`a->out`), the notes read again after the commands that change them |
 | `ui_tutorial.c` | `cnotes tutorial`: the lessons (each step: what it says, and what shows it done), the box under the screen (`screen_size` leaves room for it), Ctrl-T's menu |
@@ -182,6 +184,7 @@ and from the project root, after `make debug`:
 | `python3 tests/test_sessions.py` | Saved sessions (`S`, `C`, `n`, `F`) and every protocol, with stand-ins for ssh, sftp, telnet, picocom and xfreerdp | tmux |
 | `python3 tests/test_terminal.py` | The terminal handed to the editor or a session and back (through resizes), taken back from line mode, and left clean when cnotes is killed or crashes | tmux, stty |
 | `python3 tests/test_inventory.py` | `import` from each kind of file, `status` against a port that listens, one that does not and a name that is not, `inventory --csv` back into `import`, `fanout` and `backup` with a stand-in ssh (timeouts, redaction, profiles, diffs), and the Sessions view's up and DOWN | tmux (the Sessions part) |
+| `python3 tests/test_nettools.py` | `cnotes subnet` (IPv4, IPv6, netmasks, `--split`, `--json`, mistakes), `:subnet`, and `!` with no session: the box, the output into the note with secrets hidden, `Ctrl-C` stopping a command, `local_run = off` | tmux (the UI part) |
 | `python3 tests/test_qol.py` | Back and forward, opening attachments and web links, `Y`, `g`/`G`, the Sessions filter, starting where it was left | tmux |
 | `python3 tests/test_setup.py` | First-time setup: when it shows, not now / never, every screen, the install offer (with a stand-in dnf and sudo), the policy, a rerun keeping your settings, `setup --check` | tmux |
 | `python3 tests/test_tutorial.py` | Every lesson of `cnotes tutorial` done as its box says, the menu, leaving and coming back, `--lesson`, `--restart`, the tmux install offer, the move into tmux, `cnotes guide`, the pretend computer | tmux |

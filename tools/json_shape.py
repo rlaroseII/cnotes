@@ -26,6 +26,8 @@ COMMANDS = [
     ("delete", ["delete", "Shape test"]), ("trash", ["trash"]),
     ("restore", ["restore", "Shape test"]), ("done", ["done", "Chores", "1"]),
     ("status", ["status"]), ("inventory", ["inventory"]),
+    ("subnet", ["subnet", "10.0.0.0/22", "2001:db8::/64"]),
+    ("subnet --split", ["subnet", "10.0.0.0/22", "--split", "24"]),
 ]
 
 def kind(v):

@@ -330,6 +330,10 @@ static const Step L13[] = {
     { "And : runs them in here. Press :, type tasks, press Enter (Tab completes the name).",
       o_output, 0 },
     { "What it printed, in a box: j and k scroll it, q closes it.", m_normal, 0 },
+    { "There are network tools too. Press :, type subnet 192.168.1.0/24, press Enter: the "
+      "network's mask, broadcast and host range.", o_output, 0 },
+    { "On the command line it is cnotes subnet (--split 26 cuts it in four). q closes it.",
+      m_normal, 0 },
     { "Your vault is a folder of Markdown files, so Obsidian can open the same one; cnotes "
       "reads Obsidian's settings for it. Press Enter.", NULL, 0 },
     { "Every key is on one page: go to Guide/17 Cheat sheet (o, cheat, Enter).", o_cheat,
