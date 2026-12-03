@@ -315,13 +315,70 @@ when you add fields on purpose, record them with
    to the AUR and the tap if you keep them. `make dist` locally gives the
    same tarball, byte for byte.
 
-**Fedora COPR** (a dnf repository, so `dnf upgrade` brings new versions),
-set up once at copr.fedorainfracloud.org: new project `cnotes`, chroots
-for the Fedora and EPEL releases you want, then a package built from
-"SCM": clone URL `https://github.com/rlaroseII/cnotes`, spec file
-`packaging/rpm/cnotes.spec` (its Source0 is the tag's GitHub archive), with
-the GitHub webhook COPR offers so each tag builds. Users then run `sudo dnf copr enable rlaroseII/cnotes` and
-`sudo dnf install cnotes`.
+7. Once COPR and the PPA are set up (below), the same tag also builds
+   cnotes in COPR and uploads it to the PPA: watch the Release workflow's
+   `copr` and `ppa` jobs, then COPR's build page and the PPA's package
+   page (Launchpad takes 10 to 60 minutes to build). Until they are set
+   up, those two jobs say so and do nothing.
+
+### Package repositories: set up once
+
+**Fedora, RHEL: COPR** (`sudo dnf copr enable rlaroseII/cnotes`, then
+`sudo dnf install cnotes`; `dnf upgrade` brings new versions).
+
+1. Sign in at https://copr.fedorainfracloud.org with a Fedora account
+   (make one at https://accounts.fedoraproject.org).
+2. New project: name `cnotes`; chroots: the current Fedora releases and
+   rawhide (`fedora-*-x86_64` and `-aarch64`), and `epel-9` and `epel-10`
+   for RHEL, Rocky and Alma. Leave the build options as they are.
+3. https://copr.fedorainfracloud.org/api/ shows a small config file with
+   your API token. In GitHub, Settings, Secrets and variables, Actions:
+   a secret `COPR_CONFIG` holding all of it. (The token expires after 180
+   days; the same page renews it: update the secret then.)
+4. If the project is not `OWNER/cnotes` under the account that made the
+   token, a variable `COPR_PROJECT` names it.
+
+The workflow sends COPR the source RPM it built from the tag
+(`copr-cli build`); COPR builds it for every chroot and signs the
+packages with its own key. To try COPR before a release, upload a source
+RPM by hand on the project's page (New build, Upload):
+`rpmbuild -bs packaging/rpm/cnotes.spec` after `make dist` makes one.
+
+**Ubuntu: a Launchpad PPA** (`sudo add-apt-repository ppa:OWNER/cnotes`,
+then `sudo apt install cnotes`).
+
+1. A Launchpad account (https://launchpad.net), with the email you will
+   put in the packages.
+2. A GPG key for signing the uploads, and Launchpad told about it:
+   ```
+   gpg --quick-generate-key "Your Name <you@example.com>" ed25519 sign 3y
+   gpg --keyserver keyserver.ubuntu.com --send-keys FINGERPRINT
+   ```
+   On Launchpad: your profile, OpenPGP keys, paste the fingerprint; it
+   mails you a message encrypted to the key, with a link to confirm
+   (`gpg -d` reads it).
+3. Create the PPA: your profile, Create a new PPA, name `cnotes`.
+4. In GitHub, Settings, Secrets and variables, Actions:
+   - secret `PPA_GPG_KEY`: `gpg --armor --export-secret-keys FINGERPRINT`
+   - secret `PPA_GPG_PASSPHRASE`: its passphrase (leave it out if none)
+   - variable `PPA`: `ppa:YOURLAUNCHPADNAME/cnotes`
+   - variable `DEBEMAIL`: the Launchpad account's email (and `DEBFULLNAME`
+     if not "Richard Joseph Larose Jr.")
+   - variable `PPA_SERIES`, if you want other Ubuntu releases than
+     `jammy noble questing resolute` (22.04, 24.04, 25.10, 26.04): drop a
+     release when it reaches its end of life, add one when it comes out.
+
+`tools/ppa_source.sh` builds a source package per Ubuntu release, version
+`X.Y.Z+ppa1~SERIES1`; the workflow signs them and `dput` uploads them, and
+Launchpad builds the .debs. To try it without uploading:
+`tools/ppa_source.sh cnotes-X.Y.Z.tar.gz out noble`, then
+`dpkg-source -x out/*.dsc` and `dpkg-buildpackage -b -us -uc` in the
+folder it makes. To upload the same version again (a packaging fix), run
+it with `PPA_REVISION=2`.
+
+Debian users install the release's .deb, which is built on Debian's
+library versions only loosely (it needs libc6 and libncursesw6); a Debian
+repository of its own can come later.
 
 ## Performance
 

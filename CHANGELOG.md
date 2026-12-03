@@ -4,6 +4,16 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-02
+
+The first stable release: from here on, what docs/STABILITY.md lists
+only grows within 1.x. New since 0.9.0: saved sessions for ssh, telnet,
+serial consoles, RDP and VNC, connected to from inside cnotes; first-time
+setup, which checks and installs what the features need; a tutorial of
+fifteen lessons and the guide as notes; the `:` command line; word wrap in
+the preview; and a release workflow that also publishes to dnf (a Fedora
+COPR) and apt (a Launchpad PPA).
+
 ### Added (saved SSH sessions)
 - Every host note is a saved session, connected to from inside cnotes:
   `S` lists them (host notes and `~/.ssh/config` hosts, last used first,

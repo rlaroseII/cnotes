@@ -2,7 +2,9 @@ name: Release
 
 # Push a signed tag (git tag -s v1.0.0) and this builds and publishes the
 # release: source tarball, SBOM, RPM, .deb, SHA256SUMS, and a signed build
-# attestation for each file. docs/HACKING.md, "Releasing", has the steps.
+# attestation for each file; and, once they are set up, builds it in the
+# Fedora COPR (dnf) and uploads it to the Launchpad PPA (apt).
+# docs/HACKING.md, "Releasing", has the steps.
 on:
   push:
     tags: ["v*"]
@@ -48,8 +50,9 @@ jobs:
         run: |
           rpmdev-setuptree
           cp cnotes-*.tar.gz ~/rpmbuild/SOURCES/
-          rpmbuild -bb packaging/rpm/cnotes.spec
+          rpmbuild -ba packaging/rpm/cnotes.spec
           cp ~/rpmbuild/RPMS/*/cnotes-*.rpm .
+          mkdir -p srpm && cp ~/rpmbuild/SRPMS/cnotes-*.src.rpm srpm/
       - name: Install it and run it
         run: |
           dnf install -y ./cnotes-*.rpm
@@ -58,6 +61,10 @@ jobs:
         with:
           name: rpm
           path: cnotes-*.rpm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: srpm
+          path: srpm/cnotes-*.src.rpm
 
   deb:
     needs: source
@@ -81,6 +88,80 @@ jobs:
         with:
           name: deb
           path: cnotes_*.deb
+
+  # Fedora COPR: the dnf repository (sudo dnf copr enable OWNER/cnotes).
+  # Builds the source RPM for every chroot the COPR project has. Skipped
+  # until the COPR_CONFIG secret is set: the API token file from
+  # https://copr.fedorainfracloud.org/api/ (docs/HACKING.md, Releasing).
+  copr:
+    needs: [source, rpm]
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    env:
+      COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+      COPR_PROJECT: ${{ vars.COPR_PROJECT || 'cnotes' }}
+    steps:
+      - name: Is COPR set up?
+        id: on
+        run: |
+          if [ -n "$COPR_CONFIG" ]; then echo "go=1" >> "$GITHUB_OUTPUT"
+          else echo "COPR_CONFIG is not set: no COPR build (see docs/HACKING.md, Releasing)"; fi
+      - uses: actions/download-artifact@v4
+        if: steps.on.outputs.go
+        with:
+          name: srpm
+      - name: Build in COPR
+        if: steps.on.outputs.go
+        run: |
+          dnf install -y copr-cli
+          mkdir -p ~/.config
+          printf '%s\n' "$COPR_CONFIG" > ~/.config/copr
+          copr-cli build "$COPR_PROJECT" cnotes-*.src.rpm
+
+  # Launchpad PPA: the apt repository (sudo add-apt-repository
+  # ppa:OWNER/cnotes). Signs and uploads a source package for each Ubuntu
+  # release in PPA_SERIES; Launchpad builds them. Skipped until the PPA
+  # secrets are set (docs/HACKING.md, Releasing).
+  ppa:
+    needs: source
+    runs-on: ubuntu-latest
+    env:
+      PPA_GPG_KEY: ${{ secrets.PPA_GPG_KEY }}
+      PPA_GPG_PASSPHRASE: ${{ secrets.PPA_GPG_PASSPHRASE }}
+      PPA: ${{ vars.PPA }}
+      PPA_SERIES: ${{ vars.PPA_SERIES || 'jammy noble questing resolute' }}
+      DEBFULLNAME: ${{ vars.DEBFULLNAME || 'Richard Joseph Larose Jr.' }}
+      DEBEMAIL: ${{ vars.DEBEMAIL }}
+    steps:
+      - name: Is the PPA set up?
+        id: on
+        run: |
+          if [ -n "$PPA_GPG_KEY" ] && [ -n "$PPA" ] && [ -n "$DEBEMAIL" ]; then
+            echo "go=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "PPA_GPG_KEY, PPA or DEBEMAIL is not set: no PPA upload (see docs/HACKING.md, Releasing)"
+          fi
+      - uses: actions/checkout@v5
+        if: steps.on.outputs.go
+      - uses: actions/download-artifact@v4
+        if: steps.on.outputs.go
+        with:
+          name: source
+      - name: Sign and upload
+        if: steps.on.outputs.go
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y devscripts debhelper dput gnupg
+          printf '%s\n' "$PPA_GPG_KEY" | gpg --batch --import
+          key=$(gpg --list-secret-keys --with-colons | awk -F: '$1 == "fpr" {print $10; exit}')
+          [ -n "$key" ] || { echo "PPA_GPG_KEY holds no secret key"; exit 1; }
+          printf '%s' "$PPA_GPG_PASSPHRASE" > "$RUNNER_TEMP/pass"
+          printf 'pinentry-mode loopback\npassphrase-file %s\n' "$RUNNER_TEMP/pass" >> ~/.gnupg/gpg.conf
+          PPA_KEY=$key sh tools/ppa_source.sh cnotes-*.tar.gz out $PPA_SERIES
+          # (-u: dput's own signature check wants the key trusted in this
+          # throwaway keyring; Launchpad checks it against your account)
+          for c in out/*_source.changes; do dput -u "$PPA" "$c"; done
+          rm -f "$RUNNER_TEMP/pass"
 
   publish:
     needs: [source, rpm, deb]

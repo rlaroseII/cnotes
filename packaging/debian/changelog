@@ -1,3 +1,9 @@
+cnotes (1.0.0) unstable; urgency=medium
+
+  * Release 1.0.0; see CHANGELOG.md.
+
+ -- Richard Joseph Larose Jr. <rlaroseII@users.noreply.github.com>  Wed, 02 Dec 2026 12:00:00 +0000
+
 cnotes (0.9.0) unstable; urgency=medium
 
   * Release 0.9.0; see CHANGELOG.md.

@@ -1,6 +1,6 @@
 # Maintainer: Richard Joseph Larose Jr. <rlaroseII@users.noreply.github.com>
 pkgname=cnotes
-pkgver=0.9.0
+pkgver=1.0.0
 pkgrel=1
 pkgdesc="Terminal notes for Markdown and Obsidian vaults"
 arch=('x86_64' 'aarch64')
@@ -8,10 +8,16 @@ url="https://github.com/rlaroseII/cnotes"
 license=('MIT')
 depends=('ncurses')
 makedepends=('python')
-optdepends=('tmux: cnotes ssh'
+optdepends=('tmux: saved sessions (ssh, telnet, serial) beside the notes'
+            'openssh: ssh sessions'
             'xclip: copying on X11'
             'wl-clipboard: copying on Wayland'
-            'libnotify: task reminders')
+            'xdg-utils: opening links and attachments'
+            'libnotify: task reminders'
+            'picocom: serial consoles'
+            'inetutils: telnet'
+            'freerdp: RDP desktops'
+            'tigervnc: VNC desktops')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
 # make dist prints this release's value; updpkgsums also fills it in
 sha256sums=('SKIP')

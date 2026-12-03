@@ -1,5 +1,5 @@
 Name:           cnotes
-Version:        0.9.0
+Version:        1.0.0
 Release:        1%{?dist}
 Summary:        Terminal notes for Markdown and Obsidian vaults
 
@@ -12,17 +12,28 @@ BuildRequires:  make
 BuildRequires:  ncurses-devel
 BuildRequires:  python3
 BuildRequires:  diffutils
+# Saved sessions open in tmux; the rest are for one feature each, and
+# cnotes says what is missing when that feature is used.
 Recommends:     tmux
-Suggests:       xclip
-Suggests:       wl-clipboard
+Recommends:     openssh-clients
+Suggests:       (wl-clipboard or xclip)
+Suggests:       xdg-utils
 Suggests:       libnotify
+Suggests:       picocom
+Suggests:       telnet
+Suggests:       freerdp
+Suggests:       tigervnc
 
 %description
 cnotes is a terminal (ncurses) note-taking app for folders of Markdown
 files, compatible with Obsidian vaults: wiki and Markdown links,
 backlinks, tags, properties, search, daily notes, templates, tasks with
-due dates and reminders, a trash, and cnotes ssh, which opens an SSH
-session in tmux with that host's note beside it.
+due dates and reminders, and a trash.
+
+It keeps a note for each computer you connect to and opens the session
+beside it in tmux: ssh, telnet, serial consoles, and RDP and VNC desktops,
+with each visit written into the note. First-time setup checks what the
+features need, and cnotes tutorial teaches the rest in fifteen lessons.
 
 %prep
 %autosetup
@@ -47,5 +58,8 @@ CNOTES_NO_BUILD=1 sh tests/test_core.sh
 %{_datadir}/zsh/site-functions/_%{name}
 
 %changelog
+* Wed Dec 02 2026 Richard Joseph Larose Jr. <rlaroseII@users.noreply.github.com> - 1.0.0-1
+- Release 1.0.0; see CHANGELOG.md
+
 * Mon Nov 30 2026 Richard Joseph Larose Jr. <rlaroseII@users.noreply.github.com> - 0.9.0-1
 - Release 0.9.0; see CHANGELOG.md

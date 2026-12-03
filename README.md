@@ -46,7 +46,12 @@ The practice vault holds the guide too, a note per chapter: `cnotes guide`.
 
 ## Install
 
-**From a package.** Each [release](https://github.com/rlaroseII/cnotes/releases)
+**From a package repository**, which keeps it up to date:
+
+    sudo dnf copr enable rlaroseII/cnotes && sudo dnf install cnotes    # Fedora, RHEL 9/10
+    sudo add-apt-repository ppa:rlaroseii/cnotes && sudo apt install cnotes   # Ubuntu
+
+**From a release file.** Each [release](https://github.com/rlaroseII/cnotes/releases)
 has an RPM (Fedora, RHEL and similar) and a .deb (Debian, Ubuntu), with
 `SHA256SUMS`, an SBOM (`.spdx.json`) and a signed build attestation:
 

@@ -3,7 +3,7 @@
 class Cnotes < Formula
   desc "Terminal notes for Markdown and Obsidian vaults"
   homepage "https://github.com/rlaroseII/cnotes"
-  url "https://github.com/rlaroseII/cnotes/archive/refs/tags/v0.9.0.tar.gz"
+  url "https://github.com/rlaroseII/cnotes/archive/refs/tags/v1.0.0.tar.gz"
   # make dist prints this release's value
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
   license "MIT"
