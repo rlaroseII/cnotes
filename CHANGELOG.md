@@ -4,6 +4,17 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added (tutorial: connecting notes)
+- Lesson 7, *A web of notes*: six practice notes about two home projects
+  (Kitchen and bedroom). A link to a heading and to one line (`^id`), the
+  backlinks it makes, unlinked mentions turned into links with `L`, and a
+  link followed before its note exists.
+- Lesson 8, *Tags and searches together*: nested tags (`#project/kitchen`),
+  and one search of tags, properties and tasks (`#project [status:active]`,
+  `#project task-todo:`).
+- The later lessons move up two (Daily notes is 9, Databases 33 to 35); a
+  progress file from before is moved along with them.
+
 ### Added (databases)
 - Database sessions: `protocol: postgres`, `mysql`, `mssql`, `mongo`, `redis`
   or `sqlite` (`file:`), with `host`, `port`, `user` and `database`. `C`
@@ -33,6 +44,10 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   shop. The progress file keeps up to 64 lessons.
 
 ### Fixed
+- Tutorial, Templates: the step said "Pick Meeting", which read as the
+  Meeting note in the list (the template itself); it says the Template box
+  now, ticks as soon as the note is on disk, and starting the lesson puts
+  the template back and removes a copy saved under templates/.
 - `!` dropped the `;` at the end of a line it sent to a session (tmux
   takes a final `;` for its own): SQL statements and shell lines ending in
   `;` arrive whole now.

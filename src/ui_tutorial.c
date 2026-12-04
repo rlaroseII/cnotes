@@ -159,6 +159,21 @@ KEY_STEP(p_props,    normal(a) && a->propview)
 KEY_STEP(p_unprops,  normal(a) && !a->propview)
 KEY_STEP(p_errands,  normal(a) && str_istr(a->query, "#errands") != NULL)
 
+/* 7. A web of notes */
+#define KB "Kitchen and bedroom/"
+KEY_STEP(w_kitchen,  normal(a) && on_note(a, KB "Kitchen remodel.md"))
+KEY_STEP(w_paint,    normal(a) && on_note(a, KB "Paint.md"))
+KEY_STEP(w_pbacks,   normal(a) && a->focus == FOCUS_BACK && on_note(a, KB "Paint.md"))
+KEY_STEP(w_marta,    normal(a) && on_note(a, KB "Marta.md"))
+KEY_STEP(w_linked,   file_has(a, KB "Bedroom refresh.md", "[[Marta]]"))
+KEY_STEP(w_tile,     normal(a) && (has_file(a, "Tile shop.md") || has_file(a, KB "Tile shop.md")))
+
+/* 8. Tags and searches together */
+KEY_STEP(g_proj,     normal(a) && str_istr(a->query, "#project") != NULL)
+KEY_STEP(g_active,   normal(a) && str_istr(a->query, "[status:active]") != NULL)
+KEY_STEP(g_todo,     normal(a) && str_istr(a->query, "task-todo:") != NULL &&
+                     str_istr(a->query, "#project") != NULL)
+
 /* 7. Daily notes */
 KEY_STEP(d_daily,    normal(a) && is_key(ch, "d"))
 
@@ -392,6 +407,52 @@ static const Step L6[] = {
     { "`Esc` clears it.", s_clear, 0, NULL, PL, "Esc " MOVE },
 };
 
+static const char *const RW[] = { KB "Bedroom refresh.md", "Tile shop.md", KB "Tile shop.md",
+                                   NULL };
+static const Step LW[] = {
+    { "Six notes about two home projects, in Kitchen and bedroom. A link is written in one "
+      "note only; the note it points to lists it under Backlinks by itself.", NULL, 0, NULL, 0,
+      NULL },
+    { "Go to Kitchen remodel (`o`, `kitchen`, `Enter`). Links (bottom right) lists what it "
+      "points to: a person, two headings in other notes, a shop.", w_kitchen, 0,
+      "Kitchen remodel", PL, MOVE " o Ctrl-P" },
+    { "`Shift-Tab` to Links, put the bar on Paint#Colours and press `Enter`: Paint opens at "
+      "its Colours heading.", w_paint, 0, "Paint#Colours", PK, MOVE " Enter Shift-Tab Tab" },
+    { "`Shift-Tab` again, to Backlinks: both projects link here. Bedroom refresh points at "
+      "one line, with [[Paint#^sage]] (the ^sage at the end of that line).", w_pbacks, 0, NULL,
+      PB, "Shift-Tab Tab" },
+    { "`Backspace` goes back to Kitchen remodel.", w_kitchen, 0, NULL, 0, "Backspace [" },
+    { "Go to Marta (`o`, `marta`, `Enter`). Backlinks: the notes that link to her. "
+      "+ unlinked: notes that say Marta without a link.", w_marta, 0, "Marta", PL,
+      MOVE " o Ctrl-P" },
+    { "Press `Tab` until Backlinks has the bar, put it on Bedroom refresh (it says Marta, "
+      "unlinked) and press `L`: it becomes [[Marta]] there.", w_linked, 0, "Bedroom refresh", PB,
+      MOVE " L Tab Shift-Tab" },
+    { "A link can come before its note. Go to Kitchen remodel, follow Tile shop in Links: "
+      "the note is made and opens in your editor. Write a line, save and quit.", w_tile, 2,
+      NULL, 0, NULL },
+    { "Write a link once and both ends know it, wherever the notes are. Press `Enter`.", NULL,
+      0, NULL, 0, NULL },
+};
+
+static const Step LG[] = {
+    { "Tags gather notes from anywhere; a / nests them: #project/kitchen and "
+      "#project/bedroom are both #project.", NULL, 0, NULL, 0, NULL },
+    { "Press `/`, type `#project`, press `Enter`: every project note, Paint too (it has "
+      "both tags).", g_proj, 0, NULL, PL, "/" },
+    { "Searches combine tags, properties and tasks. `Esc`, then `/`, type "
+      "`#project [status:active]`, `Enter`: the projects under way, not the someday ones.",
+      g_active, 0, NULL, PL, "/ Esc" },
+    { "`Esc`, then `/`, type `#project task-todo:`, `Enter`: the project notes with a task "
+      "left to do.", g_todo, 0, NULL, PL, "/ Esc" },
+    { "`Esc` clears it.", s_clear, 0, NULL, PL, "Esc " MOVE },
+    { "`t` lists every tag with its count: #project/kitchen, #project/bedroom. `Enter` on "
+      "one would list its notes. Press `t`.", s_tags, 0, NULL, PL, "t" },
+    { "`Esc` goes back to the notes.", s_untags, 0, NULL, PL, "Esc Enter " MOVE },
+    { "Links say how notes connect, tags what they are, properties where they stand; one "
+      "search uses all three. Press `Enter`.", NULL, 0, NULL, 0, NULL },
+};
+
 static const Step L7[] = {
     { "A daily note is a page for today, in the daily folder: a diary, a log, a scratch pad.",
       NULL, 0, NULL, 0, NULL },
@@ -407,18 +468,20 @@ static const Step L8[] = {
     { "A line like - [ ] garlic is a task. Add a date (\xF0\x9F\x93\x85 2026-12-24) and "
       "it is due then.", NULL, 0, NULL, 0, NULL },
     { "`a` lists every open task in the vault. Press `a`.", t_agenda, 0, NULL, 0, "a" },
-    { "Put the bar on garlic and press `x`: it is ticked off in Groceries.", t_ticked, 0, NULL,
+    { "Put the bar on garlic (from Groceries) and press `x`: it is ticked off there.", t_ticked, 0, NULL,
       0, NULL },
     { "`Esc` (or `q`) closes the list.", m_normal, 0, NULL, 0, NULL },
 };
 
-static const char *const R9[] = { "Today's plan.md", NULL };
+static const char *const R9[] = { "Today's plan.md", "templates/Today's plan.md",
+                                   "templates/Meeting.md", NULL };
 static const Step L9[] = {
     { "A template is a note that new notes start from: the notes in the templates "
       "folder.", NULL, 0, NULL, 0, NULL },
     { "`N` makes a note from a template. Press `N`.", tp_pick, 0, NULL, 0, "N" },
-    { "Pick Meeting, press `Enter`, and name the note `Today's plan`. Save and quit the editor "
-      "when it opens.", tp_made, 0, NULL, 0, NULL },
+    { "In the Template box, Meeting is chosen: press `Enter`, type `Today's plan`, press `Enter`. "
+      "Save and quit the editor when it opens. (Not the Meeting note in the list: that is the "
+      "template itself. Box gone? `N` again.)", tp_made, 2, NULL, 0, NULL },
 };
 
 static const char *const R10[] = { "Inbox/Idea.md", NULL };
@@ -825,7 +888,7 @@ static void prep_practice(App *a)
                      "commands, for `!`:\n\n```sh\nuptime\nhostname\n```\n");
 }
 
-/* The lab's hosts (lesson 20 imports them; later lessons need them). */
+/* The lab's hosts (lesson 22 imports them; later lessons need them). */
 static void prep_lab(App *a)
 {
     if (has_file(a, "hosts/lab/r1.md"))
@@ -895,6 +958,11 @@ static const Lesson LESSONS[] = {
            "`o` by name, `/` by the words inside, `#tag`, `t` every tag", L5),
     LESSON("Tags and properties", "Guide/06 Tags and properties.md", NULL, NULL, 0,
            "properties, `p` every property, tags in properties", L6),
+    LESSON("A web of notes", "Guide/05 Link two notes.md", NULL, RW, 0,
+           "links to headings and lines, Backlinks, `L` link a mention, a link before its note",
+           LW),
+    LESSON("Tags and searches together", "Guide/07 Finding things.md", NULL, NULL, 0,
+           "nested #tags, a search of tags, properties and tasks at once", LG),
     LESSON("Daily notes", "Guide/08 Daily notes.md", NULL, NULL, 0, "`d` today's note", L7),
     LESSON("Tasks", "Guide/09 Tasks and reminders.md", NULL, R8, 0,
            "`a` every open task, `x` tick one off", L8),

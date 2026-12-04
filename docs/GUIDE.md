@@ -80,15 +80,17 @@ touched), so try anything. It walks you through, one step at a time:
 | 4. Links | the Links and Backlinks panes, `Backspace`, `]`, `Y` | [5. Link two notes](#5-link-two-notes) |
 | 5. Finding things | `o`, `/`, `#tag`, `t` | [7. Finding things](#7-finding-things) |
 | 6. Tags and properties | `p`, tags in properties | [6. Tags and properties](#6-tags-and-properties) |
-| 7. Daily notes | `d` | [8. Daily notes](#8-daily-notes) |
-| 8. Tasks | `a`, `x` | [9. Tasks and reminders](#9-tasks-and-reminders) |
-| 9. Templates | `N` | [10. Templates](#10-templates) |
-| 10. Folders and the trash | folders, `D`, `T` | [11. Folders, renaming and deleting](#11-folders-renaming-and-deleting) |
-| 11. Settings | the config file, `#` | [12. Settings](#12-settings) |
-| 12. A terminal beside your notes | `$` (needs tmux) | [15. Notes while you SSH](#15-notes-while-you-ssh) |
-| 13. Scripts and Obsidian | the commands, `:` inside cnotes, `:subnet`, the cheat sheet | [13. Using cnotes from scripts](#13-using-cnotes-from-scripts) |
-| 14. Sessions | `S`, `n`, `C`, on a pretend computer (needs tmux) | [15. Notes while you SSH](#15-notes-while-you-ssh) |
-| 15. The guide is yours | Start here | this guide |
+| 7. A web of notes | links to headings and lines, Backlinks, `L` to link a mention, a link before its note | [5. Link two notes](#5-link-two-notes) |
+| 8. Tags and searches together | nested tags, one search of tags, properties and tasks | [7. Finding things](#7-finding-things) |
+| 9. Daily notes | `d` | [8. Daily notes](#8-daily-notes) |
+| 10. Tasks | `a`, `x` | [9. Tasks and reminders](#9-tasks-and-reminders) |
+| 11. Templates | `N` | [10. Templates](#10-templates) |
+| 12. Folders and the trash | folders, `D`, `T` | [11. Folders, renaming and deleting](#11-folders-renaming-and-deleting) |
+| 13. Settings | the config file, `#` | [12. Settings](#12-settings) |
+| 14. A terminal beside your notes | `$` (needs tmux) | [15. Notes while you SSH](#15-notes-while-you-ssh) |
+| 15. Scripts and Obsidian | the commands, `:` inside cnotes, `:subnet`, the cheat sheet | [13. Using cnotes from scripts](#13-using-cnotes-from-scripts) |
+| 16. Sessions | `S`, `n`, `C`, on a pretend computer (needs tmux) | [15. Notes while you SSH](#15-notes-while-you-ssh) |
+| 17. The guide is yours | Start here | this guide |
 
 Then the admin sections: sessions of every kind, commands, your fleet, the
 network tools and the help desk. Nothing in them touches a real network:
@@ -98,35 +100,35 @@ and TLS server run on this computer while their lesson does.
 | Lesson | Practises | Chapter |
 |---|---|---|
 | **Sessions and protocols** | | |
-| 16. Every kind of session | session notes for ssh, telnet, serial, RDP and VNC; `:connect --dry-run` | [Consoles, telnet, RDP and VNC](#consoles-telnet-rdp-and-vnc) |
-| 17. Inside a session | `C`, `c` to capture the screen, `!` to send a note's commands (needs tmux) | [Saved sessions](#saved-sessions-connect-from-inside-cnotes) |
+| 18. Every kind of session | session notes for ssh, telnet, serial, RDP and VNC; `:connect --dry-run` | [Consoles, telnet, RDP and VNC](#consoles-telnet-rdp-and-vnc) |
+| 19. Inside a session | `C`, `c` to capture the screen, `!` to send a note's commands (needs tmux) | [Saved sessions](#saved-sessions-connect-from-inside-cnotes) |
 | **Running commands** | | |
-| 18. Commands on this computer | `!` with no session, `Ctrl-C`, the output kept | [Runbooks, step by step](#runbooks-step-by-step) |
-| 19. Runbooks, step by step | `:runbook`: run, skip, the run recorded | [Runbooks, step by step](#runbooks-step-by-step) |
+| 20. Commands on this computer | `!` with no session, `Ctrl-C`, the output kept | [Runbooks, step by step](#runbooks-step-by-step) |
+| 21. Runbooks, step by step | `:runbook`: run, skip, the run recorded | [Runbooks, step by step](#runbooks-step-by-step) |
 | **Your fleet** | | |
-| 20. Your inventory | `:import csv`, `S`, `:inventory`, warranty tasks | [Your inventory](#your-inventory-hosts-in-bulk) |
-| 21. Many hosts at once | `:fanout`, `:backup`, `:backup-diff` | [Configuration backups](#configuration-backups) |
-| 22. Snapshots | `:snapshot`, `:snapshot-diff` | [Snapshots of any command](#snapshots-of-any-command) |
+| 22. Your inventory | `:import csv`, `S`, `:inventory`, warranty tasks | [Your inventory](#your-inventory-hosts-in-bulk) |
+| 23. Many hosts at once | `:fanout`, `:backup`, `:backup-diff` | [Configuration backups](#configuration-backups) |
+| 24. Snapshots | `:snapshot`, `:snapshot-diff` | [Snapshots of any command](#snapshots-of-any-command) |
 | **Network tools** | | |
-| 23. Subnets and sweeps | `:subnet --split`, `:scan`, `--add` | [Finding hosts](#finding-hosts-a-subnet-sweep) |
-| 24. Certificates | `:certs`, renewal tasks (needs openssl) | [Certificates](#certificates-that-are-about-to-end) |
+| 25. Subnets and sweeps | `:subnet --split`, `:scan`, `--add` | [Finding hosts](#finding-hosts-a-subnet-sweep) |
+| 26. Certificates | `:certs`, renewal tasks (needs openssl) | [Certificates](#certificates-that-are-about-to-end) |
 | **The help desk** | | |
-| 25. A work log and tickets | `:log`, `:ticket`, `--spent`, `--copy`, `--close`, `:tickets` | [A work log, and tickets](#a-work-log-and-tickets) |
-| 26. Snippets | `:snip` | [Snippets](#snippets-canned-replies) |
+| 27. A work log and tickets | `:log`, `:ticket`, `--spent`, `--copy`, `--close`, `:tickets` | [A work log, and tickets](#a-work-log-and-tickets) |
+| 28. Snippets | `:snip` | [Snippets](#snippets-canned-replies) |
 | **On a schedule** | | |
-| 27. Every night, by itself | the cron lines for backups, snapshots, certs and status | [Configuration backups](#configuration-backups) |
+| 29. Every night, by itself | the cron lines for backups, snapshots, certs and status | [Configuration backups](#configuration-backups) |
 | **Spreadsheets and reports** | | |
-| 28. Your inventory as a spreadsheet | `--xlsx` on any list, `:inventory --template` | [Spreadsheets and reports](#spreadsheets-and-reports) |
-| 29. From Excel back to notes | `:import csv --replace`, `--dry-run` | [Spreadsheets and reports](#spreadsheets-and-reports) |
-| 30. Tables, reports, timesheets | `:table`, `:report --xlsx`, `:timesheet` | [Spreadsheets and reports](#spreadsheets-and-reports) |
+| 30. Your inventory as a spreadsheet | `--xlsx` on any list, `:inventory --template` | [Spreadsheets and reports](#spreadsheets-and-reports) |
+| 31. From Excel back to notes | `:import csv --replace`, `--dry-run` | [Spreadsheets and reports](#spreadsheets-and-reports) |
+| 32. Tables, reports, timesheets | `:table`, `:report --xlsx`, `:timesheet` | [Spreadsheets and reports](#spreadsheets-and-reports) |
 | **Databases** | | |
-| 31. A database's note | `protocol: sqlite`, `:sql`, `--save`, read-only notes (needs sqlite3) | [Databases](#databases) |
-| 32. Tables as notes | `:import schema`, foreign keys as links | [Databases](#databases) |
-| 33. When the schema changes | `:snapshot` of a schema, `--write`, `:snapshot-diff` | [Databases](#databases) |
+| 33. A database's note | `protocol: sqlite`, `:sql`, `--save`, read-only notes (needs sqlite3) | [Databases](#databases) |
+| 34. Tables as notes | `:import schema`, foreign keys as links | [Databases](#databases) |
+| 35. When the schema changes | `:snapshot` of a schema, `--write`, `:snapshot-diff` | [Databases](#databases) |
 
 `cnotes tutorial --lesson 8` starts at lesson 8; `--restart` starts again
 from lesson 1 with the practice notes as new (notes you added there stay).
-Lessons 12, 14 and 17 need tmux, 24 openssl, and 31 to 33 sqlite3: if one is missing, the
+Lessons 14, 16 and 19 need tmux, 26 openssl, and 33 to 35 sqlite3: if one is missing, the
 lesson says so and offers to install it, as setup does (`i`; it shows the command, and sudo
 asks for your password).
 
@@ -426,7 +428,7 @@ changes what every note embedding it shows.
 If you rename a heading, links to it break: `cnotes check` lists them
 ([section 13](#13-using-cnotes-from-scripts)).
 
-> **Practice it:** lesson 4 (`cnotes tutorial --lesson 4`).
+> **Practice it:** lesson 4, then lesson 7 for links, backlinks and mentions together (`cnotes tutorial --lesson 4`).
 
 ## 6. Tags and properties
 
@@ -561,7 +563,7 @@ The same queries work from the command line, in quotes:
 `cnotes search 'task-todo:call path:projects'`. If the query starts with `-`,
 put `--` before it: `cnotes search -- '-draft budget'`.
 
-> **Practice it:** lesson 5 (`cnotes tutorial --lesson 5`).
+> **Practice it:** lesson 5, then lesson 8 for tags, properties and tasks in one search (`cnotes tutorial --lesson 5`).
 
 ## 8. Daily notes
 
@@ -592,7 +594,7 @@ up. Inside cnotes, `:log TEXT` does the same, and in a ticket's note it
 goes to that ticket. `:ticket 4521 VPN down` makes one; `ticket_folder`
 in the settings says where they go.
 
-> **Practice it:** lesson 7 (`cnotes tutorial --lesson 7`); the work log and tickets, lesson 25.
+> **Practice it:** lesson 9 (`cnotes tutorial --lesson 9`); the work log and tickets, lesson 27.
 
 ## 9. Tasks and reminders
 
@@ -712,7 +714,7 @@ If you installed the reminder before times were supported, run
 Reminders need a Linux desktop: they don't work under WSL on Windows or on a
 machine without a desktop.
 
-> **Practice it:** lesson 8 (`cnotes tutorial --lesson 8`).
+> **Practice it:** lesson 10 (`cnotes tutorial --lesson 10`).
 
 ## 10. Templates
 
@@ -773,7 +775,7 @@ asked for at the terminal. Inside cnotes, `:snip password reset user=jdoe
 ticket=4521` copies it. `snippet_folder` in the settings says where they
 are.
 
-> **Practice it:** lesson 9 (`cnotes tutorial --lesson 9`); snippets, lesson 26.
+> **Practice it:** lesson 11 (`cnotes tutorial --lesson 11`); snippets, lesson 28.
 
 ## 11. Folders, renaming and deleting
 
@@ -823,7 +825,7 @@ you'd rather delete for good straight away, see [section 12](#12-settings).
 **Edits made elsewhere.** If you change notes outside cnotes, for example in
 another editor or with a sync tool, press `r` to reload.
 
-> **Practice it:** lesson 10 (`cnotes tutorial --lesson 10`).
+> **Practice it:** lesson 12 (`cnotes tutorial --lesson 12`).
 
 ## 12. Settings
 
@@ -872,7 +874,7 @@ cnotes config
 A misspelt setting is reported with its line number rather than silently
 ignored.
 
-> **Practice it:** lesson 11 (`cnotes tutorial --lesson 11`).
+> **Practice it:** lesson 13 (`cnotes tutorial --lesson 13`).
 
 ## 13. Using cnotes from scripts
 
@@ -915,7 +917,7 @@ then `Tab` gives `cnotes backlinks Groceries`. Note names match without their
 folder and ignoring case. `sudo make install` sets it up; open a new terminal
 afterwards. (bash needs the `bash-completion` package, which Fedora has.)
 
-> **Practice it:** lesson 13 (`cnotes tutorial --lesson 13`).
+> **Practice it:** lesson 15 (`cnotes tutorial --lesson 15`).
 
 ## 14. Using it with Obsidian
 
@@ -1046,7 +1048,7 @@ baud: 115200
 `protocols` in the settings lists the kinds allowed; a company can set it
 in `/etc/cnotes/policy` to turn telnet off for everyone.
 
-> **Practice it:** lesson 16 (`cnotes tutorial --lesson 16`).
+> **Practice it:** lesson 18 (`cnotes tutorial --lesson 18`).
 
 ### Moving files: sftp
 
@@ -1087,7 +1089,7 @@ same (`--tsv` and `--json` for scripts; it ends with status 1 when a host
 does not answer, so cron can mail you). `host_status = off` turns the
 checks off.
 
-> **Practice it:** lesson 20 (`cnotes tutorial --lesson 20`).
+> **Practice it:** lesson 22 (`cnotes tutorial --lesson 22`).
 
 ### Running a command on many hosts
 
@@ -1132,7 +1134,7 @@ one (`backup_profile = linux: cat /etc/network/interfaces`). The command
 comes from your settings, never from a note, so a shared vault cannot make
 `cnotes backup` run something else on your devices.
 
-> **Practice it:** lessons 21 and 27 (`cnotes tutorial --lesson 21`).
+> **Practice it:** lessons 23 and 29 (`cnotes tutorial --lesson 23`).
 
 ### The subnet calculator
 
@@ -1164,7 +1166,7 @@ name; `--add` makes a host note for each with ssh, telnet, RDP or VNC open,
 its session set from the port. A /16 at most. Only sweep networks you look
 after.
 
-> **Practice it:** lesson 23 (`cnotes tutorial --lesson 23`).
+> **Practice it:** lesson 25 (`cnotes tutorial --lesson 25`).
 
 ### Snapshots of any command
 
@@ -1189,7 +1191,7 @@ Built in: `disk` (df -hP), `routes` (ip route), `listening` (ss -tlnH),
 the settings. As with backups, a note only names a snapshot; what runs
 comes from the settings.
 
-> **Practice it:** lesson 22 (`cnotes tutorial --lesson 22`).
+> **Practice it:** lesson 24 (`cnotes tutorial --lesson 24`).
 
 ### Certificates that are about to end
 
@@ -1211,7 +1213,7 @@ certificate that ends adds a task to the host's note, a month before:
 "Renew the certificate for web01:443: it ends 2027-03-05". `--ports 443`
 checks hosts whose notes do not say.
 
-> **Practice it:** lesson 24 (`cnotes tutorial --lesson 24`).
+> **Practice it:** lesson 26 (`cnotes tutorial --lesson 26`).
 
 ### Spreadsheets and reports
 
@@ -1267,7 +1269,7 @@ corrects them. From cron every Monday morning:
 0 7 * * 1  cnotes report --xlsx ~/reports/week.xlsx
 ```
 
-> **Practice it:** lessons 28 to 30 (`cnotes tutorial --lesson 28`).
+> **Practice it:** lessons 30 to 32 (`cnotes tutorial --lesson 30`).
 
 ### Databases
 
@@ -1329,7 +1331,7 @@ SQLite, the columns for MySQL and SQL Server. `cnotes snapshot-diff
 shop-db schema` shows what a migration did, and `--with staging-db`
 compares production's with staging's.
 
-> **Practice it:** lessons 31 to 33 (`cnotes tutorial --lesson 31`).
+> **Practice it:** lessons 33 to 35 (`cnotes tutorial --lesson 33`).
 
 ### Runbooks, step by step
 
@@ -1348,7 +1350,7 @@ note: when, where, and each step ticked with the time it ran:
 Blocks marked as something else (```` ```yaml ````) are not steps, nor is
 output cnotes kept in the note before.
 
-> **Practice it:** lessons 18 and 19 (`cnotes tutorial --lesson 18`).
+> **Practice it:** lessons 20 and 21 (`cnotes tutorial --lesson 20`).
 
 ### Where sessions open
 
@@ -1451,7 +1453,7 @@ look before you share a recording.
 Never keep passwords in notes: use SSH keys (`ssh-keygen`, then
 `ssh-copy-id web01`) and `ssh-agent` instead.
 
-> **Practice it:** lessons 12 and 14 (`cnotes tutorial --lesson 12`).
+> **Practice it:** lessons 14 and 16 (`cnotes tutorial --lesson 14`).
 
 ## Troubleshooting
 

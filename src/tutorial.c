@@ -131,13 +131,20 @@ void tutorial_load(TutorialProgress *p)
     char *path = setup_state_file("tutorial");
     char *text = path ? read_file(path) : NULL;
     if (text) {
-        int l = 0, s = 0;
+        int l = 0, s = 0, set = 1;
         unsigned long long d = 0;
-        if (sscanf(text, "lesson %d step %d done %llx", &l, &s, &d) == 3 &&
+        if (sscanf(text, "lesson %d step %d done %llx set %d", &l, &s, &d, &set) >= 3 &&
             l >= 0 && l < 64 && s >= 0 && s < 64) {
+            if (set < 2) {                  /* set 2: two lessons after the 6th */
+                if (l >= 6)
+                    l += 2;
+                d = (d & 0x3full) | ((d >> 6) << 8);
+            }
             p->lesson = l;
             p->step = s;
             p->done = d;
+            if (set < 2)
+                tutorial_save(p);           /* (kept in the new form from now on) */
         }
     }
     free(text);
@@ -150,8 +157,8 @@ void tutorial_save(const TutorialProgress *p)
     if (!path)
         return;
     char text[96];
-    int n = snprintf(text, sizeof text, "lesson %d step %d done %llx\n", p->lesson, p->step,
-                     p->done);
+    int n = snprintf(text, sizeof text, "lesson %d step %d done %llx set 2\n", p->lesson,
+                     p->step, p->done);
     cn_mkdir_parents(path);
     write_file_atomic(path, text, (size_t)n);
     free(path);
