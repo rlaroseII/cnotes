@@ -28,10 +28,15 @@ def slug(title):
 
 def split_guide(text):
     """[(name, title, lines)]: the part before chapter 1, each '## ' chapter."""
-    parts, cur, fence, last = [], ["00 Welcome", "Welcome", []], False, 0
+    parts, cur, fence, last = [], ["00 Welcome", "Welcome", []], None, 0
     for line in text.split("\n"):
-        if line.startswith("```"):
-            fence = not fence
+        m = re.match(r"^(`{3,}|~{3,})(.*)$", line)   # a fence, as CommonMark has it: a
+        if m:                                       # ``` line with more ` after is inline
+            run, rest = m.group(1), m.group(2)
+            if fence is None and not (run[0] == "`" and "`" in rest):
+                fence = run
+            elif fence and run[0] == fence[0] and len(run) >= len(fence) and not rest.strip():
+                fence = None
         if not fence and line.startswith("## "):
             title = line[3:].strip()
             if title == "The idea in one minute":

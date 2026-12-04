@@ -109,6 +109,7 @@ _cnotes() {
     'handoff:the shift'"'"'s handoff: down, open tickets, due, ending, changed, today'
     'change:a change'"'"'s note, configurations kept before and after (--close)'
     'changes:the open changes'
+    'publish:a folder of notes as a website'
     'config:settings in effect'
     'setup:first-time setup, or --check the programs each feature needs'
     'tutorial:short lessons in a practice vault'
@@ -167,6 +168,10 @@ _cnotes() {
             '--title[the change'"'"'s title]:title: ' '1:change id: ' '*:hosts:_cnotes_hosts' ;;
         changes)
           _arguments $common '--all[closed ones too]' ;;
+        publish)
+          _arguments $common '--to[the site'"'"'s folder]:folder:_files -/' \
+            '--title[the site'"'"'s name]:title: ' '--dry-run[only say what it would write]' \
+            '1:folder:_files -/' ;;
         handoff)
           _arguments $common '--save[into today'"'"'s note]' '--days[ending within]:days: ' \
             '--xlsx[a workbook]:file:_files' '*:hosts:_cnotes_hosts' ;;

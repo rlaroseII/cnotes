@@ -27,6 +27,7 @@
 #include "xlsx.h"
 #include "dbs.h"
 #include "secrets.h"
+#include "publish.h"
 
 static int fails, passes;
 
@@ -2523,6 +2524,86 @@ static void test_xlsx(void)
     inv_import_free(&s);
 }
 
+static int pub_test_link(void *ctx, const char *target, int md, int embed, char *href, size_t n)
+{
+    (void)ctx;
+    (void)md;
+    if (!strcmp(target, "Known") || !strcmp(target, "dir/Known.md"))
+        snprintf(href, n, "Known.html");
+    else if (!strcmp(target, "pic.png"))
+        snprintf(href, n, "_files/pic.png");
+    else
+        return 0;
+    return embed && !strcmp(target, "pic.png") ? 2 : 1;
+}
+
+static char *pub_html(const char *md)
+{
+    Buf b = {0};
+    pub_render(md, 0, pub_test_link, NULL, &b);
+    return buf_take(&b);
+}
+
+static void test_publish(void)
+{
+    static const char *const cases[][2] = {
+        { "# Title", "<h1 id=\"title\">Title</h1>" },
+        { "## A b: c!", "<h2 id=\"a-b-c\">A b: c!</h2>" },
+        { "<script>x</script>", "&lt;script&gt;x&lt;/script&gt;" },
+        { "a <b onclick=\"x\">", "a &lt;b onclick=&quot;x&quot;&gt;" },
+        { "[x](javascript:alert(1))", "<span class=\"unpublished\">x</span>" },
+        { "[x](data:text/html,hi)", "<span class=\"unpublished\">x</span>" },
+        { "[x](https://e.com/a?b=1&c=\"2\")", "href=\"https://e.com/a?b=1&amp;c=&quot;2&quot;\"" },
+        { "[[Known]]", "<a class=\"internal\" href=\"Known.html\">Known</a>" },
+        { "[[Known#Some Heading|see]]", "href=\"Known.html#some-heading\">see</a>" },
+        { "[[Gone]]", "<span class=\"unpublished\">Gone</span>" },
+        { "![[pic.png]]", "<img src=\"_files/pic.png\" alt=\"pic.png\">" },
+        { "[k](dir/Known.md)", "href=\"Known.html\">k</a>" },
+        { "**b** *i* ~~s~~ ==m== `c<d`", "<strong>b</strong> <em>i</em> <del>s</del> <mark>m</mark> <code>c&lt;d</code>" },
+        { "snake_case_word", "snake_case_word" },
+        { "- [ ] todo\n- [x] done", "<input type=\"checkbox\" disabled> todo" },
+        { "- a\n  - b", "<li>a\n<ul>\n<li>b</li>" },
+        { "1. one\n2. two", "<ol>\n<li>one</li>\n<li>two</li>\n</ol>" },
+        { "```sh\necho <x>\n```", "<pre><code class=\"language-sh\">echo &lt;x&gt;\n</code></pre>" },
+        { "```\n## not a heading\n```", "<pre><code>## not a heading\n</code></pre>" },
+        { "| a | b |\n|---|---|\n| `x|y` | 2 |", "<td><code>x|y</code></td><td>2</td>" },
+        { "> [!note] Hi\n> body", "<div class=\"callout callout-note\"><p class=\"callout-title\">Hi</p>" },
+        { "> quoted", "<blockquote>\n<p>quoted</p>\n</blockquote>" },
+        { "line one\nline two", "<p>line one<br>\nline two</p>" },
+        { "---", "<hr>" },
+        { "see https://x.org/p.", "<a href=\"https://x.org/p\" rel=\"noopener noreferrer\">https://x.org/p</a>." },
+        { "#tag/sub and a#not", "<span class=\"tag\">#tag/sub</span> and a#not" },
+        { "```sh\nunclosed", "<pre><code class=\"language-sh\">unclosed\n</code></pre>" },
+        { "``` x\" onmouseover=\"y\n```", "class=\"language-x&quot;\"" },
+        { "a\x01" "b\rc", "<p>abc</p>" },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        char *h = pub_html(cases[i][0]);
+        CHECK(strstr(h, cases[i][1]) != NULL, "publish: %s -> '%s' (got '%s')", cases[i][0],
+              cases[i][1], h);
+        free(h);
+    }
+    char *h = pub_html("x [click](javascript:alert(1)) y");
+    CHECK(!strstr(h, "javascript") || !strstr(h, "href=\"javascript"), "no javascript: href");
+    CHECK(strstr(h, "</span> y") != NULL, "a balanced ) closes the address: %s", h);
+    free(h);
+    Buf deep = {0};
+    for (int i = 0; i < 200; i++)
+        buf_adds(&deep, "> ");
+    buf_adds(&deep, "x");
+    h = pub_html(deep.s);
+    CHECK(h != NULL && strstr(h, "x"), "deep quotes: no crash");
+    free(h);
+    buf_free(&deep);
+    Buf u = {0};
+    pub_url(&u, "a b/c#d?.html");
+    CHECK(u.s && !strcmp(u.s, "a%20b/c%23d%3F.html"), "pub_url: %s", u.s ? u.s : "");
+    buf_free(&u);
+    char slug[64];
+    pub_slug("  ", 2, slug, sizeof slug);
+    CHECK(!strcmp(slug, "section"), "an empty slug: %s", slug);
+}
+
 static void test_secrets(void)
 {
     static const char *const good[][2] = {
@@ -2725,6 +2806,7 @@ int main(void)
     test_xlsx();
     test_dbs();
     test_secrets();
+    test_publish();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

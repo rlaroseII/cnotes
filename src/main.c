@@ -101,6 +101,9 @@ static void usage(FILE *f)
           "                            (--title TEXT); --close keeps them again and puts\n"
           "                            what changed, as diffs, in the note\n"
           "  changes                   the open changes (--all: closed ones too)\n"
+          "  publish FOLDER            a folder of notes as a website: a page per note, what\n"
+          "                            links to each, an index (--to DIR; ~/cnotes-site/\n"
+          "                            FOLDER; --title TEXT; publish: false keeps a note out)\n"
           "  secret HOST               its password, from the password manager its note's\n"
           "                            secret: names, to the clipboard for 30s (--check)\n"
           "  sql HOST -- QUERY         a query on a database's note, through its client\n"
@@ -2403,6 +2406,7 @@ static const struct {
     { "sql", cmd_sql },           { "secret", cmd_secret },
     { "handoff", cmd_handoff },
     { "change", cmd_change },     { "changes", cmd_changes },
+    { "publish", cmd_publish },
     { "table", cmd_table },
     { "subnet", NULL },                     /* (no vault: run before the settings) */
     { "config", NULL },

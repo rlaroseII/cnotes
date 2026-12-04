@@ -81,6 +81,11 @@ tickets, tasks due, warranties and certificates ending soon, configurations
 that changed since yesterday and today's work log on one page; `--save`
 keeps it in today's note, `--xlsx` makes a workbook of it.
 
+**Publish runbooks:** `cnotes publish runbooks` makes a folder of notes a
+static website: a page per note with working links and "Linked from", an
+index with a filter, the images copied, light and dark. Open it as files or
+copy it to any web server; no cnotes needed to read it.
+
 **Change records:** `cnotes change CHG0042 sw01 sw02` opens a change's note
 (plan, steps, rollback, checks) and keeps each host's configuration and
 snapshots; `--close` keeps them again and writes what changed, as diffs,
@@ -237,6 +242,7 @@ new-note boxes, Tab completes tags, operators, folders and file names.
       snip NAME [BLANK=TEXT]     a canned reply, filled in (--copy)
       sql HOST -- QUERY          a query on a database's note (--save, --write, --json)
       change ID HOSTS / --close  a change's note, configurations kept before and after
+      publish FOLDER [--to DIR]  a folder of notes as a website, for people without cnotes
       handoff [--save]           down, open tickets, due, ending, changed, today's log
       secret HOST                its password, from your password manager, to the clipboard
       import schema HOST         a note per table, foreign keys as links

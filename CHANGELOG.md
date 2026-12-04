@@ -4,6 +4,20 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added (publish)
+- `cnotes publish FOLDER [--to DIR] [--title TEXT]` and `:publish`: the
+  folder's notes as a static website, by default in
+  `~/cnotes-site/FOLDER`. A page per note (wikilinks, headings and
+  Markdown links between published notes work; others stay as text),
+  "Linked from" on each, an index with a filter, the images and files
+  copied. Headings, lists and tasks, quotes and callouts, code, tables,
+  emphasis, tags and bare addresses; light and dark.
+- Everything from a note is escaped, and only http, https and mailto links
+  leave the site. `publish: false` keeps a note out; `secret` and
+  `publish` properties are never shown.
+- Publishing again removes the pages of notes that are gone; cnotes writes
+  only into a folder that is new, empty or one it made.
+
 ### Added (change records)
 - `cnotes change ID HOSTS... [--title TEXT]`: a change's note in
   `changes/` (`change_folder`) with Plan, Steps, Rollback and Checks; each

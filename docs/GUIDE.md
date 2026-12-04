@@ -1338,6 +1338,39 @@ from cron:
 45 16 * * 1-5  cnotes handoff --save
 ```
 
+### Publishing a folder as a website
+
+Runbooks are no use to the people who need them if they live only in your
+vault. `cnotes publish runbooks` turns a folder into a small website anyone
+can read in a browser, with no cnotes, no Obsidian and nothing to install:
+
+```sh
+cnotes publish runbooks                          # ~/cnotes-site/runbooks
+cnotes publish runbooks --to /srv/www/runbooks --title "Help desk runbooks"
+```
+
+- **A page per note**, its folders kept. Wikilinks, links to headings and
+  Markdown links between published notes are links; a link to a note that
+  is not published (another folder, `publish: false`) stays as plain text,
+  so nothing leads to a missing page.
+- **"Linked from"** at the bottom of each page: the backlinks, as on the
+  web.
+- **An index** of every page, with a box that filters them as you type.
+- **The images and files** the pages embed or link to are copied in.
+- Code blocks, tables, task lists, callouts and tags come out as they look
+  in cnotes, in light or dark as the reader's system is.
+
+Everything from a note is escaped: HTML written in a note shows as text,
+and only `http`, `https` and `mailto` links leave the site. A note's
+properties show as a small table at the top (`secret` and `publish` never
+do). `publish: false` in a note keeps it out; `.` publishes the whole
+vault, host notes and all, so look before you share that.
+
+Publishing again updates the site and removes the pages of notes that are
+gone. cnotes only writes into a folder that is new, empty or one it made
+(it keeps a list of its files there). Open `index.html` as a file, or copy
+the folder to any web server, a SharePoint document library, or a share.
+
 ### Change records
 
 A change to the network (a VLAN, a firmware upgrade, a firewall rule) gets

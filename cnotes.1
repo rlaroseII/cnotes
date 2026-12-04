@@ -540,6 +540,21 @@ Both are lines in the day's log.
 .B changes
 lists the open ones.
 .TP
+.B publish \fIfolder\fP \fR[\fP\-\-to \fIdir\fP\fR] [\fP\-\-title \fItext\fP\fR] [\fP\-\-dry\-run\fR]\fP
+The notes in
+.I folder
+.RB ( .
+for the whole vault) as a static website in
+.I dir
+.RI ( ~/cnotes\-site/ folder
+unless given): a page per note with its links between published notes,
+headings and Markdown links working, what links to it, its images and
+files copied, and an index with a filter. Everything from a note is
+escaped; only http, https and mailto links leave the site.
+.B "publish: false"
+keeps a note out. Again later, pages of notes that are gone are removed;
+cnotes writes only into a folder that is new, empty, or one it made.
+.TP
 .B secret \fIhost\fP \fR[\fP\-\-check\fR]\fP
 The password the host note's
 .B secret

@@ -24,6 +24,7 @@
 #include "xlsx.h"
 #include "dbs.h"
 #include "secrets.h"
+#include "publish.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -273,6 +274,39 @@ static void run_xlsx(const char *t)
 /* Databases' parts: any client output parses, and its Markdown table keeps
  * a row to a line; SQL that starts with a DELETE never reads as reading;
  * an import again keeps what is outside its marks. */
+static int fuzz_link(void *ctx, const char *target, int md, int embed, char *href, size_t n)
+{
+    (void)ctx;
+    (void)md;
+    snprintf(href, n, "p/%s.html", target);  /* (as a hostile site would make it) */
+    return embed ? 2 : (target[0] & 1);
+}
+
+static void run_publish(const char *t)
+{
+    Buf b = {0};
+    pub_render(t, 0, fuzz_link, NULL, &b);
+    const char *h = b.s ? b.s : "";
+    /* what came from the text is escaped: no tag but the renderer's own */
+    static const char *const ok[] = { "<p>", "</p>", "<br>", "<h", "</h", "<ul>", "</ul>",
+        "<ol>", "</ol>", "<li", "</li>", "<input ", "<pre>", "</pre>", "<code", "</code>",
+        "<a ", "</a>", "<span ", "</span>", "<strong>", "</strong>", "<em>", "</em>",
+        "<del>", "</del>", "<mark>", "</mark>", "<img ", "<table>", "</table>", "<thead>",
+        "</thead>", "<tbody>", "</tbody>", "<tr>", "</tr>", "<th>", "</th>", "<td>", "</td>",
+        "<blockquote>", "</blockquote>", "<div ", "</div>", "<hr>", NULL };
+    for (const char *p = strchr(h, '<'); p; p = strchr(p + 1, '<')) {
+        int known = 0;
+        for (size_t k = 0; ok[k] && !known; k++)
+            known = !strncmp(p, ok[k], strlen(ok[k]));
+        if (!known)
+            abort();
+    }
+    if (strstr(h, "href=\"javascript") || strstr(h, "src=\"javascript") ||
+        strstr(h, "href=\"data:") || strstr(h, "<script"))
+        abort();
+    buf_free(&b);
+}
+
 static void run_secrets(const char *t)
 {
     static const char *const kinds[] = { "pass:", "keepassxc:", "bw:", "op:", "secret-tool:", "" };
@@ -761,6 +795,7 @@ int main(int argc, char **argv)
         run_xlsx(a.s);
         run_dbs(a.s);
         run_secrets(a.s);
+        run_publish(a.s);
         run_tables(a.s);
         run_worklog(a.s);
         put(dir, "A.md", a.s);

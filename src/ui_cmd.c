@@ -56,6 +56,7 @@ static const Cmd CMDS[] = {
     { "table",           C_SHOW,   1, "a folder's notes or this note's tables (--xlsx FILE)" },
     { "report",          C_SHOW,   0, "the fleet and the help desk in one workbook (--xlsx FILE)" },
     { "change",          C_CHANGE, 4, "a change: ID HOSTS (--title T) keeps them first; --close (in its note) ends it" },
+    { "publish",         C_CHANGE, 0, "a folder as a website: FOLDER (--to DIR)" },
     { "changes",         C_SHOW,   0, "the open changes (--all: closed ones too)" },
     { "handoff",         C_CHANGE, 0, "the shift's handoff: down, open, due, ending, changed, today (--save)" },
     { "timesheet",       C_SHOW,   0, "this week's work log, by day and ticket (--xlsx FILE)" },
