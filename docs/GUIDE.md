@@ -1765,3 +1765,23 @@ what you expected, and what happened.
 | `r` | reload from disk |
 | `?` | all keys |
 | `q` | quit |
+
+**Commands for the desk and the network.** Each works from a shell
+(`cnotes handoff`) or inside cnotes (`:handoff`); `cnotes --help` lists
+every one.
+
+| Command | Does |
+|---|---|
+| `handoff` | the shift on one page: down, open tickets, due, ending soon, changed, today's log (`--save` into today's note) |
+| `change CHG42 sw01 sw02` | a change's note, each host's configuration kept first; `--close` keeps it again and writes the diff |
+| `changes` | the open changes (`--all`) |
+| `inventory --xlsx hosts.xlsx` | the hosts as a workbook; `import csv` brings it back (`--replace`) |
+| `report --xlsx week.xlsx` | fleet and help desk in one workbook; `timesheet` the week's hours |
+| `table FOLDER` | a folder's notes as rows (`--xlsx`) |
+| `sql db01 -- SELECT ...` | a query on a database's note (`--save` into it; read-only unless `--write`) |
+| `import schema db01` | a note per table, foreign keys as links |
+| `secret sw01` | its password from your password manager, to the clipboard for 30 s (`--check`) |
+| `publish runbooks` | a folder as a website (`--to DIR`; `publish: false` keeps a note out) |
+| `spell NOTE` | words the spelling checker does not know (`--add WORD`) |
+| `playground` | the practice vault, every lab ready, no lessons (`--reset`) |
+| `tutorial`, `guide` | the lessons (`Ctrl-T` lists them); this guide as notes |

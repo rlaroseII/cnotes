@@ -4,6 +4,12 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Changed
+- The guide's cheat sheet has a table of the commands for the desk and the
+  network (handoff, change, inventory and report workbooks, sql, secret,
+  publish, spell, playground), and `?` lists them too; `C`'s line names
+  database notes.
+
 ## [1.1.0] - 2026-12-04
 
 cnotes for the help desk and the network, on top of 1.0's notes and

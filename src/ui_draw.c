@@ -66,7 +66,8 @@ static const char *const HELP[] = {
     "  S                sessions: every saved host, last used first; Enter",
     "                   connects, e edits its settings, n saves a new one, / filters",
     "  C                connect to the host note under the bar (from any list);",
-    "                   a note's protocol: ssh, telnet, serial (in tmux), rdp, vnc",
+    "                   a note's protocol: ssh, telnet, serial (in tmux), rdp, vnc,",
+    "                   or a database's client (postgres, mysql, sqlite ...)",
     "  F                sftp: under the session beside cnotes, or to the host",
     "                   under the bar",
     "  $                a shell beside cnotes, in the vault's folder",
@@ -75,6 +76,15 @@ static const char *const HELP[] = {
     "  c                capture the session's screen into the host's note",
     "  !                in the note's text: run the command block under the bar",
     "                   (or the selected lines) in the session, after asking",
+    "Commands (: in cnotes, or cnotes NAME in a shell)",
+    "  :handoff         the shift on one page (--save: into today's note)",
+    "  :change ID HOSTS a change's note, configurations kept; --close: the diff",
+    "  :secret HOST     its password from your password manager, to the clipboard",
+    "  :sql HOST -- Q   a query on a database's note",
+    "  :publish FOLDER  a folder as a website (--to DIR)",
+    "  :spell           words this note's spelling checker does not know",
+    "  :playground      the practice vault, every lab ready, no lessons",
+    "  :tutorial        the lessons; : then Tab lists every command",
     NULL
 };
 
