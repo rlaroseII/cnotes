@@ -111,6 +111,11 @@ short lessons, done for real in a vault of practice notes, that
 pick up where you left off (`cnotes tutorial`; Ctrl-T lists the lessons).
 The practice vault holds the guide too, a note per chapter: `cnotes guide`.
 
+**Courses.** `cnotes course PATH` runs a course pack: lessons kept in their
+own folder, in the same box, whose steps are checked on real machines over
+ssh. [ex200-practice](https://github.com/rlaroseII/ex200-practice) is one:
+RHCSA practice on two virtual machines. Writing one: [docs/COURSES.md](docs/COURSES.md).
+
 ## Install
 
 **From a package repository**, which keeps it up to date:

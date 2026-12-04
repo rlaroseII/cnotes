@@ -575,6 +575,28 @@ The tutorial's practice vault with every lab ready and no lessons.
 puts back what the lessons make, keeping one's own notes, the Playground
 note and the lessons' progress.
 .TP
+.B course \fIpath\fP \fR[\fP\-\-lesson \fIn\fP\fR] [\fP\-\-restart\fR] [\fP\-\-verify\fR]\fP
+The lessons of a course pack: a folder with a
+.B course.md
+and
+.BR lessons/*.md ,
+kept outside cnotes. Each step is checked on the course's lab: a script
+run over ssh (or here, with
+.BR "check local" )
+whose exit status 0 means the step is done; the box moves on by itself.
+The first time, and whenever what the pack runs changes, cnotes shows what
+it runs here and where ssh goes, and asks. The course's notes, its
+solutions and a record of each step are kept in a vault of its own under
+.BR $XDG_STATE_HOME/cnotes/courses/ .
+In a course,
+.B $
+opens ssh to the lesson's host beside the notes.
+.B \-\-verify
+runs each step's solution and its check, without the screen, and exits
+non-zero if a check does not pass after its solution.
+.B local_run = off
+stops what a course runs on this computer. See docs/COURSES.md.
+.TP
 .B secret \fIhost\fP \fR[\fP\-\-check\fR]\fP
 The password the host note's
 .B secret

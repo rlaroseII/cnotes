@@ -4,6 +4,22 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added
+- `cnotes course PATH`: course packs, lessons kept outside cnotes as a
+  folder of Markdown files (`course.md`, `lessons/*.md`) and run in the
+  tutorial's box. Each step's `check` block is a script run on the
+  course's lab over ssh (or here, with `check local`), every few seconds;
+  exit 0 and the step goes on. `check rebooted` passes once the host has
+  started again; a lesson's `setup` block puts its host in the lesson's
+  starting state after the course's `reset` (a snapshot, say). The box
+  says when a host does not answer. `$` opens ssh to the lesson's host
+  beside the notes. The course's notes, its solutions, and a record of
+  what each check saw are kept in a vault of its own. cnotes shows what a
+  pack runs here and where its ssh goes, and asks, the first time and
+  whenever that changes; `local_run` and `protocols` still apply.
+  `--verify` runs each step's solution and its check without the screen,
+  for a pack's own tests. docs/COURSES.md describes the format.
+
 ### Changed
 - The guide's cheat sheet has a table of the commands for the desk and the
   network (handoff, change, inventory and report workbooks, sql, secret,

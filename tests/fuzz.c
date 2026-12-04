@@ -26,6 +26,7 @@
 #include "secrets.h"
 #include "publish.h"
 #include "spell.h"
+#include "course.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -78,6 +79,11 @@ static const char *const SEEDS[] = {
     "Hi {{user}}, {{ ticket }} {{date}} {{time:HH}} {{title}}\n",
     "notAfter=Mar  5 12:00:00 2027 GMT\nsubject=CN = a\nissuer=CN = b\n"
     "-----BEGIN CERTIFICATE-----\nAA\n-----END CERTIFICATE-----\n",
+    "---\ntitle: LVM\nsection: Storage\nhost: infra\nlab: s1\n---\n# LVM\n\nIntro.\n\n## Make it\n"
+    "Run `pvcreate`.\n\n```check\npvs /dev/vdb\n```\n\n```solution host=server\npvcreate\n```\n"
+    "\n## Reboot\nNow.\n\n~~~~check rebooted\nfindmnt /d\n~~~~\n```sh\nls\n```\n",
+    "Intro\n```setup host=infra\nmkdir /x\n```\n## A\nB\n```check\ntrue\n```\n",
+    "## Here\nA `local` one.\n````check local\ntest -e x\n```\n````\n```solution local\ntouch x\n```\n",
 };
 #define NSEEDS (sizeof SEEDS / sizeof SEEDS[0])
 
@@ -304,6 +310,68 @@ static void run_spell(const char *t)
             abort();
     spell_free(&ms);
     buf_free(&b);
+}
+
+static int course_has_host_for_fuzz(const Course *c, const char *h)
+{
+    for (size_t i = 0; i < c->hosts.len; i++)
+        if (!strcmp(c->hosts.items[i], h))
+            return 1;
+    return 0;
+}
+
+/* A course's lesson (and, every other round, its course.md) from the text:
+ * it loads or says why; loaded, what the box shows is within its limits. */
+static void run_course(const char *dir, const char *t, const char *other)
+{
+    char pack[600], sub[700];
+    snprintf(pack, sizeof pack, "%s/pack", dir);
+    snprintf(sub, sizeof sub, "%s/lessons", pack);
+    mkdir(pack, 0700);
+    mkdir(sub, 0700);
+    put(pack, "course.md", rnd(2) ? other : "---\ncourse: f\ntitle: F\nhosts: [server, infra]\n"
+        "ssh_config: lab/c\nreset: sh lab/r\n---\nStart.\n");
+    put(pack, "lessons/01.md", t);
+    Course c;
+    char err[600];
+    err[0] = '\0';
+    if (course_load(pack, &c, err, sizeof err) != 0) {
+        if (!err[0])
+            abort();                        /* (a failure says why) */
+        return;
+    }
+    if (!c.nlessons || c.nlessons > COURSE_MAX_LESSONS || !c.name || !c.title ||
+        !c.check_shell)
+        abort();
+    for (size_t i = 0; i < c.nlessons; i++) {
+        const CourseLesson *l = &c.lessons[i];
+        if (!l->nsteps || l->nsteps > COURSE_MAX_STEPS || strlen(l->intro) > COURSE_MAX_SAY ||
+            !l->title || !l->note)
+            abort();
+        for (size_t k = 0; k < l->nsteps; k++) {
+            const CourseStep *s = &l->steps[k];
+            if (!*s->say || strlen(s->say) > COURSE_MAX_SAY || strchr(s->say, '\n'))
+                abort();
+            if ((s->kind == CHECK_REMOTE || s->kind == CHECK_REBOOTED) &&
+                (!s->host || !course_has_host_for_fuzz(&c, s->host)))
+                abort();
+            if (s->kind != CHECK_NONE && !s->check)
+                abort();
+            if (s->kind == CHECK_LOCAL && s->host)
+                abort();
+            if (s->check && strlen(s->check) > COURSE_MAX_SCRIPT)
+                abort();
+            if (s->solution && !s->sol_local && !s->sol_host)
+                abort();
+        }
+        char *rel = course_note_rel(&c, i, "Lessons");
+        if (strstr(rel + 8, "/") || strstr(rel, ".."))
+            abort();                        /* (one folder deep, never out of it) */
+        free(rel);
+    }
+    char *tt = course_trust_text(&c);
+    free(tt);
+    course_free(&c);
 }
 
 static void run_publish(const char *t)
@@ -823,6 +891,7 @@ int main(int argc, char **argv)
         run_spell(a.s);
         run_tables(a.s);
         run_worklog(a.s);
+        run_course(dir, a.s, b.s);
         put(dir, "A.md", a.s);
         put(dir, "B.md", b.s);
         char q[64];

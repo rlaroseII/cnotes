@@ -402,6 +402,7 @@ void tut_draw(App *a, int *cy, int *cx);
 int tut_spot_pane(void);
 int tut_spot_is(const char *name);
 const char *tut_spot_keys(void);
+const char *tut_lab_host(void);         /* a course: the lesson's host, for `$` */
 const char *tut_env(void);              /* CNOTES_TUTORIAL=... for a new cnotes, or NULL */
 
 /* ui_ssh.c: S's status check, started and read from the main loop. */

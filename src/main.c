@@ -20,6 +20,7 @@
 #include "search.h"
 #include "tasks.h"
 #include "tutorial.h"
+#include "course.h"
 #include "setup.h"
 #include "ui.h"
 #include "vault.h"
@@ -131,6 +132,11 @@ static void usage(FILE *f)
           "                            short lessons, the basics, then the admin tools,\n"
           "                            in a vault of practice notes;\n"
           "                            it remembers where you stopped\n"
+          , stdout);
+    fputs("  course PATH [--lesson N] [--restart] [--verify]\n"
+          "                            a course pack's lessons, checked on its lab over\n"
+          "                            ssh (docs/COURSES.md); --verify: each step's\n"
+          "                            solution makes its check pass\n"
           "  guide                     the beginner's guide, a note per chapter\n"
           "  dump                      everything, for debugging\n"
           "\n"
@@ -2417,7 +2423,7 @@ static const struct {
     { "config", NULL },
     { "setup", NULL },
     { "tutorial", NULL },         { "guide", NULL },
-    { "playground", NULL },
+    { "playground", NULL },       { "course", NULL },
 };
 
 static long find_command(const char *name)
@@ -2778,6 +2784,134 @@ static int tutorial_ready(int guide, int lesson, int restart, const char **root)
     return ok ? 0 : -1;
 }
 
+/* Asks before a course runs anything the first time, or when what it runs
+ * has changed. 1: go on. */
+static int course_ask_trust(const Course *c)
+{
+    if (course_trusted(c))
+        return 1;
+    if (!isatty(0) || !isatty(1)) {
+        fprintf(stderr, "cnotes: the course %s has not been agreed to: run cnotes course %s in "
+                "a terminal first\n", c->name, c->dir);
+        return 0;
+    }
+    char *t = course_trust_text(c);
+    printf("This course runs commands. Its checks run on its lab's computers over ssh;\n"
+           "what it runs on this computer, and where ssh goes, is this:\n\n%s\n"
+           "Run this course? [y/N] ", t ? t : "");
+    free(t);
+    fflush(stdout);
+    char line[16] = "";
+    if (!fgets(line, sizeof line, stdin) || (line[0] != 'y' && line[0] != 'Y')) {
+        printf("Nothing was run.\n");
+        return 0;
+    }
+    course_trust(c);
+    return 1;
+}
+
+/* cnotes course PATH: the course's vault and settings, as the tutorial's;
+ * or --verify. -1: go on to the screen (settings in $CNOTES_CONFIG, *root
+ * set, the pack's folder in dir); else the exit status. */
+static int course_start(const char *path, int lesson, int restart, int verify,
+                        const Settings *set, const char **root, char *dir, size_t dirlen)
+{
+    Course c;
+    char err[600];
+    if (course_load(path, &c, err, sizeof err) != 0) {
+        fprintf(stderr, "cnotes: %s\n", err);
+        return 2;
+    }
+    if (lesson > (int)c.nlessons) {
+        fprintf(stderr, "cnotes: --lesson needs a number from 1 to %zu\n", c.nlessons);
+        course_free(&c);
+        return 2;
+    }
+    if (!course_ask_trust(&c)) {
+        course_free(&c);
+        return 1;
+    }
+    if (verify) {
+        int rc;
+        if (!(set->protocols & (1 << PROTO_SSH))) {
+            fprintf(stderr, "cnotes: ssh is turned off (protocols): the checks need it\n");
+            rc = 2;
+        } else {
+            rc = course_verify(&c, set->ssh_command, lesson - 1, set->local_run, stdout);
+        }
+        course_free(&c);
+        return rc;
+    }
+    if (!isatty(0) || !isatty(1)) {
+        fprintf(stderr, "cnotes course runs in a terminal (--verify works anywhere)\n");
+        course_free(&c);
+        return 2;
+    }
+    static char vdir[1024];
+    char *v = course_state_file(&c, "vault"), *conf = course_state_file(&c, "config");
+    int ok = v && conf && strlen(v) < sizeof vdir && strlen(c.dir) < dirlen &&
+             !strpbrk(c.dir, " \t");
+    if (!ok) {
+        fprintf(stderr, v && conf ? "cnotes: the course's folder may not have spaces in its "
+                "path (ssh -F takes it)\n" : "cnotes: there is nowhere to keep the course: "
+                "HOME is not set\n");
+    } else {
+        snprintf(vdir, sizeof vdir, "%s", v);
+        snprintf(dir, dirlen, "%s", c.dir);
+        if (restart)
+            course_progress_forget(&c);
+        if (course_write_vault(&c, vdir, restart) != 0) {
+            fprintf(stderr, "cnotes: could not write the course's notes in %s\n", vdir);
+            ok = 0;
+        }
+    }
+    if (ok && lesson > 0) {
+        CourseProgress p;
+        course_progress_load(&c, &p);
+        p.lesson = lesson - 1;
+        p.step = 0;
+        p.boot[0] = '\0';
+        course_progress_save(&c, &p);
+    }
+    Buf text = {0};
+    if (ok) {
+        char user[1024];
+        char *mine = settings_user_path(user, sizeof user) ? read_file(user) : NULL;
+        buf_adds(&text, mine ? mine : "");
+        free(mine);
+        Buf ssh = {0};
+        buf_adds(&ssh, "ssh");
+        if (c.ssh_config) {
+            buf_adds(&ssh, " -F ");
+            buf_adds(&ssh, c.ssh_config);
+        }
+        ok = setup_config_set(&text, "vault", vdir) == 0 &&
+             setup_config_set(&text, "ssh_command", ssh.s) == 0 &&
+             setup_config_set(&text, "ssh_folder", "hosts") == 0 &&
+             setup_config_set(&text, "new_note_location", "root") == 0;
+        buf_free(&ssh);
+        cn_mkdir_parents(conf);
+        if (ok && write_file_atomic(conf, text.s, text.len) != 0) {
+            fprintf(stderr, "cnotes: could not write %s\n", conf);
+            ok = 0;
+        }
+    }
+    buf_free(&text);
+    if (ok) {
+        Buf e = {0};
+        buf_adds(&e, "course:");
+        buf_adds(&e, c.dir);
+        setenv("CNOTES_CONFIG", conf, 1);
+        setenv("CNOTES_TUTORIAL", e.s, 1);
+        buf_free(&e);
+        *root = vdir;
+    }
+    free(v);
+    free(conf);
+    course_free(&c);
+    return ok ? -1 : 2;
+}
+
 int main(int argc, char **argv)
 {
     const char *vault_opt = NULL, *tpl = NULL, *pane = NULL;
@@ -2826,7 +2960,7 @@ int main(int argc, char **argv)
         }
         return words >= 2 ? practice_command(w[0], w[1]) : practice_host();
     }
-    int lesson = 0, restart = 0;
+    int lesson = 0, restart = 0, verify = 0;
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -2985,12 +3119,14 @@ int main(int argc, char **argv)
             pane = argv[++i];
         } else if (!strcmp(a, "--check")) {
             check = 1;
+        } else if (!strcmp(a, "--verify")) {
+            verify = 1;
         } else if (!strcmp(a, "--restart") || !strcmp(a, "--reset")) {
             restart = 1;
         } else if (!strcmp(a, "--lesson")) {
             char *end = NULL;
             long n = i + 1 < argc ? strtol(argv[i + 1], &end, 10) : 0;
-            if (n < 1 || n > tutorial_lessons() || !end || *end) {
+            if (n < 1 || n > COURSE_MAX_LESSONS || !end || *end) {
                 fprintf(stderr, "cnotes: --lesson needs a number from 1 to %d\n",
                         tutorial_lessons());
                 free(pos);
@@ -3104,6 +3240,38 @@ int main(int argc, char **argv)
         if (is_setup)
             cmd = -1;                       /* then the notes */
     }
+    int is_course = cmd >= 0 && !strcmp(COMMANDS[cmd].name, "course");
+    char course_dir[PATH_MAX] = "";
+    if (is_course) {
+        if (npos != 2) {
+            fprintf(stderr, "usage: cnotes course PATH [--lesson N] [--restart] [--verify]\n");
+            free(pos);
+            return 2;
+        }
+        int rc = course_start(pos[1], lesson, restart, verify, &set, &root, course_dir,
+                              sizeof course_dir);
+        if (rc >= 0) {
+            free(pos);
+            return rc;
+        }
+        if (settings_load(&set, err, sizeof err) != 0 ||
+            settings_apply_policy(&set, err, sizeof err) != 0) {
+            fprintf(stderr, "cnotes: %s\n", err);
+            free(pos);
+            return 2;
+        }
+        cmd = -1;
+        tut = 2;
+    } else if (verify) {
+        fprintf(stderr, "cnotes: --verify is for cnotes course\n");
+        free(pos);
+        return 2;
+    }
+    if (lesson > tutorial_lessons() && !is_course) {
+        fprintf(stderr, "cnotes: --lesson needs a number from 1 to %d\n", tutorial_lessons());
+        free(pos);
+        return 2;
+    }
     int is_tut = cmd >= 0 && (!strcmp(COMMANDS[cmd].name, "tutorial") ||
                               !strcmp(COMMANDS[cmd].name, "guide") ||
                               !strcmp(COMMANDS[cmd].name, "playground"));
@@ -3163,7 +3331,18 @@ int main(int argc, char **argv)
            root ? root : "(none)");
     if (cmd < 0) {
         rc = tui_run(root, &set);
-        if (tut) {                          /* where it stopped, for next time */
+        if (tut == 2) {                     /* the course: where it stopped */
+            Course cs;
+            char cerr[300];
+            if (course_load(course_dir, &cs, cerr, sizeof cerr) == 0) {
+                CourseProgress p;
+                course_progress_load(&cs, &p);
+                if (p.lesson < (int)cs.nlessons)
+                    printf("cnotes: %s stopped at lesson %d of %zu; cnotes course %s picks it "
+                           "up there.\n", cs.title, p.lesson + 1, cs.nlessons, cs.dir);
+                course_free(&cs);
+            }
+        } else if (tut) {                   /* where it stopped, for next time */
             TutorialProgress p;
             tutorial_load(&p);
             if (p.lesson < tutorial_lessons())

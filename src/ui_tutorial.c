@@ -14,11 +14,13 @@
 #include "setup.h"
 #include "tutorial.h"
 #include "hosts.h"
+#include "course.h"
 
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <errno.h>
+#include <limits.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -1167,6 +1169,10 @@ static const Lesson LESSONS[] = {
 #define NLESSONS ((int)(sizeof LESSONS / sizeof LESSONS[0]))
 _Static_assert(sizeof LESSONS / sizeof LESSONS[0] <= 64, "the done mask is 64 bits");
 
+/* The lessons on now: the tutorial's, or a course's (course_build). */
+static const Lesson *LS = LESSONS;
+static int NL = NLESSONS;
+
 /* --- the tutorial's state ------------------------------------------------ */
 
 static struct {
@@ -1182,6 +1188,73 @@ static struct {
     int mode_was;           /* the mode before this key (tut_before) */
     int moved;              /* this key already moved the step on (tut_before) */
 } T;
+
+/* --- a course (cnotes course): a pack's lessons in this box ----------------
+ * Its steps are checked on its lab: the check runs apart (course.c) about
+ * every few seconds while the step is up, at the idle ticks, and the step
+ * goes on when it passes. What each check saw goes in records/. */
+
+static int course_done(const App *a, int ch);
+
+static struct {
+    int on;
+    Course c;
+    Lesson *ls;
+    Step *steps;
+    StrVec own;             /* strings the lessons point at */
+    char env[PATH_MAX + 40];
+    char boot[40];          /* the host's boot id when a rebooted step began */
+    CourseRun run;
+    int running, reading_boot;
+    int for_l, for_s;       /* the step the rest is about */
+    int passed;
+    time_t next;            /* when to check again */
+    char last[200];         /* what the last check said, if it did not pass */
+} K = { .for_l = -1, .run = { .pid = -1, .fd = -1 } };
+
+static const char *own(char *s)
+{
+    sv_push(&K.own, s);
+    return s;
+}
+
+/* The course's lessons as the box's: a card (the lesson's intro), then a
+ * step each, checked by course_done. */
+static void course_build(void)
+{
+    size_t total = 0;
+    for (size_t i = 0; i < K.c.nlessons; i++)
+        total += K.c.lessons[i].nsteps + 1;
+    K.ls = xmalloc(K.c.nlessons * sizeof *K.ls);
+    K.steps = xmalloc(total * sizeof *K.steps);
+    Step *st = K.steps;
+    for (size_t i = 0; i < K.c.nlessons; i++) {
+        const CourseLesson *cl = &K.c.lessons[i];
+        Step *first = st;
+        *st++ = (Step){ cl->intro, NULL, 0, NULL, 0, NULL };
+        for (size_t k = 0; k < cl->nsteps; k++) {
+            int checked = cl->steps[k].kind != CHECK_NONE;
+            *st++ = (Step){ cl->steps[k].say, checked ? course_done : NULL, checked ? 2 : 0,
+                            NULL, 0, NULL };
+        }
+        K.ls[i] = (Lesson){ cl->title, own(course_note_rel(&K.c, i, "Lessons")), cl->needs,
+                            NULL, 1, cl->learn, cl->section, ENV_NONE, NULL, first,
+                            (int)cl->nsteps + 1 };
+    }
+}
+
+static void course_drop(void)
+{
+    course_run_stop(&K.run);
+    K.running = 0;
+    free(K.ls);
+    free(K.steps);
+    sv_free(&K.own);
+    course_free(&K.c);
+    K.ls = NULL;
+    K.steps = NULL;
+    K.on = 0;
+}
 
 /* --- what runs on this computer for a lesson ------------------------------
  * A child that lives as long as the lesson: it reads a pipe from cnotes, and
@@ -1342,12 +1415,14 @@ static void env_start(int kind)
 void tut_end(void)
 {
     env_stop();
+    if (K.on)
+        course_drop();
 }
 
 /* What the lesson needs: its notes made, its listeners running. */
 static void lesson_ready(App *a)
 {
-    const Lesson *l = T.p.lesson < NLESSONS ? &LESSONS[T.p.lesson] : NULL;
+    const Lesson *l = T.p.lesson < NL ? &LS[T.p.lesson] : NULL;
     int made = 0;
     if (l && l->prep && !T.missing) {
         l->prep(a);
@@ -1361,6 +1436,10 @@ static void lesson_ready(App *a)
 #define STUCK 3             /* keys that did not belong: the box offers a way on */
 #define GUIDE_DIR "Guide/"  /* left out of the list, except in lessons about it */
 
+static const char *const course_finished =
+    "That is the course, every lesson of it. What each check saw is in records/: your notes of "
+    "it. `Enter` closes this box.";
+
 static const char *const tut_finished =
     "That is the tutorial, every lesson of it. The guide's chapters are notes here (Start "
     "here lists them); cnotes guide opens them any time. `Enter` closes this box.";
@@ -1372,19 +1451,314 @@ static void tut_rows(void)
 
 static void save(void)
 {
+    if (K.on) {
+        CourseProgress p = { T.p.lesson, T.p.step, T.p.done, "" };
+        snprintf(p.boot, sizeof p.boot, "%s", K.boot);
+        course_progress_save(&K.c, &p);
+        return;
+    }
     tutorial_save(&T.p);
+}
+
+static void load(void)
+{
+    if (K.on) {
+        CourseProgress p;
+        course_progress_load(&K.c, &p);
+        T.p.lesson = p.lesson;
+        T.p.step = p.step;
+        T.p.done = p.done;
+        snprintf(K.boot, sizeof K.boot, "%s", p.boot);
+        return;
+    }
+    tutorial_load(&T.p);
+}
+
+/* The course's step now, or NULL. */
+static const CourseStep *cstep(void)
+{
+    if (!K.on || T.p.lesson < 0 || T.p.lesson >= NL || T.p.step < 1 ||
+        T.p.step > (int)K.c.lessons[T.p.lesson].nsteps)
+        return NULL;
+    return &K.c.lessons[T.p.lesson].steps[T.p.step - 1];
+}
+
+static int course_done(const App *a, int ch)
+{
+    (void)a;
+    (void)ch;
+    return K.on && K.passed && K.for_l == T.p.lesson && K.for_s == T.p.step;
+}
+
+/* Runs argv with the terminal (its output shown), its input `input` (or
+ * none), in the pack's folder: its exit status. */
+static int run_shown(StrVec *argv, const char *input)
+{
+    sv_push(argv, NULL);
+    int rc = -1;
+    if (input) {                            /* (a script: through a pipe) */
+        CourseRun r;
+        if (course_run_start(&r, argv->items, K.c.dir, input, 600) == 0) {
+            int st;
+            course_run_poll(&r, 1, &st);
+            fwrite(r.out.s ? r.out.s : "", 1, r.out.len, stdout);
+            buf_free(&r.out);
+            rc = st;
+        }
+    } else {
+        fflush(stdout);
+        pid_t pid = fork();
+        if (pid == 0) {
+            if (chdir(K.c.dir) != 0)
+                _exit(126);
+            execvp(argv->items[0], argv->items);
+            _exit(127);
+        }
+        int status = 0;
+        if (pid > 0 && cn_waitpid(pid, &status) == pid && WIFEXITED(status))
+            rc = WEXITSTATUS(status);
+    }
+    argv->len--;
+    return rc;
+}
+
+/* A lesson's starting point: its lab reset here, then its setup on its
+ * host, with the terminal (they may take a while, and say what they do). */
+static void course_prepare(App *a, const CourseLesson *cl)
+{
+    StrVec reset = {0}, setup = {0};
+    int has_reset = course_reset_argv(&K.c, cl, &reset) == 0;
+    int has_setup = course_setup_argv(&K.c, cl, a->set->ssh_command, &setup) == 0;
+    if (!has_reset && !has_setup)
+        return;
+    if (has_reset && !a->set->local_run) {
+        snprintf(T.said, sizeof T.said, "This lesson starts from a clean lab (`%s %s`), and "
+                 "local_run is off here: reset it yourself, then `Enter`.", K.c.reset, cl->lab);
+        has_reset = 0;
+    }
+    if (has_setup && !(a->set->protocols & (1 << PROTO_SSH))) {
+        snprintf(T.said, sizeof T.said, "This lesson sets %s up over ssh, which is turned off "
+                 "here.", cl->setup_host);
+        has_setup = 0;
+    }
+    if (has_reset || has_setup) {
+        def_prog_mode();
+        endwin();
+        int ok = 1;
+        if (has_reset) {
+            printf("\nThe lab, back to the start of this lesson:  %s %s\n\n", K.c.reset, cl->lab);
+            ok = run_shown(&reset, NULL) == 0;
+            if (!ok)
+                printf("\nThe reset did not work: the lab may not be as the lesson expects.\n");
+        }
+        if (has_setup && ok) {
+            printf("\nSetting %s up for this lesson...\n", cl->setup_host);
+            int st = run_shown(&setup, cl->setup);
+            ok = st == 0;
+            if (!ok)
+                printf("\nThe setup did not work (%s): is %s up? `r` in the lesson menu "
+                       "tries again.\n", st == 255 ? "ssh could not connect" : "it failed",
+                       cl->setup_host);
+        }
+        printf("\n%sPress Enter to go back to the lesson.", ok ? "Done. " : "");
+        fflush(stdout);
+        int ch;
+        while ((ch = getchar()) != EOF && ch != '\n')
+            ;
+        reset_prog_mode();
+        clearok(stdscr, TRUE);
+        refresh();
+    }
+    sv_free(&reset);
+    sv_free(&setup);
+}
+
+/* What a check printed, kept in the lesson's record. */
+static void course_record(App *a, const CourseStep *cs, const char *out)
+{
+    char *rel = course_note_rel(&K.c, (size_t)T.p.lesson, "records");
+    Buf path = {0};
+    buf_adds(&path, a->root);
+    buf_adds(&path, "/");
+    buf_adds(&path, rel);
+    char *had = read_file(path.s);
+    Buf b = {0};
+    if (had) {
+        buf_adds(&b, had);
+    } else {
+        buf_adds(&b, "# Record: ");
+        buf_adds(&b, K.c.lessons[T.p.lesson].title);
+        buf_adds(&b, "\n\nEach step as its check saw it, when it passed.\n");
+    }
+    char when[40];
+    time_t now = cn_now();
+    strftime(when, sizeof when, "%Y-%m-%d %H:%M", localtime(&now));
+    buf_adds(&b, "\n## ");
+    buf_adds(&b, when);
+    buf_adds(&b, " \xC2\xB7 ");
+    buf_adds(&b, cs->heading);
+    buf_adds(&b, "\n\n");
+    if (out && *out) {
+        buf_adds(&b, "```\n");
+        int lines = 0;
+        for (const char *p = out; *p && lines < 30; p++) {
+            unsigned char ch = (unsigned char)*p;
+            if (ch == '\n')
+                lines++;
+            if (ch == '`')
+                ch = '\'';                  /* (no fence ends early) */
+            if (ch >= 32 || ch == '\n' || ch == '\t')
+                buf_add(&b, (const char *)&ch, 1);
+        }
+        if (b.s[b.len - 1] != '\n')
+            buf_adds(&b, "\n");
+        buf_adds(&b, "```\n");
+    } else {
+        buf_adds(&b, "Passed.\n");
+    }
+    cn_mkdir_parents(path.s);
+    write_file_atomic(path.s, b.s, b.len);
+    const Note *n = current(a);
+    char keep[600];
+    snprintf(keep, sizeof keep, "%s", n ? n->rel : "");
+    reload(a, keep[0] ? keep : NULL);
+    free(had);
+    buf_free(&b);
+    buf_free(&path);
+    free(rel);
+}
+
+/* A folder for ssh's kept connection: $XDG_RUNTIME_DIR, if there is one. */
+static const char *control_dir(void)
+{
+    const char *d = getenv("XDG_RUNTIME_DIR");
+    struct stat st;
+    return d && *d && stat(d, &st) == 0 && S_ISDIR(st.st_mode) ? d : NULL;
+}
+
+/* At an idle tick: the step's check, run again if it is time, or its
+ * answer if it has one. 1: the box changed. */
+static int course_tick(App *a)
+{
+    const CourseStep *cs = cstep();
+    if (!cs || cs->kind == CHECK_NONE || T.missing) {
+        if (K.running) {
+            course_run_stop(&K.run);
+            K.running = 0;
+        }
+        return 0;
+    }
+    if (K.for_l != T.p.lesson || K.for_s != T.p.step) {    /* a new step */
+        course_run_stop(&K.run);
+        K.running = K.passed = 0;
+        K.next = 0;
+        K.last[0] = '\0';
+        K.for_l = T.p.lesson;
+        K.for_s = T.p.step;
+    }
+    if (K.passed)
+        return 0;
+    time_t now = time(NULL);
+    if (K.running) {
+        int st;
+        if (!course_run_poll(&K.run, 0, &st))
+            return 0;
+        K.running = 0;
+        char first[160];
+        const char *o = K.run.out.s ? K.run.out.s : "";
+        snprintf(first, sizeof first, "%.*s", (int)strcspn(o, "\r\n"), o);
+        for (char *p = first; *p; p++)
+            if (*p == '`' || (unsigned char)*p < 32)
+                *p = '\'';
+        if (K.reading_boot) {
+            K.reading_boot = 0;
+            if (st == 0 && course_is_boot_id(first)) {
+                snprintf(K.boot, sizeof K.boot, "%.36s", first);   /* (checked: <= 36) */
+                save();
+                K.next = now;
+            } else {
+                snprintf(K.last, sizeof K.last, "%s does not answer yet%s%s", cs->host,
+                         first[0] ? ": " : "", first);
+                K.next = now + 5;
+            }
+        } else if (st == 0) {
+            K.passed = 1;
+            course_record(a, cs, o);
+            if (cs->kind == CHECK_REBOOTED)
+                K.boot[0] = '\0';
+        } else if (st == 255 && cs->kind != CHECK_LOCAL) {
+            snprintf(K.last, sizeof K.last, "%s does not answer%s%s", cs->host,
+                     first[0] ? ": " : "", first);
+            K.next = now + 5;
+        } else if (st == -2) {
+            snprintf(K.last, sizeof K.last, "the check took too long");
+            K.next = now + 5;
+        } else {
+            snprintf(K.last, sizeof K.last, "not yet");
+            K.next = now + 3;
+        }
+        buf_free(&K.run.out);
+        return 1;
+    }
+    if (now < K.next)
+        return 0;
+    int local = cs->kind == CHECK_LOCAL;
+    if (local && !a->set->local_run) {
+        snprintf(K.last, sizeof K.last, "its check runs on this computer, and local_run is off");
+        K.next = now + 3600;
+        return 1;
+    }
+    if (!local && !(a->set->protocols & (1 << PROTO_SSH))) {
+        snprintf(K.last, sizeof K.last, "its check needs ssh, which is turned off here");
+        K.next = now + 3600;
+        return 1;
+    }
+    char *script = NULL;
+    if (cs->kind == CHECK_REBOOTED && !K.boot[0]) {
+        script = xstrdup(COURSE_BOOT_ID);
+        K.reading_boot = 1;
+    } else if (cs->kind == CHECK_REBOOTED) {
+        script = course_rebooted_script(K.boot, cs->check);
+    } else {
+        script = xstrdup(cs->check);
+    }
+    StrVec argv = {0};
+    if (local)
+        course_local_argv(&argv);
+    else
+        course_remote_argv(&K.c, a->set->ssh_command, cs->host, control_dir(), &argv);
+    sv_push(&argv, NULL);
+    if (script && course_run_start(&K.run, argv.items, K.c.dir, script, 30) == 0) {
+        K.running = 1;
+    } else {
+        K.reading_boot = 0;
+        snprintf(K.last, sizeof K.last, "the check could not start");
+        K.next = now + 10;
+    }
+    argv.len--;
+    sv_free(&argv);
+    free(script);
+    return 0;
+}
+
+/* The lesson's host, for `$` (a shell there, beside the notes), or NULL. */
+const char *tut_lab_host(void)
+{
+    if (!K.on || !T.on || T.p.lesson < 0 || T.p.lesson >= NL)
+        return NULL;
+    return K.c.lessons[T.p.lesson].host;
 }
 
 static void look_for_needs(void)
 {
-    const Lesson *l = T.p.lesson < NLESSONS ? &LESSONS[T.p.lesson] : NULL;
+    const Lesson *l = T.p.lesson < NL ? &LS[T.p.lesson] : NULL;
     T.missing = l && l->needs && !setup_have_any(l->needs);
 }
 
 /* The list as the lesson wants it: the practice notes, or the guide's too. */
 static void set_hidden(App *a)
 {
-    const char *want = T.on && T.p.lesson < NLESSONS && !LESSONS[T.p.lesson].guide
+    const char *want = T.on && T.p.lesson < NL && !LS[T.p.lesson].guide
                        ? GUIDE_DIR : NULL;
     if (want == a->hide_prefix)
         return;
@@ -1427,25 +1801,37 @@ static void start_lesson(App *a, int n)
     T.p.step = 0;
     T.said[0] = T.oops[0] = '\0';
     T.misses = T.leaving = 0;
-    if (n < NLESSONS && LESSONS[n].reset) {
-        for (const char *const *r = LESSONS[n].reset; *r; r++)
+    if (n < NL && LS[n].reset) {
+        for (const char *const *r = LS[n].reset; *r; r++)
             tutorial_reset(a->root, *r);
         reload(a, NULL);
     }
     tidy(a);
     look_for_needs();
     lesson_ready(a);
+    if (K.on && n < NL) {
+        K.boot[0] = '\0';
+        K.for_l = -1;
+        long idx;
+        char rel[300];
+        snprintf(rel, sizeof rel, "%.*s", (int)strlen(LS[n].chapter) - 3, LS[n].chapter);
+        if (!T.missing)
+            course_prepare(a, &K.c.lessons[n]);
+        if ((idx = vault_find_rel(&a->vault, rel)) >= 0)
+            select_note(a, (size_t)idx);
+    }
     save();
 }
 
 /* The next step, or the end of the lesson. */
 static void advance(void)
 {
-    const Lesson *l = &LESSONS[T.p.lesson];
+    const Lesson *l = &LS[T.p.lesson];
     T.said[0] = T.oops[0] = '\0';
     T.misses = 0;
     if (T.p.step < l->nsteps)
         T.p.step++;
+    K.boot[0] = '\0';
     if (T.p.step >= l->nsteps)
         T.p.done |= 1ull << T.p.lesson;
     save();
@@ -1503,6 +1889,26 @@ void tut_begin(App *a)
         return;
     }
     int guide = !strcmp(e, "guide");
+    if (!strncmp(e, "course:", 7)) {
+        char err[600];
+        if (course_load(e + 7, &K.c, err, sizeof err) != 0) {
+            snprintf(a->msg, sizeof a->msg, "the course: %s", err);
+            unsetenv("CNOTES_TUTORIAL");
+            return;
+        }
+        if (!course_trusted(&K.c)) {        /* (it changed since cnotes course asked) */
+            snprintf(a->msg, sizeof a->msg, "the course changed: cnotes course %s asks again "
+                     "before it runs", K.c.dir);
+            course_free(&K.c);
+            unsetenv("CNOTES_TUTORIAL");
+            return;
+        }
+        snprintf(K.env, sizeof K.env, "CNOTES_TUTORIAL=%s", e);
+        K.on = 1;
+        course_build();
+        LS = K.ls;
+        NL = (int)K.c.nlessons;
+    }
     unsetenv("CNOTES_TUTORIAL");            /* (not for what this cnotes starts) */
     if (guide) {
         long idx = vault_find_rel(&a->vault, "Start here");
@@ -1511,8 +1917,8 @@ void tut_begin(App *a)
         return;
     }
     T.on = 1;
-    tutorial_load(&T.p);
-    if (T.p.lesson >= NLESSONS) {           /* all done: from the top */
+    load();
+    if (T.p.lesson >= NL) {           /* all done: from the top */
         T.p.lesson = 0;
         T.p.step = 0;
     }
@@ -1530,18 +1936,18 @@ void tut_begin(App *a)
 
 int tutorial_lessons(void)
 {
-    return NLESSONS;
+    return NL;
 }
 
 const char *tut_env(void)
 {
-    return T.on ? "CNOTES_TUTORIAL=1" : NULL;
+    return !T.on ? NULL : K.on ? K.env : "CNOTES_TUTORIAL=1";
 }
 
 /* i: install the lesson's program (as setup would). */
 static void install_needs(void)
 {
-    const Lesson *l = &LESSONS[T.p.lesson];
+    const Lesson *l = &LS[T.p.lesson];
     int pm = setup_pkg_manager();
     const char *pkg = NULL;
     for (int f = 0; f < FEAT_COUNT && !pkg; f++) {
@@ -1577,11 +1983,11 @@ static int card(void)
 {
     if (!T.on || T.menu || T.missing || T.said[0] || T.leaving)
         return CARD_NONE;
-    if (T.p.lesson >= NLESSONS)
+    if (T.p.lesson >= NL)
         return CARD_FINISHED;
-    const Lesson *l = &LESSONS[T.p.lesson];
+    const Lesson *l = &LS[T.p.lesson];
     if (T.p.step >= l->nsteps)
-        return T.p.lesson + 1 >= NLESSONS ? CARD_FINISHED : CARD_END;
+        return T.p.lesson + 1 >= NL ? CARD_FINISHED : CARD_END;
     if (T.p.step == 0 && !l->steps[0].done)
         return CARD_START;
     return CARD_NONE;
@@ -1591,14 +1997,16 @@ static int card(void)
 static const char *saying(const App *a, char *buf, size_t n)
 {
     if (T.leaving)
-        return "Leave the tutorial? `y` leaves cnotes (`cnotes tutorial` picks up right here); "
+        return K.on ? "Leave the course? `y` leaves cnotes (`cnotes course` picks up right here); "
+                      "any other key stays."
+                    : "Leave the tutorial? `y` leaves cnotes (`cnotes tutorial` picks up right here); "
                "any other key stays.";
     if (T.said[0])
         return T.said;
     int c = card();
-    if (c == CARD_FINISHED || T.p.lesson >= NLESSONS)
-        return tut_finished;                /* (also under the menu, when all are done) */
-    const Lesson *l = &LESSONS[T.p.lesson];
+    if (c == CARD_FINISHED || T.p.lesson >= NL)
+        return K.on ? course_finished : tut_finished;   /* (also under the menu) */
+    const Lesson *l = &LS[T.p.lesson];
     if (T.missing) {
         snprintf(buf, n, "This lesson needs %s, which is not installed. %s",
                  l->needs, a->set->install_offers
@@ -1608,12 +2016,19 @@ static const char *saying(const App *a, char *buf, size_t n)
     }
     if (c == CARD_END) {
         snprintf(buf, n, "Lesson done. Press `Enter` for lesson %d, %s.", T.p.lesson + 2,
-                 LESSONS[T.p.lesson + 1].title);
+                 LS[T.p.lesson + 1].title);
         return buf;
     }
     if (c == CARD_START)
         return "Press `Enter` to begin.";
     const Step *s = &l->steps[T.p.step];
+    const CourseStep *cs = cstep();
+    if (cs && cs->kind != CHECK_NONE && !T.oops[0]) {
+        const char *where = cs->kind == CHECK_LOCAL ? "this computer" : cs->host;
+        snprintf(buf, n, "%s (Checked on %s every few seconds%s%s.)", s->say, where,
+                 K.last[0] ? ": " : "", K.last);
+        return buf;
+    }
     if (T.oops[0]) {
         snprintf(buf, n, "%s%s %s", T.oops, T.misses >= STUCK && s->done
                  ? " Stuck? `Ctrl-T`, then `n`, goes on to the next step." : "", s->say);
@@ -1624,9 +2039,9 @@ static const char *saying(const App *a, char *buf, size_t n)
 
 static int waits_for_enter(void)
 {
-    if (T.p.lesson >= NLESSONS || T.said[0])
+    if (T.p.lesson >= NL || T.said[0])
         return 1;
-    const Lesson *l = &LESSONS[T.p.lesson];
+    const Lesson *l = &LS[T.p.lesson];
     return !T.missing && (T.p.step >= l->nsteps || !l->steps[T.p.step].done);
 }
 
@@ -1647,17 +2062,17 @@ static void go_on(App *a)
         T.said[0] = '\0';
         return;
     }
-    if (T.p.lesson >= NLESSONS) {
+    if (T.p.lesson >= NL) {
         close_box(a);
         return;
     }
-    const Lesson *l = &LESSONS[T.p.lesson];
+    const Lesson *l = &LS[T.p.lesson];
     if (T.p.step < l->nsteps) {
         advance();
-    } else if (T.p.lesson + 1 < NLESSONS) {
+    } else if (T.p.lesson + 1 < NL) {
         start_lesson(a, T.p.lesson + 1);
     } else {
-        T.p.lesson = NLESSONS;              /* all of them: kept as finished */
+        T.p.lesson = NL;              /* all of them: kept as finished */
         save();
         close_box(a);
     }
@@ -1667,7 +2082,7 @@ static void key_menu_t(App *a, int ch)
 {
     switch (ch) {
     case 'j': case KEY_DOWN:
-        if (T.msel + 1 < NLESSONS)
+        if (T.msel + 1 < NL)
             T.msel++;
         break;
     case 'k': case KEY_UP:
@@ -1680,28 +2095,33 @@ static void key_menu_t(App *a, int ch)
         break;
     case 'n':                               /* this step: on to the next */
         T.menu = 0;
-        if (T.p.lesson < NLESSONS && T.p.step < LESSONS[T.p.lesson].nsteps)
+        if (T.p.lesson < NL && T.p.step < LS[T.p.lesson].nsteps)
             advance();
         else
             go_on(a);
         break;
     case 's':                               /* skip: on to the next */
         T.menu = 0;
-        if (T.p.lesson + 1 < NLESSONS)
+        if (T.p.lesson + 1 < NL)
             start_lesson(a, T.p.lesson + 1);
         else
             go_on(a);
         break;
     case 'r':
         T.menu = 0;
-        start_lesson(a, T.p.lesson < NLESSONS ? T.p.lesson : 0);
+        start_lesson(a, T.p.lesson < NL ? T.p.lesson : 0);
         break;
     case 'x':                               /* stop: keep the vault, lose the box */
         save();
         close_box(a);
-        snprintf(a->msg, sizeof a->msg, "tutorial closed: cnotes tutorial picks it up again");
+        snprintf(a->msg, sizeof a->msg, K.on ? "course closed: cnotes course picks it up again"
+                 : "tutorial closed: cnotes tutorial picks it up again");
         break;
     case 'p':                               /* the playground: no box, every lab ready */
+        if (K.on) {
+            T.menu = 0;
+            break;
+        }
         save();
         close_box(a);
         playground_ready(a);
@@ -1737,7 +2157,7 @@ int tut_key(App *a, int ch)
     }
     if (ch == CTRL('t')) {
         T.menu = 1;
-        T.msel = T.p.lesson < NLESSONS ? T.p.lesson : 0;
+        T.msel = T.p.lesson < NL ? T.p.lesson : 0;
         return 1;
     }
     if (ch == 'q' && a->mode == MODE_NORMAL) {
@@ -1759,9 +2179,9 @@ int tut_key(App *a, int ch)
 
 static const Step *step_at(void)
 {
-    if (!T.on || T.missing || T.p.lesson >= NLESSONS)
+    if (!T.on || T.missing || T.p.lesson >= NL)
         return NULL;
-    const Lesson *l = &LESSONS[T.p.lesson];
+    const Lesson *l = &LS[T.p.lesson];
     return T.p.step < l->nsteps ? &l->steps[T.p.step] : NULL;
 }
 
@@ -1872,11 +2292,14 @@ void tut_after(App *a, int ch)
  * window) goes on by itself. 1: the box changed. */
 int tut_idle(App *a)
 {
+    int changed = 0;
+    if (K.on && T.on && !T.menu && !T.leaving && card() == CARD_NONE)
+        changed = course_tick(a);
     const Step *s = step_now();
     if (!s || s->before != 2 || card() != CARD_NONE || T.menu || T.leaving)
-        return 0;
+        return changed;
     if (!s->done(a, ERR))
-        return 0;
+        return changed;
     advance();
     T.tick = 1;
     return 1;
@@ -1994,17 +2417,17 @@ static int put_text(int y, int x, int w, int max, const char *text, int attr)
 static const char *section_of(int i)
 {
     for (; i >= 0; i--)
-        if (LESSONS[i].section)
-            return LESSONS[i].section;
-    return "The basics";
+        if (LS[i].section)
+            return LS[i].section;
+    return K.on ? K.c.title : "The basics";
 }
 
 static void draw_menu_t(int rows, int cols)
 {
     /* its rows: a heading where a section starts, then its lessons */
-    int item[NLESSONS * 2], nitems = 0, selrow = 0;     /* lesson, or -1 - lesson: heading */
-    for (int i = 0; i < NLESSONS; i++) {
-        if (i == 0 || LESSONS[i].section)
+    int item[COURSE_MAX_LESSONS * 2 + 2], nitems = 0, selrow = 0;     /* lesson, or -1 - lesson: heading */
+    for (int i = 0; i < NL; i++) {
+        if (i == 0 || LS[i].section)
             item[nitems++] = -1 - i;
         if (i == T.msel)
             selrow = nitems;
@@ -2018,10 +2441,11 @@ static void draw_menu_t(int rows, int cols)
     if (h < 5 || w < 20)
         return;
     int y = (rows - h) / 2, x = (cols - w) / 2, done = 0;
-    for (int i = 0; i < NLESSONS; i++)
+    for (int i = 0; i < NL; i++)
         done += !!(T.p.done & (1ull << i));
     char title[80];
-    snprintf(title, sizeof title, " Tutorial: Ctrl-T \xC2\xB7 %d of %d done ", done, NLESSONS);
+    snprintf(title, sizeof title, " %s: Ctrl-T \xC2\xB7 %d of %d done ",
+             K.on ? "Lessons" : "Tutorial", done, NL);
     if (g_color)
         attron(COLOR_PAIR(CP_HEAD));
     draw_box(y, x, h, w, title);
@@ -2041,7 +2465,7 @@ static void draw_menu_t(int rows, int cols)
             continue;
         }
         snprintf(line, sizeof line, " %s%s%2d. %s", T.p.done & (1ull << i) ? "\xE2\x9C\x93" : " ",
-                 i == T.p.lesson ? "\xE2\x96\xB8" : " ", i + 1, LESSONS[i].title);
+                 i == T.p.lesson ? "\xE2\x96\xB8" : " ", i + 1, LS[i].title);
         if (i == T.msel)
             attron(A_REVERSE);
         put(y + 1 + r, x + 2, w - 4, line);
@@ -2049,8 +2473,10 @@ static void draw_menu_t(int rows, int cols)
             attroff(A_REVERSE);
     }
     attron(A_DIM);
-    put(y + h - 2, x + 2, w - 4, "Enter go \xC2\xB7 n next step \xC2\xB7 s skip \xC2\xB7 r again \xC2\xB7 "
-        "p playground \xC2\xB7 x close");
+    put(y + h - 2, x + 2, w - 4, K.on
+        ? "Enter go \xC2\xB7 n next step \xC2\xB7 s skip \xC2\xB7 r again \xC2\xB7 x close"
+        : "Enter go \xC2\xB7 n next step \xC2\xB7 s skip \xC2\xB7 r again \xC2\xB7 "
+          "p playground \xC2\xB7 x close");
     attroff(A_DIM);
 }
 
@@ -2063,10 +2489,10 @@ static void draw_card(int rows, int cols, int c)
     int w = cols - 8 < 72 ? cols - 8 : 72, tw = w - 6;
     if (w < 30 || rows < 12)
         return;
-    const Lesson *l = T.p.lesson < NLESSONS ? &LESSONS[T.p.lesson] : NULL;
+    const Lesson *l = T.p.lesson < NL ? &LS[T.p.lesson] : NULL;
     if (!l && c != CARD_FINISHED)
         return;                             /* (card() says no such thing) */
-    if (c == CARD_END && T.p.lesson + 1 >= NLESSONS)
+    if (c == CARD_END && T.p.lesson + 1 >= NL)
         c = CARD_FINISHED;
     char head[160], body[600], more[400], next[200], foot[120];
     head[0] = body[0] = more[0] = next[0] = '\0';
@@ -2080,9 +2506,13 @@ static void draw_card(int rows, int cols, int c)
     } else if (c == CARD_END) {
         snprintf(head, sizeof head, "\xE2\x9C\x93 Lesson done: %s", l->title);
         snprintf(body, sizeof body, "You practised: %s.", l->learn);
-        snprintf(more, sizeof more, "More in the guide: %.*s.", (int)(strlen(l->chapter) - 3),
-                 l->chapter);
-        const Lesson *nl = &LESSONS[T.p.lesson + 1];
+        if (K.on)
+            snprintf(more, sizeof more, "Its note: %.*s. What the checks saw: records/.",
+                     (int)(strlen(l->chapter) - 3), l->chapter);
+        else
+            snprintf(more, sizeof more, "More in the guide: %.*s.",
+                     (int)(strlen(l->chapter) - 3), l->chapter);
+        const Lesson *nl = &LS[T.p.lesson + 1];
         if (nl->section)
             snprintf(next, sizeof next, "Next, a new section: %s. Lesson %d, %s.", nl->section,
                      T.p.lesson + 2, nl->title);
@@ -2090,8 +2520,8 @@ static void draw_card(int rows, int cols, int c)
             snprintf(next, sizeof next, "Next: lesson %d, %s.", T.p.lesson + 2, nl->title);
         snprintf(foot, sizeof foot, " Enter next lesson \xC2\xB7 Ctrl-T lessons \xC2\xB7 q leave ");
     } else {
-        snprintf(head, sizeof head, "\xE2\x9C\x93 All %d lessons done", NLESSONS);
-        snprintf(body, sizeof body, "%s", tut_finished);
+        snprintf(head, sizeof head, "\xE2\x9C\x93 All %d lessons done", NL);
+        snprintf(body, sizeof body, "%s", K.on ? course_finished : tut_finished);
         snprintf(foot, sizeof foot, " Enter close ");
     }
     /* how tall: count the rows first */
@@ -2128,12 +2558,12 @@ static void draw_card(int rows, int cols, int c)
     }
     char title[80];
     if (l)
-        snprintf(title, sizeof title, " Lesson %d of %d \xC2\xB7 %s ", T.p.lesson + 1, NLESSONS,
+        snprintf(title, sizeof title, " Lesson %d of %d \xC2\xB7 %s ", T.p.lesson + 1, NL,
                  section_of(T.p.lesson));
     else
-        snprintf(title, sizeof title, " Tutorial ");
+        snprintf(title, sizeof title, " %s ", K.on ? "Course" : "Tutorial");
     if (l && ulen(title) > w - 6)
-        snprintf(title, sizeof title, " Lesson %d of %d ", T.p.lesson + 1, NLESSONS);
+        snprintf(title, sizeof title, " Lesson %d of %d ", T.p.lesson + 1, NL);
     mvaddstr(y, x + 2, title);
     attrset(A_NORMAL);
     attron(A_DIM);
@@ -2162,20 +2592,20 @@ void tut_draw(App *a, int *cy, int *cx)
         return;
     char title[160], buf[600];
     int c = card();
-    if (T.p.lesson < NLESSONS) {            /* (the intro is the card, not a step) */
-        const Lesson *l = &LESSONS[T.p.lesson];
+    if (T.p.lesson < NL) {            /* (the intro is the card, not a step) */
+        const Lesson *l = &LS[T.p.lesson];
         int steps = l->nsteps - 1, step = T.p.step < l->nsteps ? T.p.step : steps;
         if (c == CARD_START || step < 1)
-            snprintf(title, sizeof title, " Lesson %d/%d: %s ", T.p.lesson + 1, NLESSONS,
+            snprintf(title, sizeof title, " Lesson %d/%d: %s ", T.p.lesson + 1, NL,
                      l->title);
         else
             snprintf(title, sizeof title, " Lesson %d/%d: %s \xC2\xB7 step %d/%d ",
-                     T.p.lesson + 1, NLESSONS, l->title, step, steps);
+                     T.p.lesson + 1, NL, l->title, step, steps);
         if ((int)strlen(title) > cols - 6)  /* (narrow: without the lesson's name) */
             snprintf(title, sizeof title, " Lesson %d/%d \xC2\xB7 step %d/%d ",
-                     T.p.lesson + 1, NLESSONS, step, steps);
+                     T.p.lesson + 1, NL, step, steps);
     } else {
-        snprintf(title, sizeof title, " Tutorial ");
+        snprintf(title, sizeof title, " %s ", K.on ? "Course" : "Tutorial");
     }
     if (g_color)
         attron(COLOR_PAIR(CP_HEAD));
@@ -2185,8 +2615,8 @@ void tut_draw(App *a, int *cy, int *cx)
     char said[800];
     snprintf(said, sizeof said, "%s%s", T.tick ? "`\xE2\x9C\x93` " : "", saying(a, buf, sizeof buf));
     put_text(y + 1, 2, cols - 4, h - 2, said, A_NORMAL);
-    if (T.p.lesson < NLESSONS && cols >= 40 && c != CARD_START) {  /* steps: done, to do */
-        const Lesson *l = &LESSONS[T.p.lesson];
+    if (T.p.lesson < NL && cols >= 40 && c != CARD_START) {  /* steps: done, to do */
+        const Lesson *l = &LS[T.p.lesson];
         move(y + h - 1, 2);
         addstr(" ");
         for (int i = 1; i < l->nsteps; i++) {

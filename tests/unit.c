@@ -29,6 +29,7 @@
 #include "secrets.h"
 #include "publish.h"
 #include "spell.h"
+#include "course.h"
 
 static int fails, passes;
 
@@ -2825,6 +2826,306 @@ static void test_dbs(void)
           "new session: a database or file name that is not one: refused");
 }
 
+/* --- course packs --- */
+
+static void put_file(const char *dir, const char *rel, const char *text)
+{
+    char path[800];
+    snprintf(path, sizeof path, "%s/%s", dir, rel);
+    cn_mkdir_parents(path);
+    FILE *f = fopen(path, "w");
+    if (f) {
+        fputs(text, f);
+        fclose(f);
+    }
+}
+
+static int load_err(const char *dir, const char *want)
+{
+    Course c;
+    char err[400] = "";
+    int rc = course_load(dir, &c, err, sizeof err);
+    if (rc == 0)
+        course_free(&c);
+    int ok = rc != 0 && strstr(err, want) != NULL;
+    if (!ok)
+        printf("    (load said: \"%s\", wanted \"%s\")\n", err, want);
+    return ok;
+}
+
+static void test_course(void)
+{
+    char dir[] = "/tmp/cnotes-course-XXXXXX";
+    if (!mkdtemp(dir)) {
+        CHECK(0, "mkdtemp");
+        return;
+    }
+    const char *was = getenv("XDG_STATE_HOME");
+    char *keep = was ? xstrdup(was) : NULL;
+    char state[600], pack[600], vault[600], path[800];
+    snprintf(state, sizeof state, "%s/state", dir);
+    snprintf(pack, sizeof pack, "%s/pack", dir);
+    snprintf(vault, sizeof vault, "%s/vault", dir);
+    setenv("XDG_STATE_HOME", state, 1);
+
+    put_file(pack, "course.md", "---\ncourse: demo\ntitle: Demo course\nhosts: [server, infra]\n"
+             "ssh_config: lab/ssh_config\ncheck_shell: sudo -n bash -s\nreset: lab/reset\n---\n"
+             "# Demo\n\nBring the lab up first.\n");
+    put_file(pack, "lab/ssh_config", "Host server\n  HostName 192.0.2.10\n");
+    put_file(pack, "lab/reset", "#!/bin/sh\necho reset $1\n");
+    put_file(pack, "lessons/01-first-steps.md",
+             "# First steps\n\nWhat this is about,\nover two lines.\n\n"
+             "## Look around\nRead the note, then `Enter`.\n> More to read,\n> in the note only.\n\n"
+             "```sh\nls -l\n```\n\n"
+             "## Make a file\nMake `/tmp/x` on server.\n\n"
+             "```check\ntest -f /tmp/x\n```\n\n"
+             "```solution\ntouch /tmp/x\n```\n\n"
+             "## Here\nA local one.\n\n"
+             "~~~~check local\ntest -d .\n~~~~\n\n"
+             "## Reboot\nReboot server.\n\n"
+             "```check rebooted host=infra\n```\n");
+    put_file(pack, "lessons/02-storage.md",
+             "---\ntitle: Logical volumes\nsection: Local storage\nlearn: pvcreate, lvcreate\n"
+             "host: infra\nlab: storage\nneeds: virsh\n---\nIntro.\n\n```setup host=server\nvgcreate x\n```\n"
+             "\n## One\nDo it.\n\n"
+             "```check\npvs /dev/vdb\n```\n");
+    Course c;
+    char err[400] = "";
+    int rc = course_load(pack, &c, err, sizeof err);
+    CHECK(rc == 0, "course_load: %s", err);
+    if (rc == 0) {
+        CHECK(!strcmp(c.name, "demo") && !strcmp(c.title, "Demo course"), "name and title");
+        CHECK(c.hosts.len == 2 && !strcmp(c.hosts.items[1], "infra"), "hosts");
+        CHECK(!strcmp(c.check_shell, "sudo -n bash -s"), "check_shell");
+        CHECK(c.ssh_config && strstr(c.ssh_config, "/pack/lab/ssh_config") &&
+              c.ssh_config[0] == '/', "ssh_config: absolute, in the pack");
+        CHECK(c.nlessons == 2, "two lessons, got %zu", c.nlessons);
+        const CourseLesson *l = &c.lessons[0];
+        CHECK(!strcmp(l->title, "first steps"), "title from the file name: %s", l->title);
+        CHECK(!strcmp(l->intro, "What this is about, over two lines."), "intro: %s", l->intro);
+        CHECK(!strcmp(l->host, "server") && !l->section && !l->lab, "lesson defaults");
+        CHECK(l->nsteps == 4, "4 steps, got %zu", l->nsteps);
+        if (l->nsteps == 4) {
+            CHECK(l->steps[0].kind == CHECK_NONE && !strcmp(l->steps[0].say,
+                  "Read the note, then `Enter`."), "a step with no check: %s", l->steps[0].say);
+            CHECK(l->steps[1].kind == CHECK_REMOTE && !strcmp(l->steps[1].check, "test -f /tmp/x\n")
+                  && !strcmp(l->steps[1].host, "server"), "a remote check");
+            CHECK(l->steps[1].solution && !strcmp(l->steps[1].solution, "touch /tmp/x\n") &&
+                  !strcmp(l->steps[1].sol_host, "server"), "its solution");
+            CHECK(l->steps[2].kind == CHECK_LOCAL && !l->steps[2].host, "a local check, ~~~~ fence");
+            CHECK(l->steps[3].kind == CHECK_REBOOTED && !strcmp(l->steps[3].host, "infra") &&
+                  !strcmp(l->steps[3].check, ""), "rebooted, host=infra");
+        }
+        CHECK(strstr(l->note, "> More to read") && strstr(l->note, "ls -l") && !strstr(l->note, "test -f") &&
+              !strstr(l->note, "touch"), "the note keeps other blocks, not checks or solutions");
+        const CourseLesson *l2 = &c.lessons[1];
+        CHECK(!strcmp(l2->title, "Logical volumes") && !strcmp(l2->section, "Local storage") &&
+              !strcmp(l2->lab, "storage") && !strcmp(l2->needs, "virsh") &&
+              !strcmp(l2->host, "infra"), "frontmatter");
+        CHECK(!strncmp(l2->note, "---\n", 4), "the note keeps its frontmatter");
+        CHECK(l2->setup && !strcmp(l2->setup, "vgcreate x\n") && !strcmp(l2->setup_host, "server") &&
+              !strstr(l2->note, "vgcreate") && !strcmp(l2->intro, "Intro."),
+              "a setup block: kept apart, not in the note or the card");
+        CHECK(!c.lessons[0].setup, "no setup");
+
+        char *rel = course_note_rel(&c, 1, "Lessons");
+        CHECK(!strcmp(rel, "Lessons/02 Logical volumes.md"), "note rel: %s", rel);
+        free(rel);
+
+        /* the vault */
+        CHECK(course_write_vault(&c, vault, 0) == 0, "course_write_vault");
+        snprintf(path, sizeof path, "%s/Start here.md", vault);
+        char *t = read_file(path);
+        CHECK(t && strstr(t, "Bring the lab up") && strstr(t, "[[Lessons/01 first steps]]") &&
+              strstr(t, "**Local storage**"), "Start here lists the lessons");
+        free(t);
+        snprintf(path, sizeof path, "%s/Solutions/01 first steps.md", vault);
+        t = read_file(path);
+        CHECK(t && strstr(t, "touch /tmp/x"), "solutions kept apart");
+        free(t);
+        snprintf(path, sizeof path, "%s/Solutions/02 Logical volumes.md", vault);
+        struct stat st;
+        CHECK(stat(path, &st) != 0, "no solutions note when there are none");
+        snprintf(path, sizeof path, "%s/hosts/infra.md", vault);
+        t = read_file(path);
+        CHECK(t && strstr(t, "host: infra"), "a session note per host");
+        free(t);
+        snprintf(path, sizeof path, "%s/Lessons/01 first steps.md", vault);
+        put_file(vault, "Lessons/01 first steps.md", "mine now\n");
+        course_write_vault(&c, vault, 0);
+        t = read_file(path);
+        CHECK(t && !strcmp(t, "mine now\n"), "kept unless fresh");
+        free(t);
+        course_write_vault(&c, vault, 1);
+        t = read_file(path);
+        CHECK(t && strstr(t, "First steps"), "fresh: written again");
+        free(t);
+
+        /* trust */
+        CHECK(!course_trusted(&c), "not trusted at first");
+        char *tt = course_trust_text(&c);
+        CHECK(tt && strstr(tt, "192.0.2.10") && strstr(tt, "echo reset $1") &&
+              strstr(tt, "test -d .") && strstr(tt, "server infra"),
+              "the trust text shows ssh_config, the reset, local checks, hosts");
+        free(tt);
+        course_trust(&c);
+        CHECK(course_trusted(&c), "trusted");
+        put_file(pack, "lab/ssh_config", "Host server\n  HostName 203.0.113.5\n");
+        CHECK(!course_trusted(&c), "a changed ssh_config asks again");
+
+        /* progress */
+        CourseProgress p = { 1, 0, 1, "" };
+        snprintf(p.boot, sizeof p.boot, "0123abcd-0123-4567-89ab-0123456789ab");
+        course_progress_save(&c, &p);
+        CourseProgress q;
+        course_progress_load(&c, &q);
+        CHECK(q.lesson == 1 && q.step == 0 && q.done == 1 && !strcmp(q.boot, p.boot),
+              "progress round trip");
+        p.step = 40;
+        p.done = ~0ull;
+        p.boot[0] = '\0';
+        course_progress_save(&c, &p);
+        course_progress_load(&c, &q);
+        CHECK(q.step == 1 && q.done == 3 && !q.boot[0], "progress clamped to the course");
+        course_progress_forget(&c);
+        course_progress_load(&c, &q);
+        CHECK(q.lesson == 0 && q.step == 0 && q.done == 0, "forgotten");
+
+        /* commands */
+        StrVec a = {0};
+        course_remote_argv(&c, "ssh", "server", "/run/x", &a);
+        Buf j = {0};
+        for (size_t i = 0; i < a.len; i++) {
+            buf_adds(&j, a.items[i]);
+            buf_adds(&j, "|");
+        }
+        CHECK(j.s && strstr(j.s, "ssh|-F|") && strstr(j.s, "BatchMode=yes") &&
+              strstr(j.s, "ControlPath=/run/x/cm-%C") && strstr(j.s, "|-T|--|server|sudo -n bash -s|"),
+              "remote argv: %s", j.s ? j.s : "");
+        buf_free(&j);
+        sv_free(&a);
+        course_remote_argv(&c, "/usr/bin/other-ssh --x", "server", NULL, &a);
+        CHECK(a.len == 4 && !strcmp(a.items[1], "--x") && !strcmp(a.items[2], "server"),
+              "not ssh: its words, the host, the shell");
+        sv_free(&a);
+        CHECK(course_reset_argv(&c, &c.lessons[0], &a) != 0, "no lab: no reset");
+        CHECK(course_reset_argv(&c, &c.lessons[1], &a) == 0 && a.len == 5 &&
+              !strcmp(a.items[4], "storage"), "the reset with the lab as $1");
+        sv_push(&a, NULL);
+        Buf o = {0};
+        int rst = course_run(a.items, c.dir, NULL, 10, &o);
+        CHECK(rst == 126 || rst == 0, "reset runs (%d)", rst);   /* (lab/reset is not executable) */
+        a.len--;
+        sv_free(&a);
+        buf_free(&o);
+
+        char *rs = course_rebooted_script("0123abcd-0123-4567-89ab-0123456789ab", "true\n");
+        CHECK(rs && strstr(rs, "!= '0123abcd-0123-4567-89ab-0123456789ab'") && strstr(rs, "true"),
+              "rebooted script");
+        free(rs);
+        CHECK(!course_rebooted_script("x'; rm -rf /", NULL), "a boot id is checked");
+        CHECK(course_is_boot_id("0123abcd0123456789ab0123456789ab"), "a boot id without dashes");
+        course_free(&c);
+    }
+
+    /* running apart */
+    {
+        StrVec a = {0};
+        course_local_argv(&a);
+        sv_push(&a, NULL);
+        Buf o = {0};
+        int st = course_run(a.items, "/", "echo hi; pwd; echo err >&2; exit 3\n", 10, &o);
+        CHECK(st == 3 && o.s && strstr(o.s, "hi\n/\n") && strstr(o.s, "err"),
+              "course_run: status, output, errors, cwd (%d)", st);
+        buf_free(&o);
+        st = course_run(a.items, NULL, "sleep 30\n", 1, &o);
+        CHECK(st == -2, "a timeout stops it (%d)", st);
+        buf_free(&o);
+        CourseRun r;
+        CHECK(course_run_start(&r, a.items, NULL, "sleep 0.3; echo done\n", 10) == 0, "start");
+        int got = course_run_poll(&r, 0, &st);
+        CHECK(got == 0, "still running");
+        got = course_run_poll(&r, 1, &st);
+        CHECK(got == 1 && st == 0 && strstr(r.out.s, "done"), "then done");
+        course_run_stop(&r);
+        CHECK(course_run_start(&r, a.items, NULL, "sleep 30\n", 0) == 0, "start");
+        course_run_stop(&r);
+        CHECK(r.pid == -1, "stopped");
+        a.len--;
+        sv_free(&a);
+        char *bad[] = { "/no/such/program", NULL };
+        st = course_run(bad, NULL, NULL, 5, &o);
+        CHECK(st == 127, "a program that is not there: 127 (%d)", st);
+        buf_free(&o);
+    }
+
+    /* what a pack may not be */
+    char p2[700];
+    snprintf(p2, sizeof p2, "%s/bad", dir);
+    CHECK(load_err(p2, "No such file"), "no folder");
+    put_file(p2, "x", "");
+    CHECK(load_err(p2, "no course.md"), "no course.md");
+    put_file(p2, "course.md", "---\ncourse: ../x\ntitle: t\n---\n");
+    CHECK(load_err(p2, "course: is its name"), "a name with a path in it");
+    put_file(p2, "course.md", "---\ncourse: ok\ntitle: t\nssh_config: ../../etc/x\n---\n");
+    CHECK(load_err(p2, "inside the course"), "ssh_config outside the pack");
+    put_file(p2, "course.md", "---\ncourse: ok\ntitle: t\nhosts: [a, 'b c']\n---\n");
+    CHECK(load_err(p2, "not a host's name"), "a host with a space");
+    put_file(p2, "course.md", "---\ncourse: ok\ntitle: t\nhosts: [a]\n---\n");
+    CHECK(load_err(p2, "no lessons folder"), "no lessons");
+    put_file(p2, "lessons/01.md", "## A\nSay.\n```check\n```\n");
+    CHECK(load_err(p2, "the check is empty"), "an empty check");
+    put_file(p2, "lessons/01.md", "```check\ntrue\n```\n## A\nSay.\n");
+    CHECK(load_err(p2, "before the first step"), "a check before any step");
+    put_file(p2, "lessons/01.md", "## A\nSay.\n```check host=zzz\ntrue\n```\n");
+    CHECK(load_err(p2, "not one of the course's hosts"), "an unknown host");
+    put_file(p2, "lessons/01.md", "## A\nSay.\n```check sometimes\ntrue\n```\n");
+    CHECK(load_err(p2, "a check takes"), "an unknown word");
+    put_file(p2, "lessons/01.md", "## A\nSay.\n```check\ntrue\n```\n```check\ntrue\n```\n");
+    CHECK(load_err(p2, "one check"), "two checks");
+    put_file(p2, "lessons/01.md", "## A\nSay.\n```setup\ntrue\n```\n");
+    CHECK(load_err(p2, "setup goes before"), "a setup in a step");
+    put_file(p2, "lessons/01.md", "```setup local\ntrue\n```\n## A\nSay.\n");
+    CHECK(load_err(p2, "a setup host=NAME"), "a local setup");
+    put_file(p2, "lessons/01.md", "## A\nSay.\n```check\ntrue\n");
+    CHECK(load_err(p2, "not closed"), "an open block");
+    put_file(p2, "lessons/01.md", "## A\n```check\ntrue\n```\n");
+    CHECK(load_err(p2, "says nothing"), "a step with no words");
+    put_file(p2, "lessons/01.md", "Just text.\n");
+    CHECK(load_err(p2, "no steps"), "no steps");
+    put_file(p2, "lessons/01.md", "---\nlab: a b\n---\n## A\nSay.\n");
+    CHECK(load_err(p2, "lab:"), "a lab with a space");
+    {
+        Buf big = {0};
+        buf_adds(&big, "## A\n");
+        for (int i = 0; i < 80; i++)
+            buf_adds(&big, "ten words of prose that go on and on.\n");
+        put_file(p2, "lessons/01.md", big.s);
+        buf_free(&big);
+    }
+    CHECK(load_err(p2, "more than 700"), "a step too long for the box");
+    put_file(p2, "lessons/01.md", "## A\nSay.\n");
+    {
+        Course ok;
+        char e2[300];
+        CHECK(course_load(p2, &ok, e2, sizeof e2) == 0 && ok.lessons[0].steps[0].kind == CHECK_NONE,
+              "a small pack loads: %s", e2);
+        if (ok.dir)
+            course_free(&ok);
+    }
+
+    if (keep) {
+        setenv("XDG_STATE_HOME", keep, 1);
+        free(keep);
+    } else {
+        unsetenv("XDG_STATE_HOME");
+    }
+    char cmd[700];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+    if (system(cmd) != 0)
+        CHECK(0, "cleanup");
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -2847,6 +3148,7 @@ int main(void)
     test_qol();
     test_setup();
     test_tutorial();
+    test_course();
     test_inventory();
     test_netcalc();
     test_mdtable();

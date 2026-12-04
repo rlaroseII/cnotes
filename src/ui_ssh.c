@@ -1156,18 +1156,33 @@ void open_shell(App *a)
         move_into_tmux(a, NULL);
         return;
     }
-    char *with[] = { "tmux", "split-window", "-h", "-c", a->root, "-t", (char *)me, NULL };
-    char *without[] = { "tmux", "split-window", "-h", "-c", a->root, NULL };
+    const char *lab = tut_lab_host();       /* a course: a shell on its lesson's host */
+    Buf cmd = {0};
+    if (lab) {                              /* (the host: a-z 0-9 . _ -, checked) */
+        buf_adds(&cmd, a->set->ssh_command);
+        buf_adds(&cmd, " ");
+        buf_adds(&cmd, lab);
+        buf_adds(&cmd, "; echo; printf '(ssh to ");
+        buf_adds(&cmd, lab);
+        buf_adds(&cmd, " ended) Enter closes this pane. '; read x");
+    }
+    char *with[] = { "tmux", "split-window", "-h", "-c", a->root, "-t", (char *)me,
+                     cmd.s, NULL };
+    char *without[] = { "tmux", "split-window", "-h", "-c", a->root, cmd.s, NULL };
     Buf out = {0};
     if (hosts_run_all(me && *me ? with : without, &out) == 0) {
-        snprintf(a->msg, sizeof a->msg, "a shell beside cnotes, in the vault's folder: "
-                 "exit (or Ctrl-D) closes it");
+        if (lab)
+            snprintf(a->msg, sizeof a->msg, "%s, beside the lesson: exit closes it", lab);
+        else
+            snprintf(a->msg, sizeof a->msg, "a shell beside cnotes, in the vault's folder: "
+                     "exit (or Ctrl-D) closes it");
     } else {
         char said[300];
         first_line(&out, said, sizeof said);
         snprintf(a->msg, sizeof a->msg, "tmux: %s", said[0] ? said : "could not open a shell");
     }
     buf_free(&out);
+    buf_free(&cmd);
 }
 
 /* --------------------------------------------- S: is each host answering */
