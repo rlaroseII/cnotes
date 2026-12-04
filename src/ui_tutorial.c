@@ -866,6 +866,78 @@ static const Step L33[] = {
       "press `Enter`.", NULL, 0, NULL, 0, NULL },
 };
 
+/* 36-39: shift tools */
+KEY_STEP(p_on_locked, normal(a) && on_note(a, "hosts/locked.md"))
+KEY_STEP(p_checked,  out_has(a, "has its password"))
+KEY_STEP(h_shown,    out_has(a, "## Handoff"))
+KEY_STEP(h_logged,   strstr(a->msg, "logged in") != NULL)
+KEY_STEP(h_saved,    strstr(a->msg, "the handoff is in") != NULL)
+KEY_STEP(c_opened,   out_has(a, "opened CHG1"))
+KEY_STEP(c_on,       normal(a) && on_note(a, "changes/CHG1.md"))
+KEY_STEP(c_closed,   strstr(a->msg, "closed CHG1") != NULL || out_has(a, "closed CHG1"))
+KEY_STEP(u_site,     out_has(a, "published") && has_file(a, "site/index.html"))
+KEY_STEP(u_gone,     out_has(a, "removed") && !has_file(a, "site/Budget.html"))
+
+static const char *const R36[] = { "hosts/locked.md", NULL };
+static const Step L36[] = {
+    { "A host note can say where its password is kept, never the password: secret: "
+      "pass:practice/locked. For this lesson cnotes made a practice store with pass, one "
+      "password in it.", NULL, 0, NULL, 0, NULL },
+    { "Go to locked (`o`, `locked`, `Enter`): its secret: line names the place.", p_on_locked,
+      0, "locked", PL, MOVE " o Ctrl-P" },
+    { "Ask pass, copying nothing: press `:`, type `secret --check locked`, press `Enter`.",
+      p_checked, 0, NULL, 0, ":" },
+    { "pass has it. With a real host, `C` now logs in by itself: ssh asks cnotes, cnotes asks "
+      "pass, and the password goes to ssh alone, never through tmux. `:secret locked` puts "
+      "it on the clipboard for 30 seconds. `q`, then `Enter`.", NULL, 0, NULL, 0, NULL },
+};
+
+static const char *const R37[] = { "tickets/", "daily/", NULL };
+static const Step L37[] = {
+    { "At the end of a shift, :handoff puts what the next person needs on one page: what is "
+      "down, open tickets, tasks due, what ends soon, what changed, the day's log.", NULL, 0,
+      NULL, 0, NULL },
+    { "Press `:`, type `handoff`, press `Enter`.", h_shown, 0, NULL, 0, ":" },
+    { "ghost's name does not resolve; r2's warranty ends soon. `q`, then log something: "
+      "`:log --spent 15m checked the lab`.", h_logged, 0, NULL, 0, ":" },
+    { "Now keep it: `:handoff --save` puts it in today's note, links and all.", h_saved, 2,
+      NULL, 0, ":" },
+    { "`d` opens today's note: the log, then ## Handoff. From cron at the end of each shift: "
+      "45 16 * * 1-5 cnotes handoff --save. Press `Enter`.", NULL, 0, NULL, 0, NULL },
+};
+
+static const char *const R38[] = { "changes/", "hosts/configs/", "daily/", NULL };
+static const Step L38[] = {
+    { "A change to the network gets a note, and cnotes keeps each host's configuration on "
+      "both sides of it: the evidence a change board asks for.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `change CHG1 r1 --title \"New NTP server\"`, press `Enter`.", c_opened,
+      0, NULL, 0, ":" },
+    { "r1's configuration is kept. `q`, then go to it: `o`, `CHG1`, `Enter`.", c_on, 0,
+      "CHG1", PL, "q o Ctrl-P " MOVE },
+    { "Plan, Steps, Rollback, Checks, and Before: what was kept. The work happens (the "
+      "pretend router changes its NTP server by itself). Then `:change --close`.", c_closed,
+      0, NULL, 0, ":" },
+    { "What changed, as a diff, at the end of the note; it is closed, and both ends are in "
+      "today's log. `cnotes changes` lists the open ones. `q`, then `Enter`.", NULL, 0, NULL,
+      0, NULL },
+};
+
+static const char *const R39[] = { "site/", "Kitchen and bedroom/Budget.md", NULL };
+static const Step L39[] = {
+    { "Runbooks help nobody locked in your vault: :publish makes a folder a website anyone "
+      "can read in a browser, no cnotes needed.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `publish \"Kitchen and bedroom\" --to site --title \"Home projects\"`, "
+      "press `Enter`.", u_site, 2, NULL, 0, ":" },
+    { "Open site/index.html in a browser (the path is in the box): a page per note, links "
+      "working, \"Linked from\" on each, a filter. `q`, then go to Budget (`o`, `budget`, "
+      "`Enter`).", m_normal, 0, "Budget", PL, "q o Ctrl-P " MOVE },
+    { "publish: false keeps a note out. `e` to edit Budget; at its very top add three lines: "
+      "---, publish: false, ---. Save, quit; then `:publish \"Kitchen and bedroom\" --to "
+      "site` again.", u_gone, 2, NULL, 0, NULL },
+    { "Its page is gone. Copy the folder to any web server or share. Press `Enter`.", NULL, 0,
+      NULL, 0, NULL },
+};
+
 /* --- what the lessons need made, or running ------------------------------- */
 
 static void write_if_missing(App *a, const char *rel, const char *text)
@@ -904,6 +976,68 @@ static void prep_lab(App *a)
 }
 
 static pid_t env_spawn(char *const argv[], int in, int wait);
+
+/* Writes `data` to a new pipe's write end and gives the read end. */
+static int pipe_of(const char *data)
+{
+    int p[2];
+    if (pipe(p) != 0)
+        return -1;
+    ssize_t w = write(p[1], data, strlen(data));    /* (small: fits the pipe) */
+    (void)w;
+    close(p[1]);
+    return p[0];
+}
+
+/* A practice pass store, in the tutorial's own state: its own gpg key (no
+ * passphrase), one password. This process (and what it runs) uses it. */
+static void prep_pass(App *a)
+{
+    char *dir = setup_state_file("tutorial-pass");
+    if (!dir)
+        return;
+    Buf g = {0}, st = {0};
+    buf_adds(&g, dir);
+    buf_adds(&g, "/gnupg");
+    buf_adds(&st, dir);
+    buf_adds(&st, "/store");
+    cn_mkdir_parents(g.s);
+    mkdir(dir, 0700);
+    mkdir(g.s, 0700);
+    setenv("GNUPGHOME", g.s, 1);
+    setenv("PASSWORD_STORE_DIR", st.s, 1);
+    Buf entry = {0};
+    buf_adds(&entry, st.s);
+    buf_adds(&entry, "/practice/locked.gpg");
+    struct stat sb;
+    if (stat(entry.s, &sb) != 0) {
+        char *gen[] = { (char[]){ "gpg" }, (char[]){ "--batch" }, (char[]){ "--quiet" },
+                        (char[]){ "--pinentry-mode" }, (char[]){ "loopback" },
+                        (char[]){ "--passphrase" }, (char[]){ "" },
+                        (char[]){ "--quick-gen-key" },
+                        (char[]){ "cnotes tutorial <tutorial@cnotes.invalid>" },
+                        (char[]){ "default" }, (char[]){ "default" }, (char[]){ "never" },
+                        NULL };
+        env_spawn(gen, -1, 1);
+        char *init[] = { (char[]){ "pass" }, (char[]){ "init" },
+                         (char[]){ "cnotes tutorial <tutorial@cnotes.invalid>" }, NULL };
+        env_spawn(init, -1, 1);
+        int in = pipe_of("practice-password-42\n");
+        char *ins[] = { (char[]){ "pass" }, (char[]){ "insert" }, (char[]){ "-m" },
+                        (char[]){ "practice/locked" }, NULL };
+        env_spawn(ins, in, 1);
+        if (in >= 0)
+            close(in);
+    }
+    write_if_missing(a, "hosts/locked.md",
+                     "---\nhost: practice\nsecret: pass:practice/locked\n---\n# locked\n\n"
+                     "A host whose password is in a password manager. This note says where; "
+                     "the password itself is never here.\n");
+    buf_free(&entry);
+    buf_free(&g);
+    buf_free(&st);
+    free(dir);
+}
 
 /* The practice shop: its notes, and its database made from files/shop.sql. */
 static void prep_shop(App *a)
@@ -1020,6 +1154,15 @@ static const Lesson LESSONS[] = {
           prep_shop, "`:import schema`, foreign keys as links", L32),
     ADMIN(NULL, "When the schema changes", "Guide/15 Notes while you SSH.md", "sqlite3", R33,
           ENV_NONE, prep_shop, "`:snapshot` of a schema, `--write`, `:snapshot-diff`", L33),
+    ADMIN("Shift tools", "Passwords stay in your manager", "Guide/15 Notes while you SSH.md",
+          "pass", R36, ENV_NONE, prep_pass, "`secret:`, `:secret --check`, logins by askpass",
+          L36),
+    ADMIN(NULL, "The handoff", "Guide/08 Daily notes.md", NULL, R37, ENV_NONE, prep_lab,
+          "`:handoff`, `--save`", L37),
+    ADMIN(NULL, "A change, recorded", "Guide/15 Notes while you SSH.md", NULL, R38, ENV_NONE,
+          prep_lab, "`:change ID HOSTS`, `--close`, the diff", L38),
+    ADMIN(NULL, "Publish a folder", "Guide/05 Link two notes.md", NULL, R39, ENV_NONE, NULL,
+          "`:publish FOLDER --to DIR`, `publish: false`", L39),
 };
 #define NLESSONS ((int)(sizeof LESSONS / sizeof LESSONS[0]))
 _Static_assert(sizeof LESSONS / sizeof LESSONS[0] <= 64, "the done mask is 64 bits");

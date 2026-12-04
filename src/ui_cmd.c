@@ -250,7 +250,8 @@ int run_colon(App *a, const char *line)
     }
     for (size_t i = 1; i + 1 < w.len; i++) {    /* --xlsx book.xlsx: kept in the vault */
         int file = !strcmp(w.items[i], "--xlsx") ||
-                   (!strcmp(w.items[i], "--template") && !strcmp(name, "inventory"));
+                   (!strcmp(w.items[i], "--template") && !strcmp(name, "inventory")) ||
+                   (!strcmp(w.items[i], "--to") && !strcmp(name, "publish"));
         if (!file || w.items[i + 1][0] == '/' || w.items[i + 1][0] == '~')
             continue;
         Buf p = {0};
@@ -276,15 +277,19 @@ int run_colon(App *a, const char *line)
         a->mode = MODE_NORMAL;
         keep = key_normal(a, 'q');          /* (as q: the tmux home asks first) */
     } else {
+        int kind = c->kind;                 /* :secret --check: what it says, in a box */
+        for (size_t i = 1; i < w.len && !strcmp(c->name, "secret"); i++)
+            if (!strcmp(w.items[i], "--check"))
+                kind = C_SHOW;
         char *exe = cn_self_exe();
         StrVec argv = {0};
         sv_push(&argv, xstrdup(exe ? exe : "cnotes"));
         free(exe);
-        if (c->kind != C_SCREEN || !strcmp(c->name, "secret")) {
+        if (kind != C_SCREEN || !strcmp(c->name, "secret")) {
             sv_push(&argv, xstrdup("--vault"));
             sv_push(&argv, xstrdup(a->root));
         }
-        if (c->kind == C_SCREEN && !strcmp(c->name, "tutorial") && w.len == 2 &&
+        if (kind == C_SCREEN && !strcmp(c->name, "tutorial") && w.len == 2 &&
             strspn(w.items[1], "0123456789") == strlen(w.items[1])) {
             sv_push(&argv, xstrdup("tutorial"));
             sv_push(&argv, xstrdup("--lesson"));
@@ -325,7 +330,7 @@ int run_colon(App *a, const char *line)
         }
         const Note *was = current(a);
         char *keep_rel = was ? xstrdup(was->rel) : NULL;
-        if (c->kind == C_SCREEN) {
+        if (kind == C_SCREEN) {
             int rc = run_with_screen(&argv);
             reload(a, keep_rel);
             if (!strcmp(c->name, "secret"))
@@ -345,7 +350,7 @@ int run_colon(App *a, const char *line)
             argv.len--;
             char title[200];
             snprintf(title, sizeof title, ":%.150s", line);
-            if (c->kind == C_COPY && rc == 0 && w.len > 1 && out.len) {
+            if (kind == C_COPY && rc == 0 && w.len > 1 && out.len) {
                 const char *via = "";       /* a snippet: to the clipboard */
                 int cr = copy_text(a, out.s, &via);
                 size_t lines = 0;
@@ -359,7 +364,7 @@ int run_colon(App *a, const char *line)
                              w.items[1], lines, lines == 1 ? "" : "s", via,
                              cr > 0 ? "; if pasting gives nothing, " : "",
                              cr > 0 ? clip_hint() : "");
-            } else if (c->kind == C_CHANGE) {
+            } else if (kind == C_CHANGE) {
                 reload(a, keep_rel);
                 size_t len = out.s ? strcspn(out.s, "\n") : 0;
                 if (out.s && out.s[len] == '\n' && out.s[len + 1] == '\0' && len < 300) {

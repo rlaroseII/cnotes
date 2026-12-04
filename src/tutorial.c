@@ -21,7 +21,8 @@ const char *const TUTORIAL_MADE[] = {
     "hosts/desk01.md", "hosts/kiosk01.md", "hosts/tls-practice.md",
     "hosts/lab/", "hosts/configs/", "hosts/snapshots/", "hosts/found/", "tickets/",
     "lab.xlsx", "blank.xlsx", "tasks.xlsx", "vlans.xlsx", "report.xlsx",
-    "hosts/shop-db.md", "hosts/shop-db-admin.md", "files/shop.db", "databases/", NULL
+    "hosts/shop-db.md", "hosts/shop-db-admin.md", "files/shop.db", "databases/",
+    "Tile shop.md", "hosts/locked.md", "changes/", "site/", NULL
 };
 
 char *tutorial_vault_path(void)

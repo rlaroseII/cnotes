@@ -108,13 +108,13 @@ def read(rel):
 # --- lesson 1: moving around --------------------------------------------
 start("tutorial")
 check("cnotes tutorial: the practice vault, and lesson 1's box",
-      "Lesson 1/35: Moving around" in box() and "Start here" in screen() and
+      "Lesson 1/39: Moving around" in box() and "Start here" in screen() and
       read("Guide/05 Link two notes.md") is not None, screen())
 check("  the guide's chapters are notes, linked in order",
       "Next: [[Guide/06 Tags and properties]]" in read("Guide/05 Link two notes.md"))
 keys("j")
 check("a lesson starts with a card: what it is, what it practises, Enter to begin",
-      "Lesson 1 of 35" in box() and "You will practise" in box() and
+      "Lesson 1 of 39" in box() and "You will practise" in box() and
       "Press Enter to begin" in box() and "· step" not in box(), box())
 check("  the list: the practice notes, not the guide's chapters",
       "Groceries" in screen() and "05 Link two notes" not in screen().split("│")[0], screen())
@@ -135,7 +135,7 @@ check("  and it is kept: lesson 1 done", wait_for(lambda: "done 1" in (open(prog
       if os.path.exists(progress) else "")), open(progress).read())
 
 # --- lesson 2: reading a note ---------------------------------------------
-step("Enter: lesson 2", ["Enter"], "Lesson 2/35: Reading a note")
+step("Enter: lesson 2", ["Enter"], "Lesson 2/39: Reading a note")
 step("Enter starts it", ["Enter"], "Put the bar on Reading practice")
 check("  where to go lights up: the pane, and the note, with a ▶",
       "▶ Notes" in screen() and "▶ Reading practice" in screen(), screen())
@@ -149,7 +149,7 @@ step("z again", ["z"], "leaves the note")
 step("←", ["Left"], "Lesson done")
 
 # --- lesson 3: your first note ----------------------------------------------
-step("lesson 3", ["Enter"], "Lesson 3/35: Your first note")
+step("lesson 3", ["Enter"], "Lesson 3/39: Your first note")
 step("Enter", ["Enter"], "Press n, type My first note")
 step("n My first note: made, and the editor ran", ["n", ("My first note",), "Enter"],
      "e opens the note")
@@ -167,7 +167,7 @@ step("u", ["u"], "Lesson done")
 check("  back", read("My notes.md") is not None)
 
 # --- lesson 4: links ----------------------------------------------------------
-step("lesson 4", ["Enter"], "Lesson 4/35: Links")
+step("lesson 4", ["Enter"], "Lesson 4/39: Links")
 step("Enter", ["Enter"], "Select Links practice")
 step("o to Links practice", ["o", ("links practice",), "Enter"], "Shift-Tab goes to the Links")
 step("Shift-Tab: the Links pane", ["BTab"], "Put the bar on Groceries")
@@ -184,7 +184,7 @@ check("Tab to Backlinks", says("Y copies"), box())
 step("Y", ["Y"], "Lesson done")
 
 # --- lesson 5: finding things --------------------------------------------------
-step("lesson 5", ["Enter"], "Lesson 5/35: Finding things")
+step("lesson 5", ["Enter"], "Lesson 5/39: Finding things")
 step("Enter", ["Enter"], "o (or Ctrl-P) jumps")
 step("o soup", ["o", ("soup",), "Enter"], "/ searches the text")
 step("/ garlic", ["/", ("garlic",), "Enter"], "Esc clears the search")
@@ -197,7 +197,7 @@ step("t", ["t"], "Enter on a tag")
 step("Esc", ["Escape"], "Lesson done")
 
 # --- lesson 6: tags and properties ----------------------------------------------
-step("lesson 6", ["Enter"], "Lesson 6/35: Tags and properties")
+step("lesson 6", ["Enter"], "Lesson 6/39: Tags and properties")
 step("Enter", ["Enter"], "Go to Groceries")
 step("o groceries", ["o", ("groceries",), "Enter"], "p lists every property")
 step("p", ["p"], "Esc goes back")
@@ -206,7 +206,7 @@ step("/#errands", ["/", ("#errands",), "Enter"], "Esc clears it")
 step("Esc", ["Escape"], "Lesson done")
 
 # --- lesson 7: a web of notes ---------------------------------------------------------
-step("lesson 7", ["Enter"], "Lesson 7/35: A web of notes")
+step("lesson 7", ["Enter"], "Lesson 7/39: A web of notes")
 step("Enter", ["Enter"], "Go to Kitchen remodel")
 step("o kitchen", ["o", ("kitchen",), "Enter"], "Paint#Colours")
 step("Shift-Tab, j, Enter: a link to a heading", ["BTab", "j", "Enter"], "Shift-Tab again")
@@ -234,7 +234,7 @@ check("  Tile shop.md made", read("Tile shop.md") is not None)
 step("Enter", ["Enter"], "Lesson done")
 
 # --- lesson 8: tags and searches together -------------------------------------------------
-step("lesson 8", ["Enter"], "Lesson 8/35: Tags and searches together")
+step("lesson 8", ["Enter"], "Lesson 8/39: Tags and searches together")
 step("Enter", ["Enter"], "type #project")
 step("/#project", ["/", ("#project",), "Enter"], "[status:active]")
 check("  three project notes", "Notes (3)" in screen(), screen()[:300])
@@ -250,7 +250,7 @@ step("Esc", ["Escape"], "one search uses all three")
 step("Enter", ["Enter"], "Lesson done")
 
 # --- lesson 9: daily notes ---------------------------------------------------------
-step("lesson 9", ["Enter"], "Lesson 9/35: Daily notes")
+step("lesson 9", ["Enter"], "Lesson 9/39: Daily notes")
 step("Enter", ["Enter"], "Press d: today")
 step("d", ["d"], "Every day gets its own")
 daily = os.listdir(os.path.join(vault, "daily")) if os.path.isdir(os.path.join(vault, "daily")) else []
@@ -258,7 +258,7 @@ check("  today's note, in daily/", len(daily) == 1, daily)
 step("Enter", ["Enter"], "Lesson done")
 
 # --- lesson 10: tasks -------------------------------------------------------------------
-step("lesson 10", ["Enter"], "Lesson 10/35: Tasks")
+step("lesson 10", ["Enter"], "Lesson 10/39: Tasks")
 step("Enter", ["Enter"], "a lists every open task")
 step("a", ["a"], "Put the bar on garlic")
 step("j, x ticks garlic (the second task now)", ["j", "x"], "Esc (or q) closes")
@@ -266,7 +266,7 @@ check("  ticked in Groceries", "- [x] garlic" in (read("Groceries.md") or ""), r
 step("Esc", ["Escape"], "Lesson done")
 
 # --- lesson 11: templates ------------------------------------------------------------
-step("lesson 11", ["Enter"], "Lesson 11/35: Templates")
+step("lesson 11", ["Enter"], "Lesson 11/39: Templates")
 step("Enter", ["Enter"], "N makes a note from a template")
 step("N: the templates", ["N"], "Meeting is chosen")
 step("Meeting, Today's plan", ["Enter", ("Today's plan",), "Enter"], "Lesson done")
@@ -274,7 +274,7 @@ check("  made from the template", "from the Meeting template" in (read("Today's 
       read("Today's plan.md"))
 
 # --- lesson 12: folders and the trash --------------------------------------------------
-step("lesson 12", ["Enter"], "Lesson 12/35: Folders and the trash")
+step("lesson 12", ["Enter"], "Lesson 12/39: Folders and the trash")
 step("Enter", ["Enter"], "type Inbox/Idea")
 step("n Inbox/Idea", ["n", ("Inbox/Idea",), "Enter"], "With Idea selected")
 step("D y", ["D", "y"], "T shows the trash")
@@ -284,14 +284,14 @@ check("  back in Inbox", read("Inbox/Idea.md") is not None)
 step("Esc", ["Escape"], "Lesson done")
 
 # --- lesson 13: settings -----------------------------------------------------------------
-step("lesson 13", ["Enter"], "Lesson 13/35: Settings")
+step("lesson 13", ["Enter"], "Lesson 13/39: Settings")
 step("Enter", ["Enter"], "# turns line numbers")
 step("#", ["#"], "And # again")
 step("# again", ["#"], "Keys can be changed")
 step("Enter", ["Enter"], "Lesson done")
 
 # --- lesson 14: a terminal beside (inside this tmux: a pane beside) --------------------------
-step("lesson 14", ["Enter"], "Lesson 14/35: A terminal beside")
+step("lesson 14", ["Enter"], "Lesson 14/39: A terminal beside")
 step("Enter", ["Enter"], "$ opens a shell")
 step("$: a shell beside", ["$"], "Ctrl-b then")
 check("  two panes", len(tm("list-panes", "-t", "s:0").strip().split("\n")) == 2,
@@ -303,7 +303,7 @@ check("  exit closes it", wait_for(lambda: len(tm("list-panes", "-t", "s:0").str
 step("Enter", ["Enter"], "Lesson done")
 
 # --- lesson 15: scripts and Obsidian ------------------------------------------------------------
-step("lesson 15", ["Enter"], "Lesson 15/35: Scripts and Obsidian")
+step("lesson 15", ["Enter"], "Lesson 15/39: Scripts and Obsidian")
 step("Enter", ["Enter"], "And : runs them in here")
 step(":tasks", [":", ("tasks",), "Enter"], "What it printed")
 check("  its output, in a box", ":tasks" in screen(), screen()[-500:])
@@ -315,7 +315,7 @@ step("Enter", ["Enter"], "Every key is on one page")
 step("o cheat", ["o", ("cheat",), "Enter"], "Lesson done")
 
 # --- lesson 16: sessions, with the pretend computer --------------------------------------------------
-step("lesson 16", ["Enter"], "Lesson 16/35: Sessions")
+step("lesson 16", ["Enter"], "Lesson 16/39: Sessions")
 step("Enter", ["Enter"], "S lists your saved sessions")
 step("S", ["S"], "n adds one")
 step("n practice", ["n", ("practice",), "Enter"], "press C")
@@ -338,14 +338,14 @@ check("  the visit, in practice's note", wait_for(lambda: "## " in (read("hosts/
 step("Enter", ["Enter"], "Lesson done")
 
 # --- lesson 17 --------------------------------------------------------------------------------------
-step("lesson 17", ["Enter"], "Lesson 17/35: The guide is yours")
+step("lesson 17", ["Enter"], "Lesson 17/39: The guide is yours")
 step("Enter", ["Enter"], "Go to Start here")
 step("o start", ["o", ("start here",), "Enter"], "Lesson done")
 check("  the end of the basics: the next lesson starts a new section",
       "Next, a new section: Sessions and protocols" in box(), box())
 
 # --- lesson 18: every kind of session ---------------------------------------------------------------
-step("lesson 18", ["Enter"], "Lesson 18/35: Every kind of session")
+step("lesson 18", ["Enter"], "Lesson 18/39: Every kind of session")
 check("  its card names its section", "Sessions and protocols" in box(), box())
 step("Enter", ["Enter"], "S lists the sessions")
 step("S", ["S"], "n adds one")
@@ -370,7 +370,7 @@ step("q", ["q"], "Each is a note in hosts/")
 step("Enter", ["Enter"], "Lesson done")
 
 # --- lesson 19: inside a session ----------------------------------------------------------------------
-step("lesson 19", ["Enter"], "Lesson 19/35: Inside a session")
+step("lesson 19", ["Enter"], "Lesson 19/39: Inside a session")
 check("  practice's note is there, with a ```sh block", "```sh" in (read("hosts/practice.md") or ""),
       read("hosts/practice.md"))
 step("Enter", ["Enter"], "put the bar on practice")
@@ -405,7 +405,7 @@ wait_for(lambda: practice_panes() is None, 8)
 step("Enter", ["Enter"], "Lesson done")
 
 # --- lesson 20: commands on this computer -------------------------------------------------------------
-step("lesson 20", ["Enter"], "Lesson 20/35: Commands on this computer")
+step("lesson 20", ["Enter"], "Lesson 20/39: Commands on this computer")
 step("Enter", ["Enter"], "Go to Practice runbook")
 step("o practice runbook, →", ["o", ("practice runbook",), "Enter", "Right"],
      "Put the bar on the first")
@@ -446,7 +446,7 @@ check("  and the note says so; the rest did not run", says("The rest of that blo
 step("Enter", ["Enter"], "Lesson done")
 
 # --- lesson 21: runbooks -------------------------------------------------------------------------------
-step("lesson 21", ["Enter"], "Lesson 21/35: Runbooks, step by step")
+step("lesson 21", ["Enter"], "Lesson 21/39: Runbooks, step by step")
 check("  the runbook as it was", "(exit 0)" not in (read("Practice runbook.md") or "x"),
       read("Practice runbook.md"))
 step("Enter", ["Enter"], "Go to Practice runbook")
@@ -465,7 +465,7 @@ check("  the run, in the note: two done, one skipped", "## Run " in rb and "2 of
 step("Enter", ["Enter"], "Lesson done")
 
 # --- lesson 22: your inventory -------------------------------------------------------------------------
-step("lesson 22", ["Enter"], "Lesson 22/35: Your inventory")
+step("lesson 22", ["Enter"], "Lesson 22/39: Your inventory")
 check("  (no lab yet)", read("hosts/lab/r1.md") is None)
 step("Enter", ["Enter"], "import csv files/devices.csv")
 step(":import csv", [":", ("import csv files/devices.csv --folder lab",), "Enter"],
@@ -483,7 +483,7 @@ check("  r2's warranty task", "Renew or replace r2" in screen(), screen())
 step("Esc", ["Escape"], "Lesson done")
 
 # --- lesson 23: many hosts at once ----------------------------------------------------------------------
-step("lesson 23", ["Enter"], "Lesson 23/35: Many hosts at once")
+step("lesson 23", ["Enter"], "Lesson 23/39: Many hosts at once")
 step("Enter", ["Enter"], "fanout lab -- uptime")
 step(":fanout", [":", ("fanout lab -- uptime",), "Enter"], "Each host's answer")
 check("  three answer, ghost does not", "3 of 4 ran cleanly" in screen() and
@@ -503,7 +503,7 @@ check("  (nor on disk)", "s3cret" not in kept and "community [redacted]" in kept
 step("q", ["q"], "Lesson done")
 
 # --- lesson 24: snapshots --------------------------------------------------------------------------------
-step("lesson 24", ["Enter"], "Lesson 24/35: Snapshots")
+step("lesson 24", ["Enter"], "Lesson 24/39: Snapshots")
 step("Enter", ["Enter"], "snapshot lab")
 step(":snapshot lab", [":", ("snapshot lab",), "Enter"], "web01's disk has filled")
 step("q, again", ["q", ":", ("snapshot lab",), "Enter"], "snapshot-diff lab/web01 disk")
@@ -512,7 +512,7 @@ step("q, :snapshot-diff", ["q", ":", ("snapshot-diff lab/web01 disk",), "Enter"]
 step("q", ["q"], "Lesson done")
 
 # --- lesson 25: subnets and sweeps --------------------------------------------------------------------------
-step("lesson 25", ["Enter"], "Lesson 25/35: Subnets and sweeps")
+step("lesson 25", ["Enter"], "Lesson 25/39: Subnets and sweeps")
 step("Enter", ["Enter"], "subnet 10.20.0.0/22")
 step(":subnet --split", [":", ("subnet 10.20.0.0/22 --split 24",), "Enter"], "four /24s")
 step("q", ["q"], "scan 127.0.0.0/30")
@@ -533,7 +533,7 @@ def port_open(p):
         return False
 
 # --- lesson 26: certificates ---------------------------------------------------------------------------------
-step("lesson 26", ["Enter"], "Lesson 26/35: Certificates")
+step("lesson 26", ["Enter"], "Lesson 26/39: Certificates")
 check("  the practice listener stopped with its lesson", wait_for(lambda: not port_open(5905), 4))
 if shutil.which("openssl"):
     check("  a practice TLS server is up", wait_for(lambda: port_open(47443), 10))
@@ -550,7 +550,7 @@ else:
     keys("C-t", "j")                        # (back to 24, to go on from there)
 
 # --- lesson 27: the work log and tickets -------------------------------------------------------------------------
-step("lesson 27", ["Enter"] if "Lesson done" in box() else [], "Lesson 27/35: A work log")
+step("lesson 27", ["Enter"] if "Lesson done" in box() else [], "Lesson 27/39: A work log")
 check("  the TLS server stopped with its lesson", wait_for(lambda: not port_open(47443), 4))
 step("Enter", ["Enter"], "log called Ann")
 step(":log", [":", ("log called Ann: printer offline",), "Enter"], "Now a ticket")
@@ -569,7 +569,7 @@ check("  closed, 20 min", "closed" in screen() and "20 min" in screen(), screen(
 step("q", ["q"], "Lesson done")
 
 # --- lesson 28: snippets ---------------------------------------------------------------------------------------------
-step("lesson 28", ["Enter"], "Lesson 28/35: Snippets")
+step("lesson 28", ["Enter"], "Lesson 28/39: Snippets")
 step("Enter", ["Enter"], "every snippet, and its blanks")
 step(":snip", [":", ("snip",), "Enter"], "snip password reset user=ann")
 step("q, :snip password reset", ["q", ":", ("snip password reset user=ann ticket=4521",), "Enter"],
@@ -577,7 +577,7 @@ step("q, :snip password reset", ["q", ":", ("snip password reset user=ann ticket
 step("Enter", ["Enter"], "Lesson done")
 
 # --- lesson 29: on a schedule ------------------------------------------------------------------------------------------
-step("lesson 29", ["Enter"], "Lesson 29/35: Every night, by itself")
+step("lesson 29", ["Enter"], "Lesson 29/39: Every night, by itself")
 check("  its section", "On a schedule" in box(), box())
 step("Enter", ["Enter"], "crontab -e")
 step("Enter", ["Enter"], "cnotes snapshot all")
@@ -586,7 +586,7 @@ step("Enter", ["Enter"], "Lesson done")
 check("  the next section", "Next, a new section: Spreadsheets and reports" in box(), box())
 
 # --- lessons 28-30: spreadsheets and reports ----------------------------------------------------------
-step("lesson 30", ["Enter"], "Lesson 30/35: Your inventory as a spreadsheet")
+step("lesson 30", ["Enter"], "Lesson 30/39: Your inventory as a spreadsheet")
 step("Enter", ["Enter"], "inventory --xlsx lab.xlsx")
 step(":inventory --xlsx", [":", ("inventory --xlsx lab.xlsx",), "Enter"], "r2's warranty")
 check("  in the vault's folder", os.path.exists(os.path.join(vault, "lab.xlsx")))
@@ -595,7 +595,7 @@ step("q, :inventory --template", ["q", ":", ("inventory --template blank.xlsx",)
      "drop-down")
 step("q", ["q"], "Open them")
 step("Enter", ["Enter"], "Lesson done")
-step("lesson 31", ["Enter"], "Lesson 31/35: From Excel back to notes")
+step("lesson 31", ["Enter"], "Lesson 31/39: From Excel back to notes")
 step("Enter", ["Enter"], "--replace --dry-run")
 step(":import --dry-run", [":", ("import csv files/devices-from-excel.csv --folder lab "
      "--replace --dry-run",), "Enter"], "--update adds only")
@@ -609,7 +609,7 @@ check("  r2 changed, its warranty task moved; core-sw1 made; the paths left out"
       "note:" not in r2 and read("hosts/lab/core-sw1.md") is not None, r2)
 step("q", ["q"], "round trip")
 step("Enter", ["Enter"], "Lesson done")
-step("lesson 32", ["Enter"], "Lesson 32/35: Tables, reports, timesheets")
+step("lesson 32", ["Enter"], "Lesson 32/39: Tables, reports, timesheets")
 step("Enter", ["Enter"], "table hosts/lab")
 step(":table hosts/lab", [":", ("table hosts/lab",), "Enter"], "Every property")
 step("q, o vlan", ["q", "o", ("vlan",), "Enter"], "with no name")
@@ -629,7 +629,7 @@ for f in ("lab.xlsx", "tasks.xlsx", "blank.xlsx", "vlans.xlsx", "report.xlsx"):
     check("  %s: a whole zip" % f, os.path.exists(p) and zipfile.ZipFile(p).testzip() is None)
 
 # --- lessons 31-33: databases (a SQLite file) ----------------------------------------------------------
-step("lesson 33", ["Enter"], "Lesson 33/35: A database's note")
+step("lesson 33", ["Enter"], "Lesson 33/39: A database's note")
 if not shutil.which("sqlite3"):
     check("lesson 33 without sqlite3: says so", "needs sqlite3" in box(), box())
     keys("C-t", "s", "C-t", "s", "C-t", "s")
@@ -649,7 +649,7 @@ else:
     step(":sql delete: refused", ["q", ":", ("sql shop-db -- delete from orders",), "Enter"],
          "Refused")
     step("Enter", ["Enter"], "Lesson done")
-    step("lesson 34", ["Enter"], "Lesson 34/35: Tables as notes")
+    step("lesson 34", ["Enter"], "Lesson 34/39: Tables as notes")
     step("Enter", ["Enter"], "import schema shop-db")
     step(":import schema", [":", ("import schema shop-db",), "Enter"], "Four tables")
     step("o customers", ["q", "o", ("customers",), "Enter"], "Backlinks pane")
@@ -659,7 +659,7 @@ else:
         keys("Tab")
     check("Tab to Backlinks: orders points to customers", says("orders points to"), box())
     step("Enter", ["Enter"], "Lesson done")
-    step("lesson 35", ["Enter"], "Lesson 35/35: When the schema changes")
+    step("lesson 35", ["Enter"], "Lesson 35/39: When the schema changes")
     step("Enter", ["Enter"], "snapshot shop-db")
     step(":snapshot", [":", ("snapshot shop-db",), "Enter"], "a migration")
     step(":sql --write alter", ["q", ":", ("sql shop-db-admin --write -- alter table customers "
@@ -669,30 +669,82 @@ else:
          "The new column")
     step(":import schema again", ["q", ":", ("import schema shop-db",), "Enter"], "each night")
     check("  customers has phone", "| phone |" in (read("databases/shop-db/customers.md") or ""))
-    step("q, Enter", ["q", "Enter"], "That is the tutorial")
-    check("  every lesson ticked", "done 7ffffffff" in open(progress).read(),
+    step("q, Enter", ["q", "Enter"], "Lesson done")
+    check("  the next section", "Next, a new section: Shift tools" in box(), box())
+    keys("Enter")
+
+# --- lessons 36-39: shift tools ------------------------------------------------------------------
+if not shutil.which("sqlite3"):
+    pass                                    # (the skips above land on lesson 36 already)
+step("lesson 36", [], "Lesson 36/39: Passwords stay in your manager")
+if not (shutil.which("pass") and shutil.which("gpg")):
+    check("lesson 36 without pass: says so", "needs pass" in box(), box())
+    keys("C-t", "s")
+else:
+    step("Enter", ["Enter"], "Go to locked")
+    check("  the practice store, made for it", read("hosts/locked.md") is not None and
+          "secret: pass:practice/locked" in read("hosts/locked.md"))
+    step("o locked", ["o", ("locked",), "Enter"], "copying nothing")
+    step(":secret --check", [":", ("secret --check locked",), "Enter"], "logs in by itself")
+    check("  pass has it", "has its password" in screen(), screen()[-600:])
+    step("q, Enter", ["q", "Enter"], "Lesson done")
+    keys("Enter")
+step("lesson 37", [], "Lesson 37/39: The handoff")
+step("Enter", ["Enter"], "type handoff")
+step(":handoff", [":", ("handoff",), "Enter"], "log something")
+check("  ghost does not resolve; r2's warranty", "ghost" in screen() and "r2" in screen(),
+      screen()[-900:])
+step(":log", ["q", ":", ("log --spent 15m checked the lab",), "Enter"], "keep it")
+step(":handoff --save", [":", ("handoff --save",), "Enter"], "at the end of each shift")
+day = [f for f in os.listdir(os.path.join(vault, "daily"))] if os.path.isdir(
+    os.path.join(vault, "daily")) else []
+check("  in today's note", day and "## Handoff" in read("daily/" + day[0]), day)
+step("Enter", ["Enter"], "Lesson done")
+step("lesson 38", ["Enter"], "Lesson 38/39: A change, recorded")
+step("Enter", ["Enter"], "change CHG1 r1")
+step(":change", [":", ('change CHG1 r1 --title "New NTP server"',), "Enter"], "go to it")
+step("o CHG1", ["q", "o", ("CHG1",), "Enter"], "change --close")
+step(":change --close", [":", ("change --close",), "Enter"], "What changed")
+t = read("changes/CHG1.md") or ""
+check("  closed, the NTP line in the diff", "status: closed" in t and "+ntp server" in t, t[-800:])
+step("q, Enter", ["q", "Enter"], "Lesson done")
+step("lesson 39", ["Enter"], "Lesson 39/39: Publish a folder")
+step("Enter", ["Enter"], "--to site")
+step(":publish", [":", ('publish "Kitchen and bedroom" --to site --title "Home projects"',),
+     "Enter"], "go to Budget")
+check("  the site, in the vault", os.path.exists(os.path.join(vault, "site", "index.html")) and
+      os.path.exists(os.path.join(vault, "site", "Budget.html")))
+step("o budget", ["q", "o", ("budget",), "Enter"], "publish: false keeps a note out")
+bp = os.path.join(vault, "Kitchen and bedroom", "Budget.md")
+open(bp, "w").write("---\npublish: false\n---\n" + open(bp).read())   # (as the editor would)
+step(":publish again", [":", ('publish "Kitchen and bedroom" --to site',), "Enter"],
+     "Its page is gone")
+check("  Budget's page removed", not os.path.exists(os.path.join(vault, "site", "Budget.html")))
+step("q, Enter", ["q", "Enter"], "That is the tutorial")
+if shutil.which("sqlite3") and shutil.which("pass"):
+    check("  every lesson ticked", "done 7fffffffff" in open(progress).read(),
           open(progress).read())
-    check("  all 35", "All 35 lessons done" in box(), box())
+    check("  all 39", "All 39 lessons done" in box(), box())
 keys("Enter")
 check("Enter closes the box, and the notes stay", wait_for(lambda: not box()), screen())
 
 # --- the menu, leaving and coming back ---------------------------------------------------------------
 start("tutorial")
-check("all done: it starts again at lesson 1", "Lesson 1/35" in box(), box())
+check("all done: it starts again at lesson 1", "Lesson 1/39" in box(), box())
 keys("C-t")
 check("Ctrl-T: the lessons, ticked", wait_for(lambda: "Tutorial: Ctrl-T" in screen()) and
       "✓  3. Your first note" in screen(), screen())
 keys("j", "j", "j", "Enter")
-check("  Enter jumps to one", says("Lesson 4/35: Links"), box())
+check("  Enter jumps to one", says("Lesson 4/39: Links"), box())
 keys("C-t", "s")
-check("  s skips to the next", says("Lesson 5/35"), box())
+check("  s skips to the next", says("Lesson 5/39"), box())
 keys("Enter", "o")
 type_in("soup")
 keys("Enter")
 check("  (a step done)", says("/ searches"), box())
 check("  a step done is ticked off, its dot filled", "✓" in box() and "●◉○" in screen(), box())
 keys("C-t", "r")
-check("  r: the lesson again, from its start", says("Lesson 5/35") and
+check("  r: the lesson again, from its start", says("Lesson 5/39") and
       "Press Enter to begin" in box(), box())
 keys("Enter")
 keys("x")
@@ -712,12 +764,12 @@ keys("Enter", "q")
 check("q asks first", says("Leave the tutorial?"), box())
 keys("n")
 check("  any other key stays", wait_for(lambda: "Leave the tutorial?" not in box()) and
-      "Lesson 5/35" in box(), box())
+      "Lesson 5/39" in box(), box())
 keys("q", "y")
 check("q, y leaves cnotes; where you were is kept", wait_for(lambda: "Lesson" not in screen()) and
       "lesson 4 step 1" in open(progress).read(), open(progress).read())
 start("tutorial")
-check("cnotes tutorial again: the same lesson and step", "Lesson 5/35" in box() and
+check("cnotes tutorial again: the same lesson and step", "Lesson 5/39" in box() and
       "step 1/" in box(), box())
 keys("C-t", "x")
 check("x closes the box, and says how to come back", wait_for(lambda: not box()) and
@@ -725,31 +777,35 @@ check("x closes the box, and says how to come back", wait_for(lambda: not box())
 open(progress, "w").write("lesson 8 step 1 done ff\n")      # (before lessons 7 and 8 came)
 start("tutorial")
 check("progress from before lessons 7 and 8: the same lesson, moved along",
-      "Lesson 11/35: Templates" in box(), box())
+      "Lesson 11/39: Templates" in box(), box())
 keys("C-t")
 check("  lessons 1-6 and the old 7-8 ticked, the new 7-8 not",
       "done 33f" in open(progress).read() and "set 2" in open(progress).read(),
       open(progress).read())
 keys("Escape")
 start("tutorial", "--lesson", "3")
-check("--lesson 3", "Lesson 3/35" in box(), box())
+check("--lesson 3", "Lesson 3/39" in box(), box())
 check("  and a lesson starting puts its notes back as they were",
       read("My notes.md") is None and read("My first note.md") is None)
 open(os.path.join(vault, "Mine.md"), "w").write("mine\n")
 open(os.path.join(vault, "Groceries.md"), "a").write("changed\n")
-check("(the lab and the ticket, from lessons 22 and 27)", read("hosts/lab/r1.md") is not None and
+os.makedirs(os.path.join(vault, "tickets"), exist_ok=True)   # (lesson 37 starts with none)
+open(os.path.join(vault, "tickets", "4521.md"), "w").write("---\nticket: 4521\n---\n")
+check("(the lab, from lesson 22, and a ticket)", read("hosts/lab/r1.md") is not None and
       read("tickets/4521.md") is not None)
 open(os.path.join(vault, "hosts", "lab", "extra.md"), "w").write("x\n")
 start("tutorial", "--restart")
 check("--restart: the folders and workbooks the lessons made are gone", not os.path.exists(
       os.path.join(vault, "hosts", "lab")) and read("tickets/4521.md") is None and
       not os.path.exists(os.path.join(vault, "report.xlsx")) and
-      not os.path.exists(os.path.join(vault, "databases")))
+      not os.path.exists(os.path.join(vault, "databases")) and
+      not os.path.exists(os.path.join(vault, "changes")) and
+      not os.path.exists(os.path.join(vault, "site")))
 check("--restart: lesson 1, the practice notes as new, your own notes kept",
-      "Lesson 1/35" in box() and "changed" not in read("Groceries.md") and
+      "Lesson 1/39" in box() and "changed" not in read("Groceries.md") and
       read("Mine.md") == "mine\n", (box(), read("Mine.md")))
-r = subprocess.run([cnotes, "tutorial", "--lesson", "36"], env=env, capture_output=True, text=True)
-check("--lesson 36: there is no such lesson", r.returncode == 2 and "1 to 35" in r.stderr, r.stderr)
+r = subprocess.run([cnotes, "tutorial", "--lesson", "40"], env=env, capture_output=True, text=True)
+check("--lesson 40: there is no such lesson", r.returncode == 2 and "1 to 39" in r.stderr, r.stderr)
 r = subprocess.run([cnotes, "tutorial"], env=env, capture_output=True, text=True,
                    stdin=subprocess.DEVNULL)
 check("not at a terminal: says so", r.returncode == 2 and "terminal" in r.stderr, r.stderr)

@@ -2856,7 +2856,8 @@ int main(int argc, char **argv)
         } else if (!strcmp(a, "--xlsx") || !strcmp(a, "--from") || !strcmp(a, "--to")) {
             if (i + 1 >= argc || !argv[i + 1][0]) {
                 fprintf(stderr, "cnotes: %s needs %s\n", a, !strcmp(a, "--xlsx")
-                        ? "a file to write (--xlsx hosts.xlsx)" : "a date (2026-12-01)");
+                        ? "a file to write (--xlsx hosts.xlsx)" : !strcmp(a, "--to")
+                        ? "a value (a date, or publish's folder)" : "a date (2026-12-01)");
                 free(pos);
                 return 2;
             }

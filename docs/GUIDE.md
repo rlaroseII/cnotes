@@ -125,10 +125,15 @@ and TLS server run on this computer while their lesson does.
 | 33. A database's note | `protocol: sqlite`, `:sql`, `--save`, read-only notes (needs sqlite3) | [Databases](#databases) |
 | 34. Tables as notes | `:import schema`, foreign keys as links | [Databases](#databases) |
 | 35. When the schema changes | `:snapshot` of a schema, `--write`, `:snapshot-diff` | [Databases](#databases) |
+| **Shift tools** | | |
+| 36. Passwords stay in your manager | `secret:`, `:secret --check` (needs pass) | [Passwords from your password manager](#passwords-from-your-password-manager) |
+| 37. The handoff | `:handoff`, `--save` | [The shift's handoff](#the-shifts-handoff) |
+| 38. A change, recorded | `:change ID HOSTS`, `--close` | [Change records](#change-records) |
+| 39. Publish a folder | `:publish FOLDER --to DIR`, `publish: false` | [Publishing a folder as a website](#publishing-a-folder-as-a-website) |
 
 `cnotes tutorial --lesson 8` starts at lesson 8; `--restart` starts again
 from lesson 1 with the practice notes as new (notes you added there stay).
-Lessons 14, 16 and 19 need tmux, 26 openssl, and 33 to 35 sqlite3: if one is missing, the
+Lessons 14, 16 and 19 need tmux, 26 openssl, 33 to 35 sqlite3, and 36 pass: if one is missing, the
 lesson says so and offers to install it, as setup does (`i`; it shows the command, and sudo
 asks for your password).
 
@@ -1055,6 +1060,8 @@ clipboard (OSC 52), which tmux and some terminals keep. A clipboard
 manager with a history may keep it anyway: tell it to ignore secrets.
 `cnotes secret sw01 --check` asks the manager without copying anything.
 
+> **Practice it:** lesson 36 (`cnotes tutorial --lesson 36`).
+
 ### Consoles, telnet, RDP and VNC
 
 Not everything speaks ssh. A `protocol` property makes a host note another
@@ -1338,6 +1345,8 @@ from cron:
 45 16 * * 1-5  cnotes handoff --save
 ```
 
+> **Practice it:** lesson 37 (`cnotes tutorial --lesson 37`).
+
 ### Publishing a folder as a website
 
 Runbooks are no use to the people who need them if they live only in your
@@ -1371,6 +1380,8 @@ gone. cnotes only writes into a folder that is new, empty or one it made
 (it keeps a list of its files there). Open `index.html` as a file, or copy
 the folder to any web server, a SharePoint document library, or a share.
 
+> **Practice it:** lesson 39 (`cnotes tutorial --lesson 39`).
+
 ### Change records
 
 A change to the network (a VLAN, a firmware upgrade, a firewall rule) gets
@@ -1396,6 +1407,8 @@ with the time, and both ends are lines in the day's `## Log`, linked to the
 change. `cnotes changes` lists the open ones (`--all`, `--json`); in
 cnotes, `:change --close` in a change's note closes that one.
 `change_folder` in the settings says where they go.
+
+> **Practice it:** lesson 38 (`cnotes tutorial --lesson 38`).
 
 ### Databases
 

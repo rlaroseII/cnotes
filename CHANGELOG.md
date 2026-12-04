@@ -4,6 +4,17 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added (tutorial: shift tools)
+- A section, *Shift tools*, lessons 36 to 39: passwords from a password
+  manager (a practice `pass` store made for it, with its own gpg key, in
+  the tutorial's state), the handoff, a change recorded on the lab's
+  router (its NTP line changes between open and close), and publishing
+  the practice project notes as a site, with `publish: false`.
+- In cnotes, `:secret --check` shows what the manager said in a box, and
+  `:publish --to DIR` is a folder in the vault (as `--xlsx` is).
+- `cnotes tutorial --restart` also removes the change notes, the site,
+  and the notes lesson 7 and 36 make.
+
 ### Added (publish)
 - `cnotes publish FOLDER [--to DIR] [--title TEXT]` and `:publish`: the
   folder's notes as a static website, by default in
