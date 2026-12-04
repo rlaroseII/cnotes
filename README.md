@@ -122,10 +122,10 @@ The practice vault holds the guide too, a note per chapter: `cnotes guide`.
 has an RPM (Fedora, RHEL and similar) and a .deb (Debian, Ubuntu), with
 `SHA256SUMS`, an SBOM (`.spdx.json`) and a signed build attestation:
 
-    sudo dnf install ./cnotes-1.0.0-1.*.rpm        # Fedora / RHEL
-    sudo apt install ./cnotes_1.0.0_amd64.deb      # Debian / Ubuntu
+    sudo dnf install ./cnotes-1.1.0-1.*.rpm        # Fedora / RHEL
+    sudo apt install ./cnotes_1.1.0_amd64.deb      # Debian / Ubuntu
     sha256sum -c SHA256SUMS --ignore-missing       # it is what was published
-    gh attestation verify cnotes_1.0.0_amd64.deb --repo rlaroseII/cnotes
+    gh attestation verify cnotes_1.1.0_amd64.deb --repo rlaroseII/cnotes
                                                    # and GitHub built it from the tag
 
 Recipes for Arch (`packaging/arch/PKGBUILD`) and Homebrew

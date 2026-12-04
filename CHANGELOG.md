@@ -4,6 +4,16 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-04
+
+cnotes for the help desk and the network, on top of 1.0's notes and
+sessions: a host inventory with configuration backups, snapshots and
+certificates; network tools; a work log, tickets and snippets; the
+shift's handoff; change records; spreadsheets and reports; database
+notes; passwords from your password manager; folders published as
+websites; spelling; and a tutorial of 39 lessons with a playground to try
+everything in. Each part below says what it added, newest first.
+
 ### Added (playground, spelling)
 - `cnotes playground` (`p` in the tutorial's `Ctrl-T` menu, `:playground`):
   the tutorial's vault with no lessons and everything they use ready (the
@@ -880,6 +890,9 @@ First public release.
 - Case-insensitive matching is ASCII only.
 - Wide characters (CJK, emoji) can misalign wrapping in the preview.
 
+[Unreleased]: https://github.com/rlaroseII/cnotes/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/rlaroseII/cnotes/releases/tag/v1.1.0
+[1.0.0]: https://github.com/rlaroseII/cnotes/releases/tag/v1.0.0
 [0.9.0]: https://github.com/rlaroseII/cnotes/releases/tag/v0.9.0
 [0.8.0]: https://github.com/rlaroseII/cnotes/releases/tag/v0.8.0
 [0.7.0]: https://github.com/rlaroseII/cnotes/releases/tag/v0.7.0
