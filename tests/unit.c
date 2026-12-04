@@ -28,6 +28,7 @@
 #include "dbs.h"
 #include "secrets.h"
 #include "publish.h"
+#include "spell.h"
 
 static int fails, passes;
 
@@ -2544,6 +2545,54 @@ static char *pub_html(const char *md)
     return buf_take(&b);
 }
 
+static void test_spell(void)
+{
+    static const char *const cases[][2] = {
+        { "Teh word", "^Teh word" },
+        { "---\ntitle: Wrng\n---\nbody", "^   \n^           \n^   \n^body" },
+        { "a `cmd x` b", "^a         b" },
+        { "```sh\nmispeled\n```\nok", "^     \n^        \n^   \n^ok" },
+        { "see [[Note|shwn]] and [[Other]]", "^see        shwn   and          " },
+        { "a [txt](http://x.y/z) b", "^a [txt" "                " "b" },
+        { "at 10.0.0.1 and CHG0042", "^at          and        " },
+        { "go https://exmple.com now", "^go                    now" },
+        { "#tagg and # heading", "^      and # heading" },
+        { "it doesn't and Marta's", "^it         and        " },
+        { "<b>x</b>", "^   x    " },
+        { "a\tb\r\nc", "^a b\n^c" },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        Buf b = {0};
+        spell_mask(cases[i][0], &b);
+        while (b.len && b.s[b.len - 1] == '\n')
+            b.s[--b.len] = '\0';
+        CHECK(b.s && !strcmp(b.s, cases[i][1]), "spell_mask %zu: '%s' (got '%s')", i,
+              cases[i][1], b.s ? b.s : "");
+        buf_free(&b);
+    }
+    const char *answer = "@(#) International Ispell Version 3.2.06\n"
+                         "& Teh 3 1: The, Tea, Ten, Toe\n*\n\n"
+                         "\n"
+                         "*\n# Zzxq 5\n& Marta 1 9: Martha\n\n";
+    SpellMisses m = {0};
+    spell_parse(answer, "marta\n", 2, &m);
+    CHECK(m.len == 2, "two misses (%zu)", m.len);
+    if (m.len == 2) {
+        CHECK(m.items[0].line == 1 && m.items[0].col == 1 && !strcmp(m.items[0].word, "Teh") &&
+              !strcmp(m.items[0].suggest, "The, Tea"), "& line: %zu %zu %s '%s'",
+              m.items[0].line, m.items[0].col, m.items[0].word, m.items[0].suggest);
+        CHECK(m.items[1].line == 3 && m.items[1].col == 5 && !strcmp(m.items[1].word, "Zzxq") &&
+              !m.items[1].suggest[0], "# line: %zu %zu %s", m.items[1].line, m.items[1].col,
+              m.items[1].word);
+    }
+    spell_free(&m);
+    spell_parse("", NULL, 5, &m);
+    CHECK(m.len == 0, "an empty answer");
+    spell_parse("& x", NULL, 5, &m);
+    CHECK(m.len == 0, "a cut line");
+    spell_free(&m);
+}
+
 static void test_publish(void)
 {
     static const char *const cases[][2] = {
@@ -2807,6 +2856,7 @@ int main(void)
     test_dbs();
     test_secrets();
     test_publish();
+    test_spell();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

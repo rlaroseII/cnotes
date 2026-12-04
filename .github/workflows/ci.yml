@@ -15,7 +15,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libncurses-dev vim zsh tmux sqlite3 pass xvfb xclip
+          sudo apt-get install -y libncurses-dev vim zsh tmux sqlite3 pass xvfb xclip hunspell hunspell-en-us
           python3 -m pip install --break-system-packages pyte
       - name: Build with warnings as errors
         run: make CFLAGS="-std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -g"
@@ -57,6 +57,10 @@ jobs:
           python3 tests/test_sheets.py
       - name: Databases on SQLite (sanitizers on)
         run: python3 tests/test_db.py
+      - name: Spelling (sanitizers on)
+        run: python3 tests/test_spell.py
+      - name: The playground (sanitizers on)
+        run: python3 tests/test_playground.py
       - name: Publish a folder as a website (sanitizers on)
         run: python3 tests/test_publish.py
       - name: Change records (sanitizers on)

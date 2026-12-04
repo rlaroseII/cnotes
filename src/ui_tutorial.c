@@ -1451,11 +1451,57 @@ static void advance(void)
     save();
 }
 
+static const char PLAYGROUND_NOTE[] =
+    "---\ntags: [playground]\n---\n# Playground\n\n"
+    "The tutorial's vault, with everything its lessons use made and ready, and no lessons: "
+    "try anything here, break it, and `cnotes playground --reset` puts it back as new "
+    "(your own notes in it are kept; what lessons make is not). Your real vault is never "
+    "touched.\n\n"
+    "## What is here\n\n"
+    "- **Notes to link, tag and search:** [[Links practice]], [[Kitchen remodel]] and the rest of "
+    "Kitchen and bedroom, [[Groceries]], [[VLAN plan]].\n"
+    "- **A pretend computer:** [[practice]] (`C` connects; `!` runs a block from its note). "
+    "It knows hostname, uptime, df -hP, ip route, show running-config.\n"
+    "- **A lab:** the hosts in hosts/lab (r1, r2, web01, ghost): `:status`, `:backup r1`, "
+    "`:snapshot web01`, `:fanout #core -- uptime`, `:inventory --xlsx lab.xlsx`, "
+    "`:handoff`, `:change CHG1 r1`.\n"
+    "- **A database** (with sqlite3): [[shop-db]]: `:sql shop-db -- select * from customers`, "
+    "`:import schema shop-db`.\n"
+    "- **A password manager** (with pass): [[locked]]: `:secret --check locked`.\n"
+    "- **The help desk:** `:ticket 100 A test`, `:log something`, `:snip`, `:timesheet`.\n"
+    "- **Publishing:** `:publish \"Kitchen and bedroom\" --to site`.\n"
+    "- **Spelling** (with hunspell or aspell): `:spell` on any note.\n\n"
+    "## Ideas\n\n"
+    "Write what you would like cnotes to do here, as you try things: this note is yours.\n";
+
+/* The playground: every lesson's notes and stores made, no box. */
+static void playground_ready(App *a)
+{
+    prep_practice(a);
+    prep_lab(a);
+    if (hosts_installed("sqlite3"))
+        prep_shop(a);
+    if (hosts_installed("pass") && hosts_installed("gpg"))
+        prep_pass(a);
+    write_if_missing(a, "Playground.md", PLAYGROUND_NOTE);
+    reload(a, NULL);
+    long idx = vault_find_rel(&a->vault, "Playground");
+    if (idx >= 0)
+        select_note(a, (size_t)idx);
+    snprintf(a->msg, sizeof a->msg, "the playground: every lab ready, nothing checked; "
+             "cnotes playground --reset puts it back as new");
+}
+
 void tut_begin(App *a)
 {
     const char *e = getenv("CNOTES_TUTORIAL");
     if (!e || !*e)
         return;
+    if (!strcmp(e, "playground")) {
+        unsetenv("CNOTES_TUTORIAL");
+        playground_ready(a);
+        return;
+    }
     int guide = !strcmp(e, "guide");
     unsetenv("CNOTES_TUTORIAL");            /* (not for what this cnotes starts) */
     if (guide) {
@@ -1654,6 +1700,11 @@ static void key_menu_t(App *a, int ch)
         save();
         close_box(a);
         snprintf(a->msg, sizeof a->msg, "tutorial closed: cnotes tutorial picks it up again");
+        break;
+    case 'p':                               /* the playground: no box, every lab ready */
+        save();
+        close_box(a);
+        playground_ready(a);
         break;
     default:                                /* Esc, Ctrl-T, anything: close */
         T.menu = 0;
@@ -1999,7 +2050,7 @@ static void draw_menu_t(int rows, int cols)
     }
     attron(A_DIM);
     put(y + h - 2, x + 2, w - 4, "Enter go \xC2\xB7 n next step \xC2\xB7 s skip \xC2\xB7 r again \xC2\xB7 "
-        "x close");
+        "p playground \xC2\xB7 x close");
     attroff(A_DIM);
 }
 

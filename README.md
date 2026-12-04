@@ -242,6 +242,8 @@ new-note boxes, Tab completes tags, operators, folders and file names.
       snip NAME [BLANK=TEXT]     a canned reply, filled in (--copy)
       sql HOST -- QUERY          a query on a database's note (--save, --write, --json)
       change ID HOSTS / --close  a change's note, configurations kept before and after
+      spell NOTE                 words hunspell or aspell does not know (--add WORD)
+      playground [--reset]       the practice vault, every lab ready, no lessons
       publish FOLDER [--to DIR]  a folder of notes as a website, for people without cnotes
       handoff [--save]           down, open tickets, due, ending, changed, today's log
       secret HOST                its password, from your password manager, to the clipboard

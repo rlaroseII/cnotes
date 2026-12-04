@@ -555,6 +555,26 @@ escaped; only http, https and mailto links leave the site.
 keeps a note out. Again later, pages of notes that are gone are removed;
 cnotes writes only into a folder that is new, empty, or one it made.
 .TP
+.B spell \fInote\fP \fR[\fP\-\-json\fR]\fP, \fBspell \-\-add\fP \fIword\fP...
+The words of
+.I note
+that hunspell (or else aspell) does not know, with suggestions, by line and
+column; frontmatter, code, links' targets, addresses, tags and words with
+digits or slashes are left out. Words in the vault's
+.B .spelling
+file are right;
+.B \-\-add
+puts words there.
+.B spell_lang
+picks the dictionary (by default from
+.BR LANG ).
+.TP
+.B playground \fR[\fP\-\-reset\fR]\fP
+The tutorial's practice vault with every lab ready and no lessons.
+.B \-\-reset
+puts back what the lessons make, keeping one's own notes, the Playground
+note and the lessons' progress.
+.TP
 .B secret \fIhost\fP \fR[\fP\-\-check\fR]\fP
 The password the host note's
 .B secret
@@ -1398,6 +1418,7 @@ line_numbers      = on            # number the preview and Vim
 ssh_folder        = hosts         # cnotes ssh: a note per host
 ssh_command       = ssh           # what cnotes ssh runs
 keepassxc_database = ~/Passwords.kdbx  # for secret: keepassxc:ENTRY
+spell_lang        = en_US         # cnotes spell: the dictionary (LANG if unset)
 ssh_record        = off           # record cnotes ssh sessions
 ssh_side          = right         # the session right of cnotes, or left
 theme             = default       # or colorblind, mono (no colour)

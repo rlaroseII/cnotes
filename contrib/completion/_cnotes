@@ -113,6 +113,8 @@ _cnotes() {
     'config:settings in effect'
     'setup:first-time setup, or --check the programs each feature needs'
     'tutorial:short lessons in a practice vault'
+    'playground:the practice vault with every lab ready, no lessons'
+    'spell:words the spelling checker does not know in a note'
     'guide:the beginner'"'"'s guide, a note per chapter'
     'dump:everything, for debugging'
   )
@@ -168,6 +170,10 @@ _cnotes() {
             '--title[the change'"'"'s title]:title: ' '1:change id: ' '*:hosts:_cnotes_hosts' ;;
         changes)
           _arguments $common '--all[closed ones too]' ;;
+        playground)
+          _arguments $common '--reset[as new]' ;;
+        spell)
+          _arguments $common '--add[a word that is right]' '1:note:_cnotes_notes' ;;
         publish)
           _arguments $common '--to[the site'"'"'s folder]:folder:_files -/' \
             '--title[the site'"'"'s name]:title: ' '--dry-run[only say what it would write]' \

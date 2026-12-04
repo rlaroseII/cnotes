@@ -4,6 +4,22 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added (playground, spelling)
+- `cnotes playground` (`p` in the tutorial's `Ctrl-T` menu, `:playground`):
+  the tutorial's vault with no lessons and everything they use ready (the
+  pretend computer, the lab, the shop's database, a practice pass store),
+  opened on a Playground note that lists what to try and keeps your ideas.
+  `--reset` puts back what lessons make, keeping your notes, that note and
+  your place in the lessons.
+- `cnotes spell NOTE` and `:spell`: the words hunspell (or aspell) does
+  not know, with suggestions, by line and column; frontmatter, code, links'
+  targets, addresses, tags and words with digits or slashes left out.
+  `--add WORD` keeps a word in the vault's `.spelling`; `spell_lang` picks
+  the dictionary. The practice vault has a `.spelling` for cnotes' own
+  words.
+- The status line says when a new cnotes was installed while the running
+  one is open (an old one left in a tmux window).
+
 ### Added (tutorial: shift tools)
 - A section, *Shift tools*, lessons 36 to 39: passwords from a password
   manager (a practice `pass` store made for it, with its own gpg key, in

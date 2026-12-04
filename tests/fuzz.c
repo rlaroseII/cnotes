@@ -25,6 +25,7 @@
 #include "dbs.h"
 #include "secrets.h"
 #include "publish.h"
+#include "spell.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -280,6 +281,29 @@ static int fuzz_link(void *ctx, const char *target, int md, int embed, char *hre
     (void)md;
     snprintf(href, n, "p/%s.html", target);  /* (as a hostile site would make it) */
     return embed ? 2 : (target[0] & 1);
+}
+
+static void run_spell(const char *t)
+{
+    Buf b = {0};
+    spell_mask(t, &b);
+    /* line for line, column for column: each line the same length, '^' in front */
+    const char *p = t, *q = b.s ? b.s : "";
+    while (*p) {
+        size_t n = strcspn(p, "\n"), m = strcspn(q, "\n");
+        size_t want = n && p[n - 1] == '\r' ? n - 1 : n;
+        if (*q != '^' || m != want + 1)
+            abort();
+        p += n + (p[n] == '\n');
+        q += m + (q[m] == '\n');
+    }
+    SpellMisses ms = {0};
+    spell_parse(t, t, 3, &ms);
+    for (size_t i = 0; i < ms.len; i++)
+        if (!ms.items[i].word || !ms.items[i].suggest)
+            abort();
+    spell_free(&ms);
+    buf_free(&b);
 }
 
 static void run_publish(const char *t)
@@ -796,6 +820,7 @@ int main(int argc, char **argv)
         run_dbs(a.s);
         run_secrets(a.s);
         run_publish(a.s);
+        run_spell(a.s);
         run_tables(a.s);
         run_worklog(a.s);
         put(dir, "A.md", a.s);

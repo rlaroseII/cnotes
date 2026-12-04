@@ -11,6 +11,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 
 #include "search.h"
@@ -394,6 +395,36 @@ long long now_ms(void)
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* Every five seconds while no key is pressed: has the cnotes program on disk
+ * been replaced (make install, a package update) since this one started?
+ * Then the status line says so, once: what runs is still the old one, as a
+ * cnotes left open in a tmux window would be. */
+int check_self(App *a)
+{
+    static char *exe;
+    static struct stat was;
+    static int known, told;
+    static long long last;
+    long long t = now_ms();
+    if (told || t - last < 5000)
+        return 0;
+    last = t;
+    if (!known) {
+        exe = cn_self_exe();
+        known = exe && stat(exe, &was) == 0 ? 1 : -1;
+        return 0;
+    }
+    struct stat now;
+    if (known < 0 || stat(exe, &now) != 0)
+        return 0;
+    if (now.st_ino == was.st_ino && now.st_mtime == was.st_mtime && now.st_size == was.st_size)
+        return 0;
+    told = 1;
+    snprintf(a->msg, sizeof a->msg, "a new cnotes was installed while this one ran: q, then "
+             "start it again for the new one");
+    return 1;
 }
 
 /* Every two seconds or so while no key is pressed: if the vault's files changed

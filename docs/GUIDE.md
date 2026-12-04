@@ -137,6 +137,15 @@ Lessons 14, 16 and 19 need tmux, 26 openssl, 33 to 35 sqlite3, and 36 pass: if o
 lesson says so and offers to install it, as setup does (`i`; it shows the command, and sudo
 asks for your password).
 
+**The playground.** `cnotes playground` (or `p` in the `Ctrl-T` menu, or
+`:playground`) opens the same practice vault with no lessons and everything
+they use ready at once: the pretend computer, the lab of four hosts, the
+shop's database (with sqlite3), a practice password store (with pass), and
+the practice notes to link and publish. Its `Playground` note lists what to
+try. Break anything: `cnotes playground --reset` puts back what the lessons
+make, and keeps your own notes, the Playground note and your place in the
+lessons. Write ideas for cnotes in the Playground note as you go.
+
 When you finish, the practice vault stays: its `Guide` folder is this guide,
 a note per chapter, linked in order from `Start here`. `cnotes guide` opens
 it there whenever you want to look something up.
@@ -329,6 +338,21 @@ many terminals support but GNOME Terminal and MATE Terminal don't. Not sure
 which you have? `echo $XDG_SESSION_TYPE` prints `wayland` or `x11`; then
 `sudo dnf install wl-clipboard` or `sudo dnf install xclip`. Another tool can
 be set with `clipboard = …` in the settings ([section 12](#12-settings)).
+
+### Spelling
+
+`:spell` lists the words of the note on screen that your spelling checker
+does not know, with suggestions and where they are (`cnotes spell NOTE`
+from a shell). cnotes has no dictionary of its own: it uses hunspell or
+aspell, whichever is installed (`sudo dnf install hunspell hunspell-en-US`).
+What is not prose is left out: the frontmatter, code, links' targets, web
+addresses, tags, and words with digits or slashes (IP addresses, ticket
+numbers, paths). A word that is right (a name, a product) goes in the
+vault's `.spelling` file with `:spell --add Zorbetta`, one per line, and is
+left alone after. `spell_lang` in the settings picks the dictionary
+(`en_GB`, `de_DE`); by default it follows `LANG`. Your editor checks as you
+type (`:set spell` in vim); `:spell` is for a note you are about to share or
+publish.
 
 > **Practice it:** lessons 2 and 3 (`cnotes tutorial --lesson 2`).
 
@@ -1602,6 +1626,12 @@ wrong, quit, and attach `/tmp/cnotes.log` to the report. It lists the keys
 you pressed (letters are left out), mouse clicks, and the programs cnotes
 ran, such as the clipboard tool, and how they ended. It doesn't contain your
 notes.
+
+**"a new cnotes was installed while this one ran"**
+cnotes was rebuilt or updated (`make install`, a package) while it was
+open. What runs is still the old one, often in a tmux window left from
+before (the `cnotes` session's window 0): press `q` there and start cnotes
+again. `cnotes --version` says which one a fresh start runs.
 
 **`ncurses.h: No such file or directory` when running `make`**
 Install the ncurses development package: see [step 1](#1-install).

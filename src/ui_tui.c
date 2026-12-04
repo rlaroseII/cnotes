@@ -379,6 +379,8 @@ int tui_run(const char *root, const Settings *set)
         else if (ch == ERR)
             dirty = fresh ||
                     (set->auto_reload && a.mode == MODE_NORMAL && !a.mdrag && check_disk(&a));
+        if (ch == ERR && check_self(&a))
+            dirty = 1;                      /* (cnotes itself was reinstalled) */
         if (ch == ERR && tut_idle(&a))
             dirty = 1;                      /* (a step done in another window) */
         if (ch == KEY_RESIZE || ch == ERR)

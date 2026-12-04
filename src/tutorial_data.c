@@ -127,6 +127,8 @@ static const char *const F1[] = {
     "\n",
     "`cnotes tutorial --lesson 8` starts at lesson 8; `--restart` starts again from lesson 1 with the practice notes as new (notes you added there stay). Lessons 14, 16 and 19 need tmux, 26 openssl, 33 to 35 sqlite3, and 36 pass: if one is missing, the lesson says so and offers to install it, as setup does (`i`; it shows the command, and sudo asks for your password).\n",
     "\n",
+    "**The playground.** `cnotes playground` (or `p` in the `Ctrl-T` menu, or `:playground`) opens the same practice vault with no lessons and everything they use ready at once: the pretend computer, the lab of four hosts, the shop's database (with sqlite3), a practice password store (with pass), and the practice notes to link and publish. Its `Playground` note lists what to try. Break anything: `cnotes playground --reset` puts back what the lessons make, and keeps your own notes, the Playground note and your place in the lessons. Write ideas for cnotes in the Playground note as you go.\n",
+    "\n",
     "When you finish, the practice vault stays: its `Guide` folder is this guide, a note per chapter, linked in order from `Start here`. `cnotes guide` opens it there whenever you want to look something up.\n",
     "\n",
     "---\n",
@@ -286,6 +288,10 @@ static const char *const F5[] = {
     "When cnotes opens a note in Vim it passes your choice along, so Vim shows numbers exactly when the preview does (with the Vim plugin installed, `make install-vim`). `:set number!` in Vim still turns them on and off there. To start with numbers on, set `line_numbers = on` ([[Guide/12 Settings|section 12]]); Obsidian's *Show line number* setting does the same.\n",
     "\n",
     "Copying uses your desktop's clipboard tool: `wl-copy` on a Wayland desktop (Fedora's usual GNOME or KDE), `xclip` or `xsel` on an X11 one (MATE, Xfce, Cinnamon). If none is installed, cnotes asks the terminal to do it, which many terminals support but GNOME Terminal and MATE Terminal don't. Not sure which you have? `echo $XDG_SESSION_TYPE` prints `wayland` or `x11`; then `sudo dnf install wl-clipboard` or `sudo dnf install xclip`. Another tool can be set with `clipboard = \342\200\246` in the settings ([[Guide/12 Settings|section 12]]).\n",
+    "\n",
+    "### Spelling\n",
+    "\n",
+    "`:spell` lists the words of the note on screen that your spelling checker does not know, with suggestions and where they are (`cnotes spell NOTE` from a shell). cnotes has no dictionary of its own: it uses hunspell or aspell, whichever is installed (`sudo dnf install hunspell hunspell-en-US`). What is not prose is left out: the frontmatter, code, links' targets, web addresses, tags, and words with digits or slashes (IP addresses, ticket numbers, paths). A word that is right (a name, a product) goes in the vault's `.spelling` file with `:spell --add Zorbetta`, one per line, and is left alone after. `spell_lang` in the settings picks the dictionary (`en_GB`, `de_DE`); by default it follows `LANG`. Your editor checks as you type (`:set spell` in vim); `:spell` is for a note you are about to share or publish.\n",
     "\n",
     "> **Practice it:** lessons 2 and 3 (`cnotes tutorial --lesson 2`).\n",
     "\n",
@@ -1216,6 +1222,9 @@ static const char *const F17[] = {
     "**Something behaves strangely and you want to report it**\n",
     "Run cnotes with a log: `CNOTES_LOG=/tmp/cnotes.log cnotes`, do what goes wrong, quit, and attach `/tmp/cnotes.log` to the report. It lists the keys you pressed (letters are left out), mouse clicks, and the programs cnotes ran, such as the clipboard tool, and how they ended. It doesn't contain your notes.\n",
     "\n",
+    "**\"a new cnotes was installed while this one ran\"**\n",
+    "cnotes was rebuilt or updated (`make install`, a package) while it was open. What runs is still the old one, often in a tmux window left from before (the `cnotes` session's window 0): press `q` there and start cnotes again. `cnotes --version` says which one a fresh start runs.\n",
+    "\n",
     "**`ncurses.h: No such file or directory` when running `make`**\n",
     "Install the ncurses development package: see [[Guide/01 Install|step 1]].\n",
     "\n",
@@ -1359,6 +1368,52 @@ static const char *const F19[] = {
     0
 };
 static const char *const F20[] = {
+    "cnotes\n",
+    "tmux\n",
+    "backlink\n",
+    "backlinks\n",
+    "wikilink\n",
+    "wikilinks\n",
+    "runbook\n",
+    "runbooks\n",
+    "frontmatter\n",
+    "callout\n",
+    "callouts\n",
+    "timesheet\n",
+    "timesheets\n",
+    "sftp\n",
+    "ssh\n",
+    "cron\n",
+    "config\n",
+    "ncurses\n",
+    "subnet\n",
+    "subnets\n",
+    "hostname\n",
+    "uptime\n",
+    "netmask\n",
+    "sudo\n",
+    "gpg\n",
+    "pinentry\n",
+    "hunspell\n",
+    "aspell\n",
+    "openssl\n",
+    "KeePassXC\n",
+    "Bitwarden\n",
+    "KWallet\n",
+    "OpenSSH\n",
+    "Neovim\n",
+    "nano\n",
+    "zsh\n",
+    "picocom\n",
+    "minicom\n",
+    "remmina\n",
+    "xclip\n",
+    "xsel\n",
+    "dnf\n",
+    "Obsidian\n",
+    0
+};
+static const char *const F21[] = {
     "---\n",
     "tags: [errands]\n",
     "---\n",
@@ -1374,7 +1429,7 @@ static const char *const F20[] = {
     "Linked from [[Links practice]].\n",
     0
 };
-static const char *const F21[] = {
+static const char *const F22[] = {
     "# Links practice\n",
     "\n",
     "Notes link to each other with double square brackets: this note links to\n",
@@ -1388,7 +1443,7 @@ static const char *const F21[] = {
     "open Groceries and you will see this note in its Backlinks.\n",
     0
 };
-static const char *const F22[] = {
+static const char *const F23[] = {
     "# Practice runbook\n",
     "\n",
     "A runbook is a note with the commands for a job, one code block per step.\n",
@@ -1412,7 +1467,7 @@ static const char *const F22[] = {
     "```\n",
     0
 };
-static const char *const F23[] = {
+static const char *const F24[] = {
     "# Reading practice\n",
     "\n",
     "This note is for practising reading in cnotes. Press \342\206\222 (or l) to put the\n",
@@ -1442,7 +1497,7 @@ static const char *const F23[] = {
     "The end of the note. \342\206\220 (or h) takes you back to the list.\n",
     0
 };
-static const char *const F24[] = {
+static const char *const F25[] = {
     "---\n",
     "site: HQ\n",
     "---\n",
@@ -1468,7 +1523,7 @@ static const char *const F24[] = {
     "| core-sw1 | Gi1/0/24 | 30 | printer B12 |\n",
     0
 };
-static const char *const F25[] = {
+static const char *const F26[] = {
     "---\n",
     "tags: [project/bedroom]\n",
     "status: someday\n",
@@ -1480,7 +1535,7 @@ static const char *const F25[] = {
     "- [ ] buy rollers\n",
     0
 };
-static const char *const F26[] = {
+static const char *const F27[] = {
     "# Budget\n",
     "\n",
     "## Kitchen\n",
@@ -1497,7 +1552,7 @@ static const char *const F26[] = {
     "| paint | 120 |\n",
     0
 };
-static const char *const F27[] = {
+static const char *const F28[] = {
     "---\n",
     "tags: [meeting]\n",
     "---\n",
@@ -1506,7 +1561,7 @@ static const char *const F27[] = {
     "Talked to [[Marta]] about the [[Kitchen remodel]]: she can start in two weeks.\n",
     0
 };
-static const char *const F28[] = {
+static const char *const F29[] = {
     "---\n",
     "tags: [project/kitchen]\n",
     "status: active\n",
@@ -1520,7 +1575,7 @@ static const char *const F28[] = {
     "- [ ] ask Marta for a start date\n",
     0
 };
-static const char *const F29[] = {
+static const char *const F30[] = {
     "---\n",
     "tags: [person]\n",
     "phone: 555-0142\n",
@@ -1530,7 +1585,7 @@ static const char *const F29[] = {
     "Tiler. Good, and booked up weeks ahead: call early.\n",
     0
 };
-static const char *const F30[] = {
+static const char *const F31[] = {
     "---\n",
     "tags: [project/kitchen, project/bedroom]\n",
     "---\n",
@@ -1546,7 +1601,7 @@ static const char *const F30[] = {
     "A 4-inch brush for the walls, a 1-inch one for the edges.\n",
     0
 };
-static const char *const F31[] = {
+static const char *const F32[] = {
     "---\n",
     "tags: [recipe, breakfast]\n",
     "---\n",
@@ -1557,7 +1612,7 @@ static const char *const F31[] = {
     "Whisk, rest for ten minutes, fry in a hot pan. Shopping: [[Groceries]].\n",
     0
 };
-static const char *const F32[] = {
+static const char *const F33[] = {
     "---\n",
     "tags: [recipe, dinner]\n",
     "---\n",
@@ -1572,7 +1627,7 @@ static const char *const F32[] = {
     "Shopping: [[Groceries]].\n",
     0
 };
-static const char *const F33[] = {
+static const char *const F34[] = {
     "\357\273\277name;folder;protocol;host;user;port;model;vendor;serial;os;site;rack;warranty;backup;snapshot;cert;tags;last_connected;note\n",
     "ghost;lab;ssh;no-such-host.invalid;;;;;;;;;;;;;;;hosts/lab/ghost\n",
     "r1;lab;ssh;127.0.0.11;;;ISR 4331;;FTX2024A1B2;IOS-XE 17.9;HQ;A3;15.01.2027;ios;;;core;;hosts/lab/r1\n",
@@ -1581,7 +1636,7 @@ static const char *const F33[] = {
     "core-sw1;lab;ssh;127.0.0.31;admin;;C9300-48P;Cisco;FOC2231X0AB;IOS-XE 17.12;HQ;A1;30.06.2029;ios;;;core;;\n",
     0
 };
-static const char *const F34[] = {
+static const char *const F35[] = {
     "name,ip,model,serial,os,site,rack,warranty,tags,backup,snapshot\n",
     "r1,127.0.0.11,ISR 4331,FTX2024A1B2,IOS-XE 17.9,HQ,A3,2027-01-15,core,ios,\n",
     "r2,127.0.0.12,ISR 4331,FTX2024C3D4,IOS-XE 17.9,Branch,B1,2026-12-20,core,ios,\n",
@@ -1589,7 +1644,7 @@ static const char *const F34[] = {
     "ghost,no-such-host.invalid,,,,,,,,,\n",
     0
 };
-static const char *const F35[] = {
+static const char *const F36[] = {
     "-- The practice shop's database, for the tutorial's databases lessons.\n",
     "-- cnotes makes files/shop.db from it with sqlite3 when a lesson starts.\n",
     "PRAGMA foreign_keys = ON;\n",
@@ -1632,7 +1687,7 @@ static const char *const F35[] = {
     "    (101, 1, 2), (101, 2, 1), (102, 3, 4), (103, 2, 2);\n",
     0
 };
-static const char *const F36[] = {
+static const char *const F37[] = {
     "---\n",
     "description: after resetting someone's password\n",
     "---\n",
@@ -1645,7 +1700,7 @@ static const char *const F36[] = {
     "The help desk\n",
     0
 };
-static const char *const F37[] = {
+static const char *const F38[] = {
     "---\n",
     "tags: [meeting]\n",
     "---\n",
@@ -1682,23 +1737,24 @@ const TutorialFile TUTORIAL_FILES[] = {
     { "Guide/16 Troubleshooting.md", F17 },
     { "Guide/17 Cheat sheet.md", F18 },
     { "Start here.md", F19 },
-    { "Groceries.md", F20 },
-    { "Links practice.md", F21 },
-    { "Practice runbook.md", F22 },
-    { "Reading practice.md", F23 },
-    { "VLAN plan.md", F24 },
-    { "Kitchen and bedroom/Bedroom refresh.md", F25 },
-    { "Kitchen and bedroom/Budget.md", F26 },
-    { "Kitchen and bedroom/Call with Marta.md", F27 },
-    { "Kitchen and bedroom/Kitchen remodel.md", F28 },
-    { "Kitchen and bedroom/Marta.md", F29 },
-    { "Kitchen and bedroom/Paint.md", F30 },
-    { "Recipes/Pancakes.md", F31 },
-    { "Recipes/Soup.md", F32 },
-    { "files/devices-from-excel.csv", F33 },
-    { "files/devices.csv", F34 },
-    { "files/shop.sql", F35 },
-    { "snippets/Password reset.md", F36 },
-    { "templates/Meeting.md", F37 },
+    { ".spelling", F20 },
+    { "Groceries.md", F21 },
+    { "Links practice.md", F22 },
+    { "Practice runbook.md", F23 },
+    { "Reading practice.md", F24 },
+    { "VLAN plan.md", F25 },
+    { "Kitchen and bedroom/Bedroom refresh.md", F26 },
+    { "Kitchen and bedroom/Budget.md", F27 },
+    { "Kitchen and bedroom/Call with Marta.md", F28 },
+    { "Kitchen and bedroom/Kitchen remodel.md", F29 },
+    { "Kitchen and bedroom/Marta.md", F30 },
+    { "Kitchen and bedroom/Paint.md", F31 },
+    { "Recipes/Pancakes.md", F32 },
+    { "Recipes/Soup.md", F33 },
+    { "files/devices-from-excel.csv", F34 },
+    { "files/devices.csv", F35 },
+    { "files/shop.sql", F36 },
+    { "snippets/Password reset.md", F37 },
+    { "templates/Meeting.md", F38 },
     { 0, 0 }
 };

@@ -111,6 +111,7 @@ config: .remind_at string
 config: .serial_command string
 config: .snapshot_profile array
 config: .snippet_folder string
+config: .spell_lang string
 config: .ssh_capture string
 config: .ssh_command string
 config: .ssh_folder string

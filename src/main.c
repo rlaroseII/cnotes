@@ -104,6 +104,10 @@ static void usage(FILE *f)
           "  publish FOLDER            a folder of notes as a website: a page per note, what\n"
           "                            links to each, an index (--to DIR; ~/cnotes-site/\n"
           "                            FOLDER; --title TEXT; publish: false keeps a note out)\n"
+          "  spell NOTE                the words hunspell or aspell does not know, with\n"
+          "                            suggestions (--add WORD: right as it is, in .spelling)\n"
+          "  playground [--reset]      the tutorial's vault with every lab ready and no\n"
+          "                            lessons: try anything (--reset: as new)\n"
           "  secret HOST               its password, from the password manager its note's\n"
           "                            secret: names, to the clipboard for 30s (--check)\n"
           "  sql HOST -- QUERY         a query on a database's note, through its client\n"
@@ -1411,6 +1415,7 @@ static int cmd_config(const Ctx *c)
         { "protocols", protocols },
         { "opener", s->opener[0] ? s->opener : "(xdg-open, or open on macOS)" },
         { "keepassxc_database", s->keepassxc_database[0] ? s->keepassxc_database : "(none)" },
+        { "spell_lang", s->spell_lang[0] ? s->spell_lang : "(from LANG)" },
         { "telnet_command", s->telnet_command[0] ? s->telnet_command : "(telnet if found)" },
         { "serial_command", s->serial_command[0] ? s->serial_command
                             : "(picocom, tio, minicom or screen if found)" },
@@ -2406,12 +2411,13 @@ static const struct {
     { "sql", cmd_sql },           { "secret", cmd_secret },
     { "handoff", cmd_handoff },
     { "change", cmd_change },     { "changes", cmd_changes },
-    { "publish", cmd_publish },
+    { "publish", cmd_publish },   { "spell", cmd_spell },
     { "table", cmd_table },
     { "subnet", NULL },                     /* (no vault: run before the settings) */
     { "config", NULL },
     { "setup", NULL },
     { "tutorial", NULL },         { "guide", NULL },
+    { "playground", NULL },
 };
 
 static long find_command(const char *name)
@@ -2713,6 +2719,8 @@ static int practice_host(void)
  * computer for ssh, in a file of the tutorial's ($CNOTES_CONFIG, so what
  * it starts reads them too). `lesson`: start there (1...), or 0. Sets
  * *root; 0, or -1 with a message. */
+/* guide: 0 the tutorial, 1 the guide, 2 the playground (its --reset is
+ * restart, keeping the lessons' progress) */
 static int tutorial_ready(int guide, int lesson, int restart, const char **root)
 {
     static char dir[1024];
@@ -2762,7 +2770,7 @@ static int tutorial_ready(int guide, int lesson, int restart, const char **root)
     buf_free(&text);
     if (ok) {
         setenv("CNOTES_CONFIG", conf, 1);
-        setenv("CNOTES_TUTORIAL", guide ? "guide" : "1", 1);
+        setenv("CNOTES_TUTORIAL", guide == 2 ? "playground" : guide ? "guide" : "1", 1);
         *root = dir;
     }
     free(d);
@@ -2977,7 +2985,7 @@ int main(int argc, char **argv)
             pane = argv[++i];
         } else if (!strcmp(a, "--check")) {
             check = 1;
-        } else if (!strcmp(a, "--restart")) {
+        } else if (!strcmp(a, "--restart") || !strcmp(a, "--reset")) {
             restart = 1;
         } else if (!strcmp(a, "--lesson")) {
             char *end = NULL;
@@ -3097,11 +3105,14 @@ int main(int argc, char **argv)
             cmd = -1;                       /* then the notes */
     }
     int is_tut = cmd >= 0 && (!strcmp(COMMANDS[cmd].name, "tutorial") ||
-                              !strcmp(COMMANDS[cmd].name, "guide"));
+                              !strcmp(COMMANDS[cmd].name, "guide") ||
+                              !strcmp(COMMANDS[cmd].name, "playground"));
     if (is_tut || sr.tutorial) {
-        int guide = is_tut && !strcmp(COMMANDS[cmd].name, "guide");
+        int guide = !is_tut ? 0 : !strcmp(COMMANDS[cmd].name, "guide") ? 1
+                  : !strcmp(COMMANDS[cmd].name, "playground") ? 2 : 0;
         if (!isatty(0) || !isatty(1)) {
-            fprintf(stderr, "cnotes %s runs in a terminal\n", guide ? "guide" : "tutorial");
+            fprintf(stderr, "cnotes %s runs in a terminal\n", guide == 2 ? "playground" :
+                    guide ? "guide" : "tutorial");
             free(pos);
             return 2;
         }

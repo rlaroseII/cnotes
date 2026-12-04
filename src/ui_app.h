@@ -287,6 +287,7 @@ void reload(App *a, const char *keep);
 long find_in_view(const App *a, size_t note_idx);
 long long now_ms(void);
 int check_disk(App *a);
+int check_self(App *a);     /* the program on disk replaced: says so, once */
 
 /* ui_notes.c */
 void mouse_drags(int on);

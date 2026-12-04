@@ -47,6 +47,7 @@ typedef struct {
     char serial_command[256];    /* "" picks the first installed of the */
     char rdp_command[256];       /* usual ones (picocom, xfreerdp, ...) */
     char vnc_command[256];
+    char spell_lang[32];             /* spell: the dictionary (en_US); "": from LANG */
     char keepassxc_database[1024];   /* secret: keepassxc:ENTRY reads this .kdbx */
     char opener[256];            /* opens links and attachments; "": open (macOS),
                                   * else xdg-open with a desktop */

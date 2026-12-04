@@ -80,6 +80,7 @@ int xlsx_subnet(int argc, char **argv, int split, const char *path);
 int cmd_handoff(const Ctx *c, const Vault *v);
 int cmd_change(const Ctx *c, const Vault *v);
 int cmd_publish(const Ctx *c, const Vault *v);
+int cmd_spell(const Ctx *c, const Vault *v);
 int cmd_changes(const Ctx *c, const Vault *v);
 /* cli_inventory.c: a host's newest kept configuration and snapshots:
  * kinds "configuration", "snapshot NAME", and their vault-relative files */
