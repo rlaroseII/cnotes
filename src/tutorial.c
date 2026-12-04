@@ -20,7 +20,8 @@ const char *const TUTORIAL_MADE[] = {
     "hosts/practice.md", "hosts/mail01.md", "hosts/switch1.md", "hosts/ttyUSB0.md",
     "hosts/desk01.md", "hosts/kiosk01.md", "hosts/tls-practice.md",
     "hosts/lab/", "hosts/configs/", "hosts/snapshots/", "hosts/found/", "tickets/",
-    "lab.xlsx", "blank.xlsx", "tasks.xlsx", "vlans.xlsx", "report.xlsx", NULL
+    "lab.xlsx", "blank.xlsx", "tasks.xlsx", "vlans.xlsx", "report.xlsx",
+    "hosts/shop-db.md", "hosts/shop-db-admin.md", "files/shop.db", "databases/", NULL
 };
 
 char *tutorial_vault_path(void)
@@ -131,8 +132,8 @@ void tutorial_load(TutorialProgress *p)
     char *text = path ? read_file(path) : NULL;
     if (text) {
         int l = 0, s = 0;
-        unsigned d = 0;
-        if (sscanf(text, "lesson %d step %d done %x", &l, &s, &d) == 3 &&
+        unsigned long long d = 0;
+        if (sscanf(text, "lesson %d step %d done %llx", &l, &s, &d) == 3 &&
             l >= 0 && l < 64 && s >= 0 && s < 64) {
             p->lesson = l;
             p->step = s;
@@ -149,7 +150,7 @@ void tutorial_save(const TutorialProgress *p)
     if (!path)
         return;
     char text[96];
-    int n = snprintf(text, sizeof text, "lesson %d step %d done %x\n", p->lesson, p->step,
+    int n = snprintf(text, sizeof text, "lesson %d step %d done %llx\n", p->lesson, p->step,
                      p->done);
     cn_mkdir_parents(path);
     write_file_atomic(path, text, (size_t)n);

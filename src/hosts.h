@@ -21,10 +21,20 @@ void hosts_name(const char *dest, char *out, size_t n);
  * no repeats. */
 void hosts_list(const char *ssh_config, const Vault *v, const char *folder, StrVec *out);
 
-/* How a saved session connects. */
-enum { PROTO_SSH, PROTO_TELNET, PROTO_SERIAL, PROTO_RDP, PROTO_VNC, PROTO_COUNT };
+/* How a saved session connects. The databases' clients (psql, mysql,
+ * sqlcmd, mongosh, redis-cli, sqlite3) run in the terminal as telnet does. */
+enum { PROTO_SSH, PROTO_TELNET, PROTO_SERIAL, PROTO_RDP, PROTO_VNC,
+       PROTO_POSTGRES, PROTO_MYSQL, PROTO_MSSQL, PROTO_MONGO, PROTO_REDIS, PROTO_SQLITE,
+       PROTO_COUNT };
+#define PROTO_ALL ((1 << PROTO_COUNT) - 1)
 const char *hosts_proto_name(int proto);         /* "ssh", "telnet", ... */
-int hosts_proto_parse(const char *s);             /* PROTO_*, or -1 */
+int hosts_proto_parse(const char *s);             /* PROTO_*, or -1 (postgresql, mariadb,
+                                                     sqlserver, mongodb too) */
+int hosts_proto_is_db(int proto);                 /* a database's */
+int hosts_proto_is_sql(int proto);                /* one that takes SQL */
+int hosts_default_port(int proto);                /* 22, 5432...; 0: none (serial, sqlite) */
+/* Every protocol's name, ", " between: for messages. */
+const char *hosts_proto_list(void);
 
 /* A saved session: how to reach a host, from its note's properties:
  * protocol (ssh, the default; telnet; serial; rdp; vnc), host
@@ -48,6 +58,10 @@ typedef struct {
     int x11;                /* ssh: forward X (-X) */
     char device[256];       /* serial: /dev/ttyUSB0 */
     char baud[12];          /* serial: 9600 unless set */
+    char database[128];     /* a database's: which one (redis: its number) */
+    char file[1024];        /* sqlite: the database file (hosts_session_root makes
+                               one relative to the vault whole) */
+    int readonly;           /* a database's: read-only (the default; readonly: off) */
 } HostSession;
 
 /* Is `n` a host note: in `folder` or a subfolder (other than logs/, where
@@ -58,6 +72,9 @@ long hosts_find(const Vault *v, const char *folder, const char *name);
 /* `n`'s session (`name` is the host when the note has no host property).
  * 0, or -1 with a message saying which value is not allowed. */
 int hosts_session(const Note *n, const char *name, HostSession *s, char *err, size_t errlen);
+/* A sqlite session's file, when relative, made relative to `root` (the
+ * vault). */
+void hosts_session_root(HostSession *s, const char *root);
 /* ssh's arguments for an ssh session: -p, -i, -J, -X as set, then the target. */
 void hosts_session_args(const HostSession *s, StrVec *out);
 /* sftp's arguments for an ssh session: -P, -i, -J as set, then the target. */
@@ -68,6 +85,10 @@ void hosts_sftp_args(const HostSession *s, StrVec *out);
  * program's own form. 0, or -1 with a message (none installed). */
 int hosts_session_command(const HostSession *s, const char *tool, StrVec *out,
                           char *err, size_t errlen);
+/* Is `prog` (a name, or a path) a program that can be run? */
+int hosts_installed(const char *prog);
+/* A database client's arguments for the session (after the program). */
+void hosts_db_args(const HostSession *s, StrVec *out);
 /* Where a session goes, for people: "admin@web01:2222 via gw",
  * "/dev/ttyUSB0 at 9600", "consrv01:7003 by telnet (unencrypted)". */
 void hosts_session_where(const HostSession *s, char *out, size_t n);
@@ -75,7 +96,9 @@ void hosts_session_where(const HostSession *s, char *out, size_t n);
 int hosts_target_ok(const char *t);
 
 /* What someone types for a new session: [folder/][scheme://][user@]host[:port]
- * (scheme ssh, telnet, rdp or vnc; ssh if none) or [folder/]serial:/dev/x[@baud]. */
+ * (scheme ssh, telnet, rdp or vnc; ssh if none), a database's
+ * [folder/]postgres://[user@]host[:port][/database] (mysql, mssql, mongodb,
+ * redis too), [folder/]serial:/dev/x[@baud] or [folder/]sqlite:FILE. */
 typedef struct {
     char folder[200];       /* under the hosts folder; may be "" */
     char name[256];         /* the note's name: the host, or the device's name */
@@ -84,6 +107,8 @@ typedef struct {
     char port[8];
     char device[256];       /* serial */
     char baud[12];          /* serial, if given */
+    char database[128];     /* postgres://host/DB and the like, if given */
+    char file[1024];        /* sqlite:FILE */
 } NewSession;
 int hosts_parse_new(const char *in, NewSession *ns, char *err, size_t errlen);
 

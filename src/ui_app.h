@@ -134,6 +134,7 @@ typedef struct {
     StrVec run;             /* !: commands waiting for a yes */
     int run_local;          /* ...to run on this computer (no session open) */
     char run_state[300];    /* how the last ! ended: "exit 0", "stopped", "sent" */
+    char run_writes[40];    /* the SQL to send changes data (its verb): Y, not y */
     /* :runbook: the note's code blocks, one step at a time */
     StrVec *rb_steps;       /* each step's commands */
     size_t rb_n, rb_at;

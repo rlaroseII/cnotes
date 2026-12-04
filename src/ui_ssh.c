@@ -16,6 +16,7 @@
 #include <unistd.h>
 #include <sys/wait.h>
 
+#include "dbs.h"
 #include "hosts.h"
 #include "inventory.h"
 
@@ -75,12 +76,19 @@ static int run_rows(const App *a, int width)
  * full: long ones wrap, so nothing that will run is out of sight. */
 void draw_run(const App *a, int rows, int cols)
 {
-    const char *keys = a->mode == MODE_RUNBOOK ? "y  run this step    s  skip it    "
-                       "Esc  stop (the run is recorded)"
+    char writes[120];
+    snprintf(writes, sizeof writes, "Y  run them (%s changes data)    other keys  cancel",
+             a->run_writes);
+    const char *keys = a->mode == MODE_RUNBOOK ? (a->run_writes[0]
+                       ? "Y  run this step (it changes data)    s  skip it    Esc  stop"
+                       : "y  run this step    s  skip it    Esc  stop (the run is recorded)")
+                     : a->run_writes[0] ? writes
                      : a->run_local ? "y  run them here (Ctrl-C stops)        any other key  cancel"
                      : "y  run them        any other key  cancel";
     char title[400];
-    if (a->mode == MODE_RUNBOOK)
+    if (a->run_writes[0] && a->mode != MODE_RUNBOOK)
+        snprintf(title, sizeof title, " Change data on %s? ", a->ssh_host);
+    else if (a->mode == MODE_RUNBOOK)
         snprintf(title, sizeof title, " Runbook: step %zu of %zu, %s ", a->rb_at + 1, a->rb_n,
                  a->rb_where);
     else if (a->run_local)
@@ -219,7 +227,8 @@ void capture_screen(App *a)
              lines == 1 ? "" : "s", a->ssh_host, a->ssh_note);
 }
 
-static int shell_fence(const char *text, size_t ln, int *tagged);
+static int fence_kind(const char *text, size_t ln, int *tagged);
+static int beside_db(const App *a);
 
 /* Is file line `ln` under one of cnotes's own records: the nearest "## "
  * heading above it a visit or a run ("## 2026-12-03 14:02 ...", "## Run ")?
@@ -280,20 +289,47 @@ void ask_run(App *a)
                  "or select lines with v");
         return;
     }
-    int tagged = 0;
+    int tagged = 0, db = beside_db(a);
     if (!a->selecting && under_record(n->text, first)) {
         snprintf(a->msg, sizeof a->msg, "that is output cnotes kept, not commands to run "
                  "(select lines with v to run them anyway)");
         return;
     }
-    if (!a->selecting && first > 1 && !shell_fence(n->text, first - 1, &tagged) && tagged) {
+    int kind = !a->selecting && first > 1 ? fence_kind(n->text, first - 1, &tagged) : 0;
+    if (tagged && kind == 2 && db != 2) {
+        snprintf(a->msg, sizeof a->msg, "a ```sql block runs in a database's session (C on "
+                 "its note), or as :sql HOST -- QUERY");
+        return;
+    }
+    if (tagged && kind == 1 && db) {
+        snprintf(a->msg, sizeof a->msg, "the session beside is a database's: a shell block "
+                 "would go to it (select lines with v to send them anyway)");
+        return;
+    }
+    if (tagged && kind == 0) {
         snprintf(a->msg, sizeof a->msg, "that block is not shell commands (```sh, ```bash, "
-                 "...); select lines with v to run them anyway");
+                 "...) or SQL; select lines with v to run them anyway");
         return;
     }
     sv_free(&a->run);
     hosts_commands(n->text, first, last, &a->run);
     a->selecting = 0;
+    a->run_writes[0] = '\0';               /* SQL that changes data: Y, not y */
+    if (db == 2) {
+        Buf all = {0};
+        buf_add(&all, "", 0);
+        for (size_t i = 0; i < a->run.len; i++) {
+            buf_adds(&all, a->run.items[i]);
+            buf_adds(&all, "\n");
+        }
+        char verb[40];
+        if (!db_sql_reads(all.s, verb, sizeof verb)) {
+            for (char *v = verb; *v; v++)
+                *v = (char)toupper((unsigned char)*v);
+            snprintf(a->run_writes, sizeof a->run_writes, "%s", verb[0] ? verb : "WRITE");
+        }
+        buf_free(&all);
+    }
     if (!a->run.len) {
         snprintf(a->msg, sizeof a->msg, "no commands there");
         return;
@@ -593,9 +629,22 @@ void run_commands(App *a)
     }
     size_t sent = 0;
     for (size_t i = 0; i < a->run.len; i++) {
-        char *text[] = { "tmux", "send-keys", "-t", a->ssh_pane, "-l", a->run.items[i], NULL };
+        /* tmux takes a ; at the end of an argument for the end of its command
+         * (and drops it); \; is a ; that stays: SQL's last character, often */
+        const char *line = a->run.items[i];
+        size_t ll = strlen(line);
+        char *esc = xmalloc(ll + 2);
+        memcpy(esc, line, ll + 1);
+        if (ll && line[ll - 1] == ';') {
+            esc[ll - 1] = '\\';
+            esc[ll] = ';';
+            esc[ll + 1] = '\0';
+        }
+        char *text[] = { "tmux", "send-keys", "-t", a->ssh_pane, "-l", esc, NULL };
         char *enter[] = { "tmux", "send-keys", "-t", a->ssh_pane, "Enter", NULL };
-        if (hosts_run(text, NULL) != 0 || hosts_run(enter, NULL) != 0)
+        int bad = hosts_run(text, NULL) != 0 || hosts_run(enter, NULL) != 0;
+        free(esc);
+        if (bad)
             break;
         sent++;
     }
@@ -915,12 +964,20 @@ void session_create(App *a, const char *typed)
         buf_adds(&b, ns.device);
         buf_adds(&b, "\nbaud: ");
         buf_adds(&b, ns.baud[0] ? ns.baud : "9600");
+    } else if (ns.proto == PROTO_SQLITE) {
+        buf_adds(&b, "file: \"");           /* (checked: no " or \ in it) */
+        buf_adds(&b, ns.file);
+        buf_adds(&b, "\"");
     } else {
         buf_adds(&b, "host: ");
         buf_adds(&b, ns.target);
         if (ns.port[0]) {
             buf_adds(&b, "\nport: ");
             buf_adds(&b, ns.port);
+        }
+        if (ns.database[0]) {
+            buf_adds(&b, "\ndatabase: ");
+            buf_adds(&b, ns.database);
         }
     }
     buf_adds(&b, "\n---\n# ");
@@ -1234,9 +1291,11 @@ void status_stop(App *a)
 
 /* ---------------------------------------------------------------- runbook */
 
-/* Is the fence line (file line `ln`, 1-based) for a shell? "```sh",
- * "```bash", "~~~console" and the like. */
-static int shell_fence(const char *text, size_t ln, int *tagged)
+/* What the fence line (file line `ln`, 1-based) says its block is: 1 a
+ * shell's ("```sh", "```bash", "~~~console" and the like), 2 SQL ("```sql",
+ * "```psql", "```mysql", "```tsql"...), 0 something else or nothing
+ * (*tagged says which). */
+static int fence_kind(const char *text, size_t ln, int *tagged)
 {
     const char *p = text;
     for (size_t k = 1; k < ln && p; k++) {
@@ -1259,10 +1318,29 @@ static int shell_fence(const char *text, size_t ln, int *tagged)
     *tagged = 1;
     static const char *const sh[] = { "sh", "bash", "shell", "console", "zsh", "fish", "ksh",
                                       "powershell", "ps1", "pwsh", "cmd", "bat", "batch", NULL };
+    static const char *const sql[] = { "sql", "psql", "pgsql", "plpgsql", "postgresql",
+                                       "mysql", "tsql", "sqlite", "plsql", NULL };
     for (size_t i = 0; sh[i]; i++)
         if (strlen(sh[i]) == l && !strncasecmp(p, sh[i], l))
             return 1;
+    for (size_t i = 0; sql[i]; i++)
+        if (strlen(sql[i]) == l && !strncasecmp(p, sql[i], l))
+            return 2;
     return 0;
+}
+
+/* The session beside this cnotes: 2 a SQL database's, 1 another database's
+ * (mongo, redis), 0 none or not a database. */
+static int beside_db(const App *a)
+{
+    if (!a->ssh_pane[0])
+        return 0;
+    long idx = vault_find_rel(&a->vault, a->ssh_note);
+    HostSession hs;
+    char err[300];
+    if (idx < 0 || hosts_session(&a->vault.notes[idx], a->ssh_host, &hs, err, sizeof err) != 0)
+        return 0;
+    return hosts_proto_is_sql(hs.proto) ? 2 : hosts_proto_is_db(hs.proto) ? 1 : 0;
 }
 
 /* Where cnotes's own records start (a dated "## 2026-..." heading, or
@@ -1298,6 +1376,19 @@ static void runbook_show(App *a)
     sv_free(&a->run);
     for (size_t i = 0; a->rb_at < a->rb_n && i < a->rb_steps[a->rb_at].len; i++)
         sv_push(&a->run, xstrdup(a->rb_steps[a->rb_at].items[i]));
+    a->run_writes[0] = '\0';               /* beside a database: does the step write? */
+    if (a->run.len && beside_db(a) == 2) {
+        Buf all = {0};
+        buf_add(&all, "", 0);
+        for (size_t i = 0; i < a->run.len; i++) {
+            buf_adds(&all, a->run.items[i]);
+            buf_adds(&all, "\n");
+        }
+        char verb[40];
+        if (!db_sql_reads(all.s, verb, sizeof verb))
+            snprintf(a->run_writes, sizeof a->run_writes, "%s", verb[0] ? verb : "write");
+        buf_free(&all);
+    }
 }
 
 void runbook_start(App *a)
@@ -1318,7 +1409,9 @@ void runbook_start(App *a)
     size_t stop = records_start(n->text), lines = 1;
     for (const char *p = n->text; *p; p++)
         lines += *p == '\n';
-    /* the shell blocks; or, if no block says what it is, all of them */
+    /* the shell blocks (beside a database: the SQL ones); or, if no block
+     * says what it is, all of them */
+    int want = beside_db(a) == 2 ? 2 : 1;
     for (int pass = 0; pass < 2 && !a->rb_n; pass++) {
         int any_tagged = 0;
         for (size_t ln = 1; ln <= lines; ln++) {
@@ -1328,7 +1421,7 @@ void runbook_start(App *a)
             if (hosts_code_block(n->text, ln, &first, &last) != 0)
                 continue;
             int tagged;
-            int shell = shell_fence(n->text, first - 1, &tagged);
+            int shell = fence_kind(n->text, first - 1, &tagged) == want;
             any_tagged |= tagged;
             if (pass == 0 ? shell : !tagged) {
                 StrVec cmds = {0};
@@ -1346,8 +1439,8 @@ void runbook_start(App *a)
             break;                          /* tagged, but none of them a shell */
     }
     if (!a->rb_n) {
-        snprintf(a->msg, sizeof a->msg, "no steps: a runbook is a note with ```sh code blocks, "
-                 "one per step");
+        snprintf(a->msg, sizeof a->msg, "no steps: a runbook is a note with ```%s code blocks, "
+                 "one per step", want == 2 ? "sql" : "sh");
         return;
     }
     for (size_t k = 0; k < a->rb_n; k++)
@@ -1460,6 +1553,11 @@ void runbook_key(App *a, int ch)
 {
     if (a->rb_at >= a->rb_n) {
         runbook_finish(a, 0);
+        return;
+    }
+    if (a->run_writes[0] && (ch == 'y' || ch == '\n' || ch == KEY_ENTER)) {
+        snprintf(a->msg, sizeof a->msg, "step %zu changes data (%s): Y (capital) runs it, s "
+                 "skips it", a->rb_at + 1, a->run_writes);
         return;
     }
     if (ch == 'y' || ch == 'Y' || ch == '\n' || ch == KEY_ENTER) {

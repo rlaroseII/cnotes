@@ -127,10 +127,13 @@ static int write_imports(const Ctx *c, const Vault *v, const ImportSet *set);
 
 int cmd_import(const Ctx *c, const Vault *v)
 {
+    if (c->argc >= 1 && !strcmp(c->argv[0], "schema"))
+        return cmd_import_schema(c, v);     /* a database's tables, as notes */
     int kind = c->argc >= 1 ? inv_import_kind(c->argv[0]) : -1;
     if (kind < 0 || c->argc > 2 || (kind != IMPORT_SSH_CONFIG && c->argc != 2)) {
         fprintf(stderr, "usage: cnotes import ssh-config [FILE]\n"
                         "       cnotes import csv|ansible|nmap FILE\n"
+                        "       cnotes import schema HOST\n"
                         "  (FILE - reads standard input)\n");
         return 2;
     }
@@ -276,8 +279,7 @@ static int write_imports(const Ctx *c, const Vault *v, const ImportSet *set_in)
 
 static int default_port(int proto)
 {
-    static const int ports[PROTO_COUNT] = { 22, 23, 0, 3389, 5900 };
-    return proto >= 0 && proto < PROTO_COUNT ? ports[proto] : 22;
+    return hosts_default_port(proto);
 }
 
 int cmd_status(const Ctx *c, const Vault *v)
@@ -302,7 +304,7 @@ int cmd_status(const Ctx *c, const Vault *v)
             snprintf(p[i].why, sizeof p[i].why, "%.110s", err);
             continue;
         }
-        if (hs.proto == PROTO_SERIAL)
+        if (hs.proto == PROTO_SERIAL || hs.proto == PROTO_SQLITE)
             continue;                       /* port 0: local */
         snprintf(p[i].host, sizeof p[i].host, "%s", hs.host);
         p[i].port = hs.port[0] ? atoi(hs.port) : default_port(hs.proto);
@@ -366,7 +368,7 @@ int cmd_status(const Ctx *c, const Vault *v)
         }
         printf("%zu of %zu answering", up, hosts.len - local);
         if (local)
-            printf(" (and %zu serial console%s, not checked)", local, local == 1 ? "" : "s");
+            printf(" (and %zu local: serial consoles and database files, not checked)", local);
         printf("\n");
     }
     sv_free(&sn);
@@ -420,7 +422,8 @@ static void host_value(const Ctx *c, const Note *n, const char *col, char *out, 
         snprintf(out, len, "%s", pv[0] ? pv : (prop1(n, "device")[0] ? "serial" : "ssh"));
     } else if (!strcmp(col, "host")) {
         const char *h = prop1(n, "host");
-        snprintf(out, len, "%s", h[0] ? h : prop1(n, "device"));
+        snprintf(out, len, "%s", h[0] ? h : prop1(n, "device")[0] ? prop1(n, "device")
+                 : prop1(n, "file"));
     } else {
         snprintf(out, len, "%s", prop1(n, col));
     }
@@ -1222,19 +1225,25 @@ static const char *port_service(int port)
     case 80: return "http";
     case 443: return "https";
     case 445: return "smb";
+    case 1433: return "mssql";
+    case 3306: return "mysql";
     case 3389: return "rdp";
+    case 5432: return "postgres";
+    case 6379: return "redis";
+    case 27017: return "mongo";
     case 8080: return "http-alt";
     case 8443: return "https-alt";
     }
     return port >= 5900 && port <= 5909 ? "vnc" : "";
 }
 
-/* The session a port means, for --add: ssh, telnet, rdp, vnc, or NULL. */
+/* The session a port means, for --add: ssh, telnet, rdp, vnc, a database's,
+ * or NULL. */
 static const char *port_session(int port)
 {
     const char *s = port_service(port);
-    return !strcmp(s, "ssh") || !strcmp(s, "telnet") || !strcmp(s, "rdp") || !strcmp(s, "vnc")
-           ? s : NULL;
+    int p = *s ? hosts_proto_parse(s) : -1;
+    return p >= 0 && p != PROTO_SERIAL && p != PROTO_SQLITE ? s : NULL;
 }
 
 static int parse_ports(const char *list, int *ports)
@@ -1392,17 +1401,20 @@ int cmd_scan(const Ctx *c, const Vault *v)
         withopen += h->nopen > 0;
         const char *proto = NULL;
         int pport = 0;
-        for (int k = 0; k < h->nopen && !proto; k++)
-            if ((proto = port_session(h->open[k])) != NULL)
+        for (int k = 0; k < h->nopen; k++) {  /* (a way in before a database) */
+            const char *ps = port_session(h->open[k]);
+            if (ps && (!proto || hosts_proto_parse(ps) < hosts_proto_parse(proto))) {
+                proto = ps;
                 pport = h->open[k];
+            }
+        }
         if (c->add && proto) {
             const char *nm = h->name[0] && inv_name_ok(h->name) ? h->name : h->addr;
             ImportHost *ih = inv_add_host(&set, nm);
             snprintf(ih->folder, sizeof ih->folder, "%s", c->folder ? c->folder : "scan");
             inv_set(ih, "protocol", proto);
             inv_set(ih, "host", h->addr);
-            int dflt = !strcmp(proto, "ssh") ? 22 : !strcmp(proto, "telnet") ? 23
-                     : !strcmp(proto, "rdp") ? 3389 : 5900;
+            int dflt = hosts_default_port(hosts_proto_parse(proto));
             if (pport != dflt) {
                 char pp[12];
                 snprintf(pp, sizeof pp, "%d", pport);
@@ -1491,10 +1503,20 @@ int cmd_snapshot(const Ctx *c, const Vault *v)
             j->fd = -1;
             sv_push(&jname, xstrdup(names.items[k]));
             Buf scratch = {0};
+            char why[400];
+            int dbr = inv_snapshot_name_ok(names.items[k])
+                      ? db_snapshot_argv(n, names.items[k], v->root, &j->argv, why, sizeof why)
+                      : 1;
+            if (dbr <= 0) {                 /* a database's: its client, here */
+                if (dbr < 0) {
+                    j->skip = 1;
+                    buf_adds(&j->out, why);
+                }
+                continue;
+            }
             const char *cmd = inv_snapshot_name_ok(names.items[k])
                               ? inv_snapshot_command(s->snapshot_profiles, names.items[k],
                                                      &scratch) : NULL;
-            char why[400];
             if (!cmd) {
                 j->skip = 1;
                 snprintf(why, sizeof why, "no snapshot '%s' (built in: disk, routes, listening, "
@@ -1678,6 +1700,56 @@ int cmd_snapshot_diff(const Ctx *c, const Vault *v)
     inv_versions(v->root, dir, &b);
     char what[80];
     snprintf(what, sizeof what, "%s snapshot", c->argv[1]);
+    if (c->with) {                          /* --with: this host's newest against another's */
+        Ctx o = *c;
+        char wname[512];
+        snprintf(wname, sizeof wname, "%s", c->with);
+        char *arg[] = { wname };
+        o.argc = 1;
+        o.argv = arg;
+        long oi = host_or_fail(&o, v, "");
+        if (oi < 0) {
+            sv_free(&b);
+            return 2;
+        }
+        char okey[600], odir[900];
+        backup_key(&v->notes[oi], c->set->ssh_folder, okey, sizeof okey);
+        inv_snapshot_dir(c->set->ssh_folder, okey, c->argv[1], odir, sizeof odir);
+        StrVec ob = {0};
+        inv_versions(v->root, odir, &ob);
+        int rc = 0;
+        if (!b.len || !ob.len) {
+            fprintf(stderr, "cnotes: no %s of %s yet (cnotes snapshot %s)\n", what,
+                    !b.len ? v->notes[idx].title : v->notes[oi].title,
+                    !b.len ? v->notes[idx].title : v->notes[oi].title);
+            rc = 1;
+        } else {
+            Buf pa = {0}, pb = {0};
+            buf_adds(&pa, v->root);
+            buf_adds(&pa, "/");
+            buf_adds(&pa, b.items[b.len - 1]);
+            buf_adds(&pb, v->root);
+            buf_adds(&pb, "/");
+            buf_adds(&pb, ob.items[ob.len - 1]);
+            char *ta = read_file(pa.s), *tb = read_file(pb.s);
+            int add = 0, rem = 0;
+            char *d = inv_diff(ta ? ta : "", tb ? tb : "", b.items[b.len - 1],
+                               ob.items[ob.len - 1], 3, &add, &rem);
+            if (!add && !rem)
+                printf("%s: the same on %s and %s\n", what, v->notes[idx].title,
+                       v->notes[oi].title);
+            else
+                fputs(d, stdout);
+            free(d);
+            free(ta);
+            free(tb);
+            buf_free(&pa);
+            buf_free(&pb);
+        }
+        sv_free(&ob);
+        sv_free(&b);
+        return rc;
+    }
     int rc = diff_versions(c, v, idx, &b, 2, what, "snapshots");
     sv_free(&b);
     return rc;

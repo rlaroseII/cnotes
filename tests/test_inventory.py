@@ -145,7 +145,7 @@ check("status: up, closed (it answers), no such name, serial not checked",
       lines == {"up1": "up", "closed1": "closed", "ghost": "no-name", "con1": "local"},
       out + err)
 check("  a summary, and exit 1 when one does not answer",
-      "2 of 3 answering (and 1 serial console, not checked)" in out and rc == 1, out)
+      "2 of 3 answering (and 1 local: serial consoles and database files, not checked)" in out and rc == 1, out)
 rc, out, err = run("status", "up1", "--tsv")
 f = out.strip().split("\t")
 check("--tsv: name, state, ms, when it last answered", rc == 0 and f[0] == "up1" and

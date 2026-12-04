@@ -22,6 +22,7 @@
 #include "mdtable.h"
 #include "worklog.h"
 #include "xlsx.h"
+#include "dbs.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -266,6 +267,49 @@ static void run_xlsx(const char *t)
     }
     free(z);
     xlsx_free(x);
+}
+
+/* Databases' parts: any client output parses, and its Markdown table keeps
+ * a row to a line; SQL that starts with a DELETE never reads as reading;
+ * an import again keeps what is outside its marks. */
+static void run_dbs(const char *t)
+{
+    for (int fmt = DBF_CSV; fmt <= DBF_MSSQL; fmt++) {
+        StrVec *rows;
+        size_t n = db_parse(fmt, t, &rows);
+        Buf md = {0};
+        db_markdown(&md, rows, n, 50);
+        for (const char *p = md.s ? md.s : ""; *p; ) {
+            if (*p != '|' && *p != '\n' && *p != '(')
+                abort();                    /* (a cell broke its row) */
+            p += strcspn(p, "\n");
+            p += *p == '\n';
+        }
+        buf_free(&md);
+        db_rows_free(rows, n);
+    }
+    char verb[40];
+    db_sql_reads(t, verb, sizeof verb);
+    Buf q = {0};
+    buf_adds(&q, "delete from x; ");
+    buf_adds(&q, t);
+    if (db_sql_reads(q.s, verb, sizeof verb))
+        abort();                            /* (a DELETE read as reading) */
+    buf_free(&q);
+    q.len = 0;
+    buf_adds(&q, "select 1; ");
+    buf_adds(&q, t);
+    buf_adds(&q, "\n; drop table x");
+    int r = db_sql_reads(q.s, verb, sizeof verb);
+    (void)r;
+    buf_free(&q);
+    char *m = db_table_merge(t, DB_MARK_START "\nX\n" DB_MARK_END "\n");
+    if (!strstr(m, DB_MARK_START "\nX\n" DB_MARK_END))
+        abort();                            /* (the new block not there) */
+    free(m);
+    NewSession ns;
+    char err[300];
+    hosts_parse_new(t, &ns, err, sizeof err);
 }
 
 static void run_tables(const char *t)
@@ -685,6 +729,7 @@ int main(int argc, char **argv)
         run_netcalc(a.s);
         run_redact(a.s);
         run_xlsx(a.s);
+        run_dbs(a.s);
         run_tables(a.s);
         run_worklog(a.s);
         put(dir, "A.md", a.s);

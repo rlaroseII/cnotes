@@ -495,7 +495,7 @@ static int import_csv(const char *text, ImportSet *out)
                 if (hosts_proto_parse(lo) >= 0)
                     set_kv(h, "protocol", lo);
                 else if (v[0])
-                    problem(out, lineno, "protocol '", v, "' is not ssh, telnet, serial, rdp or vnc");
+                    problem(out, lineno, "protocol '", v, "' is not a protocol cnotes knows");
                 free(lo);
             } else {
                 set_kv(h, role, v);
@@ -731,7 +731,9 @@ static int import_nmap(const char *text, ImportSet *out)
         int proto = -1, pport = 0;
         static const struct { int port, proto; } known[] = {
             { 22, PROTO_SSH }, { 23, PROTO_TELNET }, { 3389, PROTO_RDP }, { 5900, PROTO_VNC },
-            { 5901, PROTO_VNC }, { 5902, PROTO_VNC },
+            { 5901, PROTO_VNC }, { 5902, PROTO_VNC }, { 5432, PROTO_POSTGRES },
+            { 3306, PROTO_MYSQL }, { 1433, PROTO_MSSQL }, { 27017, PROTO_MONGO },
+            { 6379, PROTO_REDIS },
         };
         for (t = strstr(h, "<port "); t && t < he; t = strstr(t + 1, "<port ")) {
             te = strchr(t, '>');
@@ -767,8 +769,7 @@ static int import_nmap(const char *text, ImportSet *out)
                 set_kv(ih, "host", ip);
                 if (proto >= 0 && proto != PROTO_SSH)
                     set_kv(ih, "protocol", hosts_proto_name(proto));
-                static const int dflt[] = { 22, 23, 0, 3389, 5900 };
-                if (proto >= 0 && pport != dflt[proto]) {
+                if (proto >= 0 && pport != hosts_default_port(proto)) {
                     char ps[12];
                     snprintf(ps, sizeof ps, "%d", pport);
                     set_kv(ih, "port", ps);

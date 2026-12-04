@@ -25,7 +25,7 @@ int tutorial_write_vault(const char *dir, int fresh);
  * are done (bit n: lesson n). */
 typedef struct {
     int lesson, step;
-    unsigned done;
+    unsigned long long done;
 } TutorialProgress;
 
 void tutorial_load(TutorialProgress *p);    /* none yet: all zero */

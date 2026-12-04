@@ -119,10 +119,14 @@ and TLS server run on this computer while their lesson does.
 | 28. Your inventory as a spreadsheet | `--xlsx` on any list, `:inventory --template` | [Spreadsheets and reports](#spreadsheets-and-reports) |
 | 29. From Excel back to notes | `:import csv --replace`, `--dry-run` | [Spreadsheets and reports](#spreadsheets-and-reports) |
 | 30. Tables, reports, timesheets | `:table`, `:report --xlsx`, `:timesheet` | [Spreadsheets and reports](#spreadsheets-and-reports) |
+| **Databases** | | |
+| 31. A database's note | `protocol: sqlite`, `:sql`, `--save`, read-only notes (needs sqlite3) | [Databases](#databases) |
+| 32. Tables as notes | `:import schema`, foreign keys as links | [Databases](#databases) |
+| 33. When the schema changes | `:snapshot` of a schema, `--write`, `:snapshot-diff` | [Databases](#databases) |
 
 `cnotes tutorial --lesson 8` starts at lesson 8; `--restart` starts again
 from lesson 1 with the practice notes as new (notes you added there stay).
-Lessons 12, 14 and 17 need tmux, and 24 openssl: if one is missing, the
+Lessons 12, 14 and 17 need tmux, 24 openssl, and 31 to 33 sqlite3: if one is missing, the
 lesson says so and offers to install it, as setup does (`i`; it shows the command, and sudo
 asks for your password).
 
@@ -1264,6 +1268,68 @@ corrects them. From cron every Monday morning:
 ```
 
 > **Practice it:** lessons 28 to 30 (`cnotes tutorial --lesson 28`).
+
+### Databases
+
+A database gets a host note like any other host; its protocol says which
+client opens it:
+
+```yaml
+---
+protocol: postgres        # or mysql, mssql, mongo, redis, sqlite
+host: ann@db01            # user@host
+port: 5432
+database: shop
+---
+```
+
+A SQLite database is a file: `protocol: sqlite` and `file: files/shop.db`
+(a path in the vault, or a whole one). In `S`, `n` takes
+`postgres://ann@db01:5432/shop` (mysql, mssql, mongodb and redis too) or
+`sqlite:files/shop.db`. **The password is never in the note**: each client
+keeps it where it always does (`~/.pgpass`, `~/.my.cnf`, `SQLCMDPASSWORD`,
+a service account), and cnotes never asks for one.
+
+**Read-only unless you say.** A database's note is read-only until it says
+`readonly: off`: cnotes refuses SQL that changes data, and tells the client
+too (psql's read-only transactions, MySQL's `SET SESSION TRANSACTION READ
+ONLY`, `sqlite3 -readonly`), so even a function that writes is stopped. A
+second note for the same database with `readonly: off` is the one for
+changes, and even there a change needs `--write`.
+
+**`C` opens the client beside the note**, as ssh does: psql, mysql,
+sqlcmd, mongosh, redis-cli or sqlite3. In the note, ```` ```sql ```` blocks
+go to it with `!` (and `:runbook` steps through them); SQL that changes
+data asks for a capital `Y`, and a shell block is not sent to a database.
+
+**One query from anywhere:**
+
+```sh
+cnotes sql shop-db -- "select name, city from customers where city = 'Chicago'"
+cnotes sql shop-db --save -- "select status, count(*) from orders group by status"
+cnotes sql shop-db --xlsx orders.xlsx -- "select * from orders"
+```
+
+`--save` adds the query and its rows (a Markdown table, 200 rows at most)
+to the database's note under the time; take care what you keep there, as a
+note is plain text. `--json`, `--csv` and `--xlsx` are for scripts and
+spreadsheets. Inside cnotes, `:sql shop-db -- ...` takes the SQL as typed.
+
+**The schema as notes.** `cnotes import schema shop-db` makes a note per
+table in `databases/shop-db/`: its columns, types and keys, and each
+foreign key a link to the table it points to, so a table's Backlinks are
+the tables that refer to it. Write your own notes about a table below its
+block: an import again rewrites only what is between its marks, and says
+which tables are gone.
+
+**When the schema changes.** `snapshot: schema` in a database's note (or
+`tables`, the columns alone) makes `cnotes snapshot` keep its schema
+whenever it changes: `pg_dump --schema-only` for PostgreSQL, `.schema` for
+SQLite, the columns for MySQL and SQL Server. `cnotes snapshot-diff
+shop-db schema` shows what a migration did, and `--with staging-db`
+compares production's with staging's.
+
+> **Practice it:** lessons 31 to 33 (`cnotes tutorial --lesson 31`).
 
 ### Runbooks, step by step
 

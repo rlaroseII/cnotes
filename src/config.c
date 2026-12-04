@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "hosts.h"
 #include "json.h"
 #include "tasks.h"
 #include "util.h"
@@ -36,7 +37,7 @@ void settings_defaults(Settings *s)
     s->auto_reload = 1;
     COPY(s->ssh_folder, "hosts");
     COPY(s->ssh_command, "ssh");
-    s->protocols = 0x1f;                    /* ssh, telnet, serial, rdp, vnc */
+    s->protocols = PROTO_ALL;               /* ssh, telnet, ..., the databases' */
     COPY(s->daily_format, "YYYY-MM-DD");
     COPY(s->template_folder, "templates");
     COPY(s->ticket_folder, "tickets");
@@ -186,11 +187,7 @@ static int set_key(Settings *s, const char *k, const char *v)
         int mask = 0;
         char *words = xstrdup(v);
         for (char *t = strtok(words, " ,\t"); t; t = strtok(NULL, " ,\t")) {
-            static const char *const names[] = { "ssh", "telnet", "serial", "rdp", "vnc" };
-            int found = -1;
-            for (int i = 0; i < 5; i++)
-                if (!strcmp(t, names[i]))
-                    found = i;
+            int found = hosts_proto_parse(t);
             if (found < 0) {
                 free(words);
                 return -12;
@@ -447,8 +444,8 @@ static int read_settings_file(Settings *s, const char *path, int must, char *key
             snprintf(err, errlen, "%s:%d: %s must be trash or permanent", path, line, k);
             rc = -1;
         } else if (r == -12) {
-            snprintf(err, errlen, "%s:%d: protocols lists some of: ssh, telnet, serial, rdp, vnc",
-                     path, line);
+            snprintf(err, errlen, "%s:%d: protocols lists some of: %s", path, line,
+                     hosts_proto_list());
             rc = -1;
         } else if (r == -10 && !strcmp(k, "backup_profile")) {
             snprintf(err, errlen, "%s:%d: backup_profile is NAME: COMMAND "

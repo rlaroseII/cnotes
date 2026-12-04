@@ -38,6 +38,9 @@ typedef struct {
     const char *xlsx;       /* --xlsx FILE: the output as an Excel workbook */
     const char *from, *to;  /* --from, --to DATE: the timesheet's and report's days */
     int replace;            /* --replace: import changes values that differ too */
+    int write;              /* --write: sql may change data */
+    int save;               /* --save: sql keeps its rows in the note */
+    const char *with;       /* --with HOST: snapshot-diff against another host's */
 } Ctx;
 
 typedef int (*CmdFn)(const Ctx *c, const Vault *v);
@@ -70,6 +73,17 @@ int cmd_timesheet(const Ctx *c, const Vault *v);
 int cmd_table(const Ctx *c, const Vault *v);
 /* subnet --xlsx FILE (no vault). */
 int xlsx_subnet(int argc, char **argv, int split, const char *path);
+
+/* cli_db.c */
+int cmd_sql(const Ctx *c, const Vault *v);
+int cmd_import_schema(const Ctx *c, const Vault *v);
+/* A database note's snapshot `name` (schema, tables): its client's command
+ * in argv. 0; 1 if `n` is not a database's note; -1 with why. */
+int db_snapshot_argv(const Note *n, const char *name, const char *root, StrVec *argv,
+                     char *why, size_t wl);
+/* Runs argv with no terminal for up to `timeout` seconds; stdout and stderr
+ * apart. Its exit status, -2 if it took too long, -1 if it could not run. */
+int db_run(char *const argv[], int timeout, Buf *out, Buf *errs);
 
 /* cli_work.c */
 int cmd_log(const Ctx *c, const Vault *v);

@@ -4,6 +4,39 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added (databases)
+- Database sessions: `protocol: postgres`, `mysql`, `mssql`, `mongo`, `redis`
+  or `sqlite` (`file:`), with `host`, `port`, `user` and `database`. `C`
+  opens psql, mysql or mariadb, sqlcmd, mongosh, redis-cli or sqlite3 in
+  tmux beside the note. `n` in Sessions takes `postgres://user@host:5432/db`
+  (and mysql://, mssql://, mongodb://, redis://) and `sqlite:FILE`. Status
+  checks their ports; scan names them and `--add` makes database notes when
+  nothing else answers. Passwords stay where the clients keep them.
+- Read-only by default: a database's note is read-only unless it says
+  `readonly: off`. cnotes refuses SQL that changes data, and the client is
+  told too (a read-only transaction for psql and MySQL, `sqlite3 -readonly`,
+  `sqlcmd -K ReadOnly`).
+- Beside a database, `!` sends ```` ```sql ```` blocks (`:runbook` steps
+  through them); SQL that changes data asks for a capital `Y`. A shell block
+  is not sent to a database, and a SQL block is not run as shell.
+- `cnotes sql HOST -- QUERY`: through the client, with no terminal and a
+  timeout; aligned rows, `--json`, `--csv`, `--xlsx`; `--save` keeps the
+  query and its rows in the note; `--write` for changes on a note that
+  allows them. `:sql` in cnotes takes the SQL as typed.
+- `cnotes import schema HOST`: a note per table in `databases/HOST/`, its
+  columns and keys, each foreign key a link (so backlinks are the tables
+  that refer to it); an import again keeps one's own notes.
+- Schema snapshots: `snapshot: schema` (pg_dump --schema-only, sqlite's
+  .schema, the columns for MySQL and SQL Server) or `tables`; and
+  `snapshot-diff HOST NAME --with OTHER`, production against staging.
+- Tutorial: a section, *Databases* (lessons 31 to 33), on a practice SQLite
+  shop. The progress file keeps up to 64 lessons.
+
+### Fixed
+- `!` dropped the `;` at the end of a line it sent to a session (tmux
+  takes a final `;` for its own): SQL statements and shell lines ending in
+  `;` arrive whole now.
+
 ### Added (spreadsheets and reports)
 - `--xlsx FILE` on every command with `--json`: the output as an Excel
   workbook, written by cnotes itself (no library): a bold header that stays

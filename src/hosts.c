@@ -50,7 +50,31 @@ long hosts_find(const Vault *v, const char *folder, const char *name)
     return found;
 }
 
-static const char *const PROTO_NAMES[PROTO_COUNT] = { "ssh", "telnet", "serial", "rdp", "vnc" };
+static const char *const PROTO_NAMES[PROTO_COUNT] = { "ssh", "telnet", "serial", "rdp", "vnc",
+    "postgres", "mysql", "mssql", "mongo", "redis", "sqlite" };
+
+int hosts_proto_is_db(int proto)
+{
+    return proto >= PROTO_POSTGRES && proto <= PROTO_SQLITE;
+}
+
+int hosts_proto_is_sql(int proto)
+{
+    return proto == PROTO_POSTGRES || proto == PROTO_MYSQL || proto == PROTO_MSSQL ||
+           proto == PROTO_SQLITE;
+}
+
+int hosts_default_port(int proto)
+{
+    static const int ports[PROTO_COUNT] = { 22, 23, 0, 3389, 5900, 5432, 3306, 1433, 27017,
+                                            6379, 0 };
+    return proto >= 0 && proto < PROTO_COUNT ? ports[proto] : 22;
+}
+
+const char *hosts_proto_list(void)
+{
+    return "ssh, telnet, serial, rdp, vnc, postgres, mysql, mssql, mongo, redis, sqlite";
+}
 
 const char *hosts_proto_name(int proto)
 {
@@ -62,6 +86,14 @@ int hosts_proto_parse(const char *s)
     for (int i = 0; i < PROTO_COUNT; i++)
         if (str_ieq(s, PROTO_NAMES[i]))
             return i;
+    static const struct { const char *name; int proto; } alias[] = {
+        { "postgresql", PROTO_POSTGRES }, { "pg", PROTO_POSTGRES },
+        { "mariadb", PROTO_MYSQL }, { "sqlserver", PROTO_MSSQL },
+        { "mongodb", PROTO_MONGO }, { "sqlite3", PROTO_SQLITE },
+    };
+    for (size_t i = 0; i < sizeof alias / sizeof alias[0]; i++)
+        if (str_ieq(s, alias[i].name))
+            return alias[i].proto;
     return -1;
 }
 
@@ -176,9 +208,39 @@ int hosts_session(const Note *n, const char *name, HostSession *s, char *err, si
     const char *proto = one_value(n, "protocol");
     s->proto = *proto ? hosts_proto_parse(proto) : PROTO_SSH;
     if (s->proto < 0) {
-        snprintf(err, errlen, "%s: protocol '%s' is not ssh, telnet, serial, rdp or vnc",
-                 n->rel, proto);
+        snprintf(err, errlen, "%s: protocol '%s' is not one of %s", n->rel, proto,
+                 hosts_proto_list());
         return -1;
+    }
+    if (hosts_proto_is_db(s->proto)) {      /* read-only unless the note says not */
+        const char *ro = one_value(n, "readonly"), *db = one_value(n, "database");
+        s->readonly = 1;
+        if (*ro && (str_ieq(ro, "no") || str_ieq(ro, "false") || str_ieq(ro, "off")))
+            s->readonly = 0;
+        else if (*ro && !str_ieq(ro, "yes") && !str_ieq(ro, "true") && !str_ieq(ro, "on")) {
+            snprintf(err, errlen, "%s: readonly '%s' is not on or off", n->rel, ro);
+            return -1;
+        }
+        if (*db && (strlen(db) >= sizeof s->database || !name_ok(db, strlen(db), 127, 0) ||
+                    strchr(db, '$'))) {
+            snprintf(err, errlen, "%s: database '%s' is not a database's name (letters, "
+                     "digits, . _ -)", n->rel, db);
+            return -1;
+        }
+        snprintf(s->database, sizeof s->database, "%s", db);
+    }
+    if (s->proto == PROTO_SQLITE) {         /* a file, not a host */
+        const char *f = *one_value(n, "file") ? one_value(n, "file") : one_value(n, "host");
+        int bad = !*f || *f == '-' || strlen(f) >= sizeof s->file;
+        for (const unsigned char *k = (const unsigned char *)f; *k && !bad; k++)
+            bad = *k < 0x20 || *k == 0x7f;
+        if (bad) {
+            snprintf(err, errlen, "%s: a sqlite session needs file: (the database file, as "
+                     "files/shop.db or /var/lib/app/app.db)", n->rel);
+            return -1;
+        }
+        snprintf(s->file, sizeof s->file, "%s", f);
+        return 0;
     }
     if (s->proto == PROTO_SERIAL) {
         const char *dev = one_value(n, "device"), *baud = one_value(n, "baud");
@@ -221,6 +283,11 @@ int hosts_session(const Note *n, const char *name, HostSession *s, char *err, si
     if (s->proto != PROTO_SSH) {            /* the rest are ssh's */
         if (s->proto == PROTO_VNC)
             s->user[0] = '\0';                /* (VNC has no user) */
+        if (s->proto == PROTO_REDIS && s->database[0] &&
+            strspn(s->database, "0123456789") != strlen(s->database)) {
+            snprintf(err, errlen, "%s: a redis database is a number (database: 0)", n->rel);
+            return -1;
+        }
         snprintf(s->target, sizeof s->target, "%s", s->host);
         return 0;
     }
@@ -259,6 +326,15 @@ static void push2(StrVec *v, const char *a, const char *b)
     sv_push(v, xstrdup(b));
 }
 
+void hosts_session_root(HostSession *s, const char *root)
+{
+    if (s->proto != PROTO_SQLITE || !s->file[0] || s->file[0] == '/' || !root)
+        return;
+    char full[sizeof s->file];
+    if (snprintf(full, sizeof full, "%s/%s", root, s->file) < (int)sizeof full)
+        memcpy(s->file, full, sizeof full);
+}
+
 void hosts_session_args(const HostSession *s, StrVec *out)
 {
     if (s->port[0])
@@ -284,7 +360,7 @@ void hosts_sftp_args(const HostSession *s, StrVec *out)
 }
 
 /* Is `prog` (a name, or a path) a program that can be run? */
-static int installed(const char *prog)
+int hosts_installed(const char *prog)
 {
     if (strchr(prog, '/'))
         return access(prog, X_OK) == 0;
@@ -310,19 +386,31 @@ static const char *const TOOLS[PROTO_COUNT][7] = {
     [PROTO_RDP] = { "xfreerdp3", "xfreerdp", "sdl-freerdp3", "wlfreerdp3", "wlfreerdp",
                     "remmina", NULL },
     [PROTO_VNC] = { "vncviewer", "remmina", NULL },
+    [PROTO_POSTGRES] = { "psql", NULL },
+    [PROTO_MYSQL] = { "mysql", "mariadb", NULL },
+    [PROTO_MSSQL] = { "sqlcmd", NULL },
+    [PROTO_MONGO] = { "mongosh", "mongo", NULL },
+    [PROTO_REDIS] = { "redis-cli", "valkey-cli", NULL },
+    [PROTO_SQLITE] = { "sqlite3", NULL },
 };
 static const char *const INSTALL[PROTO_COUNT] = {
     [PROTO_TELNET] = "telnet (sudo dnf install telnet, or apt install telnet)",
     [PROTO_SERIAL] = "picocom (sudo dnf install picocom, or apt install picocom)",
     [PROTO_RDP] = "FreeRDP (sudo dnf install freerdp, or apt install freerdp3-x11)",
     [PROTO_VNC] = "a VNC viewer (sudo dnf install tigervnc, or apt install tigervnc-viewer)",
+    [PROTO_POSTGRES] = "psql (sudo dnf install postgresql, or apt install postgresql-client)",
+    [PROTO_MYSQL] = "mysql (sudo dnf install mariadb, or apt install mariadb-client)",
+    [PROTO_MSSQL] = "sqlcmd (Microsoft's mssql-tools18 package)",
+    [PROTO_MONGO] = "mongosh (MongoDB's mongodb-mongosh package)",
+    [PROTO_REDIS] = "redis-cli (sudo dnf install redis, or apt install redis-tools)",
+    [PROTO_SQLITE] = "sqlite3 (sudo dnf install sqlite, or apt install sqlite3)",
 };
 
 int hosts_session_command(const HostSession *s, const char *tool, StrVec *out,
                           char *err, size_t errlen)
 {
     if (s->proto <= PROTO_SSH || s->proto >= PROTO_COUNT) {
-        snprintf(err, errlen, "not a telnet, serial, rdp or vnc session");
+        snprintf(err, errlen, "not a session cnotes runs by itself (ssh is)");
         return -1;
     }
     size_t start = out->len;
@@ -334,7 +422,7 @@ int hosts_session_command(const HostSession *s, const char *tool, StrVec *out,
     }
     if (out->len == start) {
         for (int i = 0; TOOLS[s->proto][i]; i++)
-            if (installed(TOOLS[s->proto][i])) {
+            if (hosts_installed(TOOLS[s->proto][i])) {
                 sv_push(out, xstrdup(TOOLS[s->proto][i]));
                 break;
             }
@@ -392,8 +480,71 @@ int hosts_session_command(const HostSession *s, const char *tool, StrVec *out,
             sv_push(out, xstrdup(buf));
         }
         break;
+    default:                                /* a database's client */
+        hosts_db_args(s, out);
+        break;
     }
     return 0;
+}
+
+void hosts_db_args(const HostSession *s, StrVec *out)
+{
+    char buf[700];
+    switch (s->proto) {
+    case PROTO_POSTGRES:                    /* one conninfo: psql "host=... dbname=..." */
+        snprintf(buf, sizeof buf, "host=%s%s%s%s%s%s%s%s", s->host, s->port[0] ? " port=" : "",
+                 s->port, s->user[0] ? " user=" : "", s->user, s->database[0] ? " dbname=" : "",
+                 s->database, s->readonly ? " options='-c default_transaction_read_only=on'"
+                 : "");
+        sv_push(out, xstrdup(buf));
+        break;
+    case PROTO_MYSQL:
+        push2(out, "-h", s->host);
+        if (s->port[0])
+            push2(out, "-P", s->port);
+        if (s->user[0])
+            push2(out, "-u", s->user);
+        if (s->readonly) {                  /* (a transaction that cannot write) */
+            sv_push(out, xstrdup("--init-command=SET SESSION TRANSACTION READ ONLY"));
+            sv_push(out, xstrdup("--safe-updates"));
+        }
+        if (s->database[0])
+            sv_push(out, xstrdup(s->database));
+        break;
+    case PROTO_MSSQL:
+        snprintf(buf, sizeof buf, "%s%s%s", s->host, s->port[0] ? "," : "", s->port);
+        push2(out, "-S", buf);
+        if (s->user[0])
+            push2(out, "-U", s->user);
+        if (s->database[0])
+            push2(out, "-d", s->database);
+        if (s->readonly)
+            push2(out, "-K", "ReadOnly");   /* (to a readable replica; a login decides) */
+        break;
+    case PROTO_MONGO:
+        push2(out, "--host", s->host);
+        if (s->port[0])
+            push2(out, "--port", s->port);
+        if (s->user[0])
+            push2(out, "--username", s->user);
+        if (s->database[0])
+            sv_push(out, xstrdup(s->database));
+        break;
+    case PROTO_REDIS:
+        push2(out, "-h", s->host);
+        if (s->port[0])
+            push2(out, "-p", s->port);
+        if (s->user[0])
+            push2(out, "--user", s->user);
+        if (s->database[0])
+            push2(out, "-n", s->database);
+        break;
+    case PROTO_SQLITE:
+        if (s->readonly)
+            sv_push(out, xstrdup("-readonly"));
+        sv_push(out, xstrdup(s->file));
+        break;
+    }
 }
 
 void hosts_session_where(const HostSession *s, char *out, size_t n)
@@ -406,10 +557,14 @@ void hosts_session_where(const HostSession *s, char *out, size_t n)
         snprintf(out, n, "%s%s%s%s%s%s", s->target, s->port[0] ? ":" : "", s->port,
                  s->jump[0] ? " via " : "", s->jump, s->x11 ? " (X11)" : "");
         break;
+    case PROTO_SQLITE:
+        snprintf(out, n, "%s by sqlite%s", s->file, s->readonly ? " (read-only)" : "");
+        break;
     default:
-        snprintf(out, n, "%s%s%s%s%s by %s%s", s->user, s->user[0] ? "@" : "", s->host,
-                 s->port[0] ? ":" : "", s->port, hosts_proto_name(s->proto),
-                 s->proto == PROTO_TELNET ? " (unencrypted)" : "");
+        snprintf(out, n, "%s%s%s%s%s%s%s by %s%s%s", s->user, s->user[0] ? "@" : "", s->host,
+                 s->port[0] ? ":" : "", s->port, s->database[0] ? "/" : "", s->database,
+                 hosts_proto_name(s->proto), s->proto == PROTO_TELNET ? " (unencrypted)" : "",
+                 hosts_proto_is_db(s->proto) && s->readonly ? " (read-only)" : "");
     }
 }
 
@@ -426,6 +581,8 @@ int hosts_parse_new(const char *in, NewSession *ns, char *err, size_t errlen)
     /* where the session part starts: serial:..., scheme://..., or after the
      * last '/' (what comes before is the folder) */
     char *spec = strstr(buf, "serial:"), *scheme_end = strstr(buf, "://");
+    if (!spec && !scheme_end)
+        spec = strstr(buf, "sqlite:");
     if (!spec && scheme_end) {
         spec = scheme_end;
         while (spec > buf && isalpha((unsigned char)spec[-1]))
@@ -476,16 +633,50 @@ int hosts_parse_new(const char *in, NewSession *ns, char *err, size_t errlen)
         snprintf(ns->name, sizeof ns->name, "%s", base + 1);
         return 0;
     }
+    if (!strncmp(spec, "sqlite:", 7)) {     /* a database file */
+        ns->proto = PROTO_SQLITE;
+        const char *f = spec + 7;
+        if (!strncmp(f, "//", 2))
+            f += 2;                         /* sqlite:///var/db/app.db, as a URL */
+        int bad = !*f || *f == '-' || strlen(f) >= sizeof ns->file;
+        for (const unsigned char *k = (const unsigned char *)f; *k && !bad; k++)
+            bad = *k < 0x20 || *k == 0x7f || *k == '"' || *k == '\\';
+        if (bad) {
+            snprintf(err, errlen, "'%s' is not a database file (sqlite:files/shop.db)", f);
+            return -1;
+        }
+        snprintf(ns->file, sizeof ns->file, "%s", f);
+        const char *base = strrchr(f, '/');
+        base = base ? base + 1 : f;
+        size_t l = strcspn(base, ".");
+        if (!name_ok(base, l, 200, 0)) {
+            snprintf(err, errlen, "'%s': its name cannot be a note's (letters, digits, . _ -)",
+                     base);
+            return -1;
+        }
+        snprintf(ns->name, sizeof ns->name, "%.*s", (int)l, base);
+        return 0;
+    }
     char *t = spec, *se = strstr(spec, "://");
     ns->proto = PROTO_SSH;
     if (se) {
         *se = '\0';
         ns->proto = hosts_proto_parse(spec);
-        if (ns->proto < 0 || ns->proto == PROTO_SERIAL) {
-            snprintf(err, errlen, "'%s' is not ssh, telnet, rdp or vnc", spec);
+        if (ns->proto < 0 || ns->proto == PROTO_SERIAL || ns->proto == PROTO_SQLITE) {
+            snprintf(err, errlen, "'%s' is not ssh, telnet, rdp, vnc, postgres, mysql, mssql, "
+                     "mongodb or redis", spec);
             return -1;
         }
         t = se + 3;
+        char *db = hosts_proto_is_db(ns->proto) ? strchr(t, '/') : NULL;
+        if (db) {                           /* postgres://db01/shop: the database */
+            *db++ = '\0';
+            if (*db && (!name_ok(db, strlen(db), 127, 0) || strlen(db) >= sizeof ns->database)) {
+                snprintf(err, errlen, "'%s' is not a database's name", db);
+                return -1;
+            }
+            snprintf(ns->database, sizeof ns->database, "%s", db);
+        }
     }
     char *colon = strrchr(t, ':');          /* host:2222 (not an IPv6 address) */
     if (colon && colon[1] && strspn(colon + 1, "0123456789") == strlen(colon + 1) &&

@@ -25,6 +25,7 @@
 #include "recur.h"
 #include "search.h"
 #include "xlsx.h"
+#include "dbs.h"
 
 static int fails, passes;
 
@@ -2521,6 +2522,118 @@ static void test_xlsx(void)
     inv_import_free(&s);
 }
 
+static void test_dbs(void)
+{
+    char verb[40];
+    static const char *const reads[] = {
+        "select 1", "  SELECT name FROM t WHERE x = 'delete'", "with a as (select 1) select * from a",
+        "-- update t\nselect 1", "/* drop */ select 2;", "show tables", "describe t",
+        "explain select 1", "pragma table_info(t)", "values (1)", "select 1; select 2;",
+        "(select 1) union (select 2)", "select \"update\" from t", "select replace(a, 'x', 'y') from t",
+        "select created_at, updated_by from t", "", NULL };
+    for (size_t i = 0; reads[i]; i++)
+        CHECK(db_sql_reads(reads[i], verb, sizeof verb), "sql reads: %s", reads[i]);
+    static const char *const writes[][2] = {
+        { "delete from t", "delete" }, { "UPDATE t SET a = 1", "UPDATE" },
+        { "select 1; drop table t", "drop" }, { "with x as (delete from t returning *) select * from x", "delete" },
+        { "select * into t2 from t", "into" }, { "explain analyze delete from t", "analyze" },
+        { "pragma journal_mode = wal", "pragma" }, { "select * from t for update", "update" },
+        { "insert into t values (';')", "insert" }, { "vacuum", "vacuum" }, { "attach 'x' as y", "attach" },
+        { "begin; update t set a = 1; commit", "begin" }, { "/* hi */ truncate t", "truncate" },
+        { "select 1 /* ; */ ; delete from t", "delete" }, { "call p()", "call" },
+        { "select 1 --1; delete from t", "delete" },
+    };
+    for (size_t i = 0; i < sizeof writes / sizeof writes[0]; i++)
+        CHECK(!db_sql_reads(writes[i][0], verb, sizeof verb) && !strcmp(verb, writes[i][1]),
+              "sql writes: %s (verb %s)", writes[i][0], verb);
+
+    StrVec *rows;
+    size_t n = db_parse(DBF_CSV, "a,b\n1,\"x, \"\"y\"\"\nz\"\n2,\n", &rows);
+    CHECK(n == 3 && !strcmp(rows[1].items[1], "x, \"y\"\nz") && rows[2].len == 2 &&
+          !rows[2].items[1][0], "db: CSV, quotes and a line break in a field, an empty last one");
+    db_rows_free(rows, n);
+    n = db_parse(DBF_TSV, "id\tnote\n1\ta\\tb\\nc\\\\d\n2\tNULL\n", &rows);
+    CHECK(n == 3 && !strcmp(rows[1].items[1], "a\tb\nc\\d") && !strcmp(rows[2].items[1], "NULL"),
+          "db: mysql's batch output unescaped");
+    db_rows_free(rows, n);
+    n = db_parse(DBF_MSSQL, "id\tname\n--\t----\n1\tAnn\n\n", &rows);
+    CHECK(n == 2 && !strcmp(rows[0].items[1], "name") && !strcmp(rows[1].items[1], "Ann"),
+          "db: sqlcmd's dashes and blank lines left out");
+    db_rows_free(rows, n);
+    n = db_parse(DBF_CSV, "", &rows);
+    CHECK(n == 0, "db: no output, no rows");
+    db_rows_free(rows, n);
+
+    n = db_parse(DBF_CSV, "k,v\na|b,c\nd,e\n", &rows);
+    Buf md = {0};
+    db_markdown(&md, rows, n, 1);
+    CHECK(md.s && !strcmp(md.s, "| k | v |\n|---|---|\n| a\\|b | c |\n\n(1 more row not kept here)\n"),
+          "db: a Markdown table, | escaped, the rest counted: %s", md.s ? md.s : "");
+    buf_free(&md);
+    db_rows_free(rows, n);
+
+    StrVec *cols, *fks;
+    size_t nc = db_parse(DBF_CSV, "t,c,type,null,key\norders,id,int,NO,PRI\norders,cust,int,YES,\n"
+                                  "customers,id,int,NO,PRI\n", &cols);
+    size_t nf = db_parse(DBF_CSV, "t,c,rt,rc\norders,cust,customers,id\n", &fks);
+    Buf blk = {0};
+    db_table_block(&blk, "orders", cols + 1, nc - 1, fks + 1, nf - 1, "databases/shop");
+    CHECK(blk.s && strstr(blk.s, "| id | int | not null | primary |") &&
+          strstr(blk.s, "| cust | int |  | -> customers.id |") &&
+          strstr(blk.s, "- cust -> [[databases/shop/customers|customers]].id") &&
+          !strstr(blk.s, "| id | int | not null | primary |\n| id"),
+          "db: a table's block: columns, keys, links: %s", blk.s ? blk.s : "");
+    char *note = db_table_note("orders", "hosts/shop", "shop", blk.s);
+    CHECK(strstr(note, "table: \"orders\"\ndatabase: \"[[hosts/shop|shop]]\"\n---\n# orders\n") &&
+          strstr(note, "## Notes"), "db: a table's note");
+    char *edited = xstrdup(note);
+    Buf ed = {0};
+    buf_adds(&ed, "mine above\n");
+    buf_adds(&ed, edited);
+    buf_adds(&ed, "mine below\n");
+    Buf blk2 = {0};
+    buf_adds(&blk2, DB_MARK_START "\nnew\n" DB_MARK_END "\n");
+    char *m = db_table_merge(ed.s, blk2.s);
+    CHECK(strstr(m, "mine above\n") && strstr(m, "mine below\n") && strstr(m, "\nnew\n") &&
+          !strstr(m, "| cust |"), "db: an import again: the block replaced, the rest kept");
+    free(m);
+    m = db_table_merge("no marks\n", blk2.s);
+    CHECK(!strncmp(m, "no marks\n\n" DB_MARK_START, 10 + strlen(DB_MARK_START)),
+          "db: no marks: the block added at the end");
+    free(m);
+    buf_free(&blk2);
+    buf_free(&ed);
+    free(edited);
+    free(note);
+    buf_free(&blk);
+    db_rows_free(cols, nc);
+    db_rows_free(fks, nf);
+
+    /* sessions */
+    CHECK(hosts_proto_parse("postgresql") == PROTO_POSTGRES && hosts_proto_parse("MariaDB") ==
+          PROTO_MYSQL && hosts_proto_parse("sqlserver") == PROTO_MSSQL &&
+          hosts_proto_parse("mongodb") == PROTO_MONGO && hosts_proto_parse("nope") < 0,
+          "protocols: the databases' names and their other names");
+    CHECK(hosts_default_port(PROTO_POSTGRES) == 5432 && hosts_default_port(PROTO_SQLITE) == 0 &&
+          hosts_default_port(PROTO_REDIS) == 6379, "protocols: default ports");
+    NewSession ns;
+    char err[300];
+    CHECK(hosts_parse_new("prod/postgres://ann@db01:5433/shop", &ns, err, sizeof err) == 0 &&
+          ns.proto == PROTO_POSTGRES && !strcmp(ns.folder, "prod") && !strcmp(ns.name, "db01") &&
+          !strcmp(ns.port, "5433") && !strcmp(ns.database, "shop") &&
+          !strcmp(ns.target, "ann@db01"), "new session: postgres://user@host:port/db (%s)", err);
+    CHECK(hosts_parse_new("sqlite:files/shop.db", &ns, err, sizeof err) == 0 &&
+          ns.proto == PROTO_SQLITE && !strcmp(ns.file, "files/shop.db") &&
+          !strcmp(ns.name, "shop"), "new session: sqlite:FILE");
+    CHECK(hosts_parse_new("sqlite:///var/db/app.db", &ns, err, sizeof err) == 0 &&
+          !strcmp(ns.file, "/var/db/app.db") && !strcmp(ns.name, "app"),
+          "new session: sqlite:///path, as a URL");
+    CHECK(hosts_parse_new("mysql://db02/shop;drop", &ns, err, sizeof err) == -1 &&
+          hosts_parse_new("sqlite:-x.db", &ns, err, sizeof err) == -1 &&
+          hosts_parse_new("sqlite:", &ns, err, sizeof err) == -1,
+          "new session: a database or file name that is not one: refused");
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -2549,6 +2662,7 @@ int main(void)
     test_worklog();
     test_certs();
     test_xlsx();
+    test_dbs();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

@@ -315,6 +315,11 @@ static int dispatch_key(App *a, int ch)
         runbook_key(a, ch);
         break;
     case MODE_RUN:
+        if (a->run_writes[0] && ch == 'y') {    /* (SQL that changes data: Y) */
+            snprintf(a->msg, sizeof a->msg, "it changes data (%s): Y (capital) sends it, any "
+                     "other key cancels", a->run_writes);
+            break;
+        }
         a->mode = MODE_NORMAL;
         if (ch == 'y' || ch == 'Y')
             run_commands(a);

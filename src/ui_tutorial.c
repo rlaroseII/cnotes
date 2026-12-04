@@ -264,6 +264,20 @@ KEY_STEP(x_vlans,    has_file(a, "vlans.xlsx") && out_has(a, "Switch ports"))
 KEY_STEP(x_report,   has_file(a, "report.xlsx") && out_has(a, "Summary"))
 KEY_STEP(o_timesheet, out_has(a, "log line"))
 
+/* databases */
+KEY_STEP(d_on_shop,  normal(a) && on_note(a, "hosts/shop-db.md"))
+KEY_STEP(d_rows,     out_has(a, "Ann Lee"))
+KEY_STEP(d_saved,    file_has(a, "hosts/shop-db.md", "| status |"))
+KEY_STEP(d_refused,  strstr(a->msg, "read-only") != NULL || out_has(a, "read-only"))
+KEY_STEP(d_tables,   has_file(a, "databases/shop-db/orders.md"))
+KEY_STEP(d_on_cust,  normal(a) && on_note(a, "databases/shop-db/customers.md"))
+KEY_STEP(d_backs,    normal(a) && a->focus == FOCUS_BACK &&
+                     on_note(a, "databases/shop-db/customers.md"))
+KEY_STEP(d_altered,  strstr(a->msg, "0 rows") != NULL || out_has(a, "0 rows"))
+KEY_STEP(d_changed,  out_has(a, "schema changed"))
+KEY_STEP(d_phone,    out_has(a, "phone"))
+KEY_STEP(d_reimport, file_has(a, "databases/shop-db/customers.md", "| phone |"))
+
 /* --- the lessons --------------------------------------------------------- */
 
 /* What each step says. `key` marks what to press or type: drawn
@@ -736,6 +750,59 @@ static const Step L30[] = {
       "--xlsx ~/reports/week.xlsx`.", NULL, 0, NULL, 0, NULL },
 };
 
+static const char *const R31[] = { "hosts/shop-db.md", "hosts/shop-db-admin.md",
+                                   "files/shop.db", NULL };
+static const Step L31[] = {
+    { "A database has a host note too: protocol: postgres, mysql, mssql, mongo, redis or "
+      "sqlite, its host, port and database. The password stays where its client keeps it "
+      "(~/.pgpass, ~/.my.cnf), never in a note. This lesson's is a SQLite file.", NULL, 0,
+      NULL, 0, NULL },
+    { "Go to shop-db (`o`, `shop-db`, `Enter`): protocol: sqlite, file: files/shop.db.",
+      d_on_shop, 0, "shop-db", PL, MOVE " o Ctrl-P" },
+    { "`C` would open sqlite3 beside it, as ssh opens, and `!` would send its ```sql blocks "
+      "there. For one query, `:sql`: press `:`, type `sql shop-db -- select name, city from "
+      "customers`, `Enter`.", d_rows, 0, NULL, 0, ":" },
+    { "The rows. `q`, then keep a result in the note: `:sql shop-db --save -- select status, "
+      "count(*) from orders group by status`.", d_saved, 2, NULL, 0, ":" },
+    { "The query and its rows are at the end of shop-db's note, with the time. `q`, then "
+      "try to change something: `:sql shop-db -- delete from orders`.", d_refused, 2, NULL, 0,
+      ":" },
+    { "Refused: a database's note is read-only unless it says readonly: off, and the client "
+      "is told so too. shop-db-admin is the same file with readonly: off, and even there a "
+      "change needs --write. Press `Enter`.", NULL, 0, NULL, 0, NULL },
+};
+
+static const char *const R32[] = { "databases/", NULL };
+static const Step L32[] = {
+    { "import schema makes a note per table: its columns, and each foreign key a link, so a "
+      "table's backlinks are the tables that point to it.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `import schema shop-db`, press `Enter`.", d_tables, 2, NULL, 0, ":" },
+    { "Four tables, in databases/shop-db/. `q`, then go to customers (`o`, `customers`, "
+      "`Enter`).", d_on_cust, 0, "customers", PL, "q o Ctrl-P " MOVE },
+    { "Its columns. `Tab` until the Backlinks pane has the bar.", d_backs, 0, NULL, PB,
+      "Tab Shift-Tab" },
+    { "orders points to customers (customer_id). Write your own notes under ## Notes: an "
+      "import again rewrites only what is between its marks. Press `Enter`.", NULL, 0, NULL,
+      0, NULL },
+};
+
+static const char *const R33[] = { "files/shop.db", "hosts/snapshots/shop-db/", NULL };
+static const Step L33[] = {
+    { "A schema snapshot keeps the schema whenever it changes: what a migration did, and "
+      "when; and --with compares production's with staging's. shop-db's note says snapshot: "
+      "schema.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `snapshot shop-db`, press `Enter`.", o_kept, 0, NULL, 0, ":" },
+    { "Kept. `q`, then a migration, on the admin note: `:sql shop-db-admin --write -- alter "
+      "table customers add column phone text`.", d_altered, 2, NULL, 0, ":" },
+    { "Done (no rows: it changed the schema). Now `:snapshot shop-db` again.", d_changed, 0,
+      NULL, 0, ":" },
+    { "`q`, then what changed: `:snapshot-diff shop-db schema`.", d_phone, 0, NULL, 0, ":" },
+    { "The new column. `q`, then `:import schema shop-db`: the customers note gets it, your "
+      "notes in it stay.", d_reimport, 2, NULL, 0, ":" },
+    { "From cron, cnotes snapshot all each night tells you when a schema changed. `q`, then "
+      "press `Enter`.", NULL, 0, NULL, 0, NULL },
+};
+
 /* --- what the lessons need made, or running ------------------------------- */
 
 static void write_if_missing(App *a, const char *rel, const char *text)
@@ -771,6 +838,36 @@ static void prep_lab(App *a)
     hosts_run_all(argv, &out);
     buf_free(&out);
     free(exe);
+}
+
+static pid_t env_spawn(char *const argv[], int in, int wait);
+
+/* The practice shop: its notes, and its database made from files/shop.sql. */
+static void prep_shop(App *a)
+{
+    write_if_missing(a, "hosts/shop-db.md",
+                     "---\nprotocol: sqlite\nfile: files/shop.db\nsnapshot: schema\n---\n"
+                     "# shop-db\n\nThe practice shop's database. Read-only: a database's note "
+                     "is, unless it says readonly: off.\n\n```sql\nselect count(*) from "
+                     "orders;\n```\n");
+    write_if_missing(a, "hosts/shop-db-admin.md",
+                     "---\nprotocol: sqlite\nfile: files/shop.db\nreadonly: off\n---\n"
+                     "# shop-db-admin\n\nThe same database, for changes (--write).\n");
+    if (has_file(a, "files/shop.db"))
+        return;
+    Buf sql = {0}, db = {0};
+    buf_adds(&sql, a->root);
+    buf_adds(&sql, "/files/shop.sql");
+    buf_adds(&db, a->root);
+    buf_adds(&db, "/files/shop.db");
+    int in = open(sql.s, O_RDONLY);
+    if (in >= 0) {
+        char *argv[] = { (char[]){ "sqlite3" }, db.s, NULL };
+        env_spawn(argv, in, 1);
+        close(in);
+    }
+    buf_free(&sql);
+    buf_free(&db);
 }
 
 static void prep_tls(App *a)
@@ -849,8 +946,15 @@ static const Lesson LESSONS[] = {
           ENV_NONE, prep_lab, "`:import csv --replace`, `--dry-run`, the round trip", L29),
     ADMIN(NULL, "Tables, reports, timesheets", "Guide/15 Notes while you SSH.md", NULL, R30,
           ENV_NONE, prep_lab, "`:table`, `:report --xlsx`, `:timesheet`", L30),
+    ADMIN("Databases", "A database's note", "Guide/15 Notes while you SSH.md", "sqlite3", R31,
+          ENV_NONE, prep_shop, "database notes, `:sql`, `--save`, read-only", L31),
+    ADMIN(NULL, "Tables as notes", "Guide/15 Notes while you SSH.md", "sqlite3", R32, ENV_NONE,
+          prep_shop, "`:import schema`, foreign keys as links", L32),
+    ADMIN(NULL, "When the schema changes", "Guide/15 Notes while you SSH.md", "sqlite3", R33,
+          ENV_NONE, prep_shop, "`:snapshot` of a schema, `--write`, `:snapshot-diff`", L33),
 };
 #define NLESSONS ((int)(sizeof LESSONS / sizeof LESSONS[0]))
+_Static_assert(sizeof LESSONS / sizeof LESSONS[0] <= 64, "the done mask is 64 bits");
 
 /* --- the tutorial's state ------------------------------------------------ */
 
@@ -1132,7 +1236,7 @@ static void advance(void)
     if (T.p.step < l->nsteps)
         T.p.step++;
     if (T.p.step >= l->nsteps)
-        T.p.done |= 1u << T.p.lesson;
+        T.p.done |= 1ull << T.p.lesson;
     save();
 }
 
@@ -1190,6 +1294,8 @@ static void install_needs(void)
             if (strstr(needs[i]->progs, l->needs))
                 pkg = needs[i]->pkg[pm];
     }
+    if (!pkg && !strcmp(l->needs, "sqlite3"))   /* (Debian's name is the program's) */
+        pkg = pm == PM_APT ? "sqlite3" : "sqlite";
     if (!pkg && pm != PM_NONE)
         pkg = l->needs;                     /* (no feature of setup's: openssl is openssl) */
     StrVec argv = {0};
@@ -1651,7 +1757,7 @@ static void draw_menu_t(int rows, int cols)
         return;
     int y = (rows - h) / 2, x = (cols - w) / 2, done = 0;
     for (int i = 0; i < NLESSONS; i++)
-        done += !!(T.p.done & (1u << i));
+        done += !!(T.p.done & (1ull << i));
     char title[80];
     snprintf(title, sizeof title, " Tutorial: Ctrl-T \xC2\xB7 %d of %d done ", done, NLESSONS);
     if (g_color)
@@ -1672,7 +1778,7 @@ static void draw_menu_t(int rows, int cols)
             attrset(A_NORMAL);
             continue;
         }
-        snprintf(line, sizeof line, " %s%s%2d. %s", T.p.done & (1u << i) ? "\xE2\x9C\x93" : " ",
+        snprintf(line, sizeof line, " %s%s%2d. %s", T.p.done & (1ull << i) ? "\xE2\x9C\x93" : " ",
                  i == T.p.lesson ? "\xE2\x96\xB8" : " ", i + 1, LESSONS[i].title);
         if (i == T.msel)
             attron(A_REVERSE);

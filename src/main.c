@@ -58,9 +58,12 @@ static void usage(FILE *f)
           "  ssh [HOST [ssh args]]     SSH to HOST in tmux with its note beside it (a dated\n"
           "                            entry per visit); no HOST: list known hosts.\n"
           "                            --record keeps the session, --no-record doesn't.\n"
-          "                            A note's protocol: ssh, telnet, serial, rdp, vnc\n"
+          "                            A note's protocol: ssh, telnet, serial, rdp, vnc,\n"
+          "                            postgres, mysql, mssql, mongo, redis, sqlite\n"
           "  connect [HOST]            the same as ssh\n"
           "  sftp [--pane %N] HOST     sftp to HOST with its note's settings\n"
+          "  import schema HOST        a note per table of a database, its foreign keys\n"
+          "                            as links (--folder F; databases/HOST)\n"
           "  import KIND [FILE]        host notes from ssh-config (~/.ssh/config), csv,\n"
           "                            ansible (INI) or nmap (-oX); --folder F, --dry-run,\n"
           "                            --update (adds what notes lack), --replace (changes\n"
@@ -88,7 +91,11 @@ static void usage(FILE *f)
           "  snapshot [HOSTS]          keep the output of each host's snapshots (its note's\n"
           "                            snapshot: disk, routes), when it changed\n"
           "  snapshots HOST [NAME]     its kept snapshots\n"
-          "  snapshot-diff HOST NAME [A [B]]  what changed in one\n"
+          "  snapshot-diff HOST NAME [A [B]]  what changed in one (--with HOST2: the\n"
+          "                            newest of both, as production against staging)\n"
+          "  sql HOST -- QUERY         a query on a database's note, through its client\n"
+          "                            (--save: into the note; --write: it may change\n"
+          "                            data, not on a readonly note; --json, --csv, --xlsx)\n"
           "  scan NET/PREFIX           which addresses answer, and on which ports (--ports\n"
           "                            22,3389; --names; --add: host notes for them)\n"
           "  log TEXT                  a timestamped line in today's note (--ticket ID: and in\n"
@@ -2302,7 +2309,9 @@ static int cmd_ssh(const Ctx *c, const Vault *v)
     } else {
         const char *tool = hs.proto == PROTO_TELNET ? s->telnet_command
                          : hs.proto == PROTO_SERIAL ? s->serial_command
-                         : hs.proto == PROTO_RDP ? s->rdp_command : s->vnc_command;
+                         : hs.proto == PROTO_RDP ? s->rdp_command
+                         : hs.proto == PROTO_VNC ? s->vnc_command : "";
+        hosts_session_root(&hs, v->root);   /* (a sqlite file kept in the vault) */
         if (hosts_session_command(&hs, tool, &cmd, err, sizeof err) != 0) {
             fprintf(stderr, "cnotes: %s: %s\n", w.name, err);
             rc = 1;
@@ -2346,6 +2355,7 @@ static const struct {
     { "log", cmd_log },           { "ticket", cmd_ticket },
     { "tickets", cmd_tickets },   { "snip", cmd_snip },
     { "report", cmd_report },     { "timesheet", cmd_timesheet },
+    { "sql", cmd_sql },
     { "table", cmd_table },
     { "subnet", NULL },                     /* (no vault: run before the settings) */
     { "config", NULL },
@@ -2722,7 +2732,8 @@ int main(int argc, char **argv)
     const char *ports_opt = NULL;
     int days = 0;
     const char *xlsx_opt = NULL, *from_opt = NULL, *to_opt = NULL;
-    int replace = 0;
+    int replace = 0, write_opt = 0, save_opt = 0;
+    const char *with_opt = NULL;
     char **pos = calloc((size_t)argc + 1, sizeof *pos);
     int npos = 0;
     if (!pos)
@@ -2846,6 +2857,17 @@ int main(int argc, char **argv)
             update = 1;
         } else if (!strcmp(a, "--replace")) {
             replace = update = 1;
+        } else if (!strcmp(a, "--with")) {
+            if (i + 1 >= argc || !argv[i + 1][0]) {
+                fprintf(stderr, "cnotes: --with needs a host (--with staging-db)\n");
+                free(pos);
+                return 2;
+            }
+            with_opt = argv[++i];
+        } else if (!strcmp(a, "--write")) {
+            write_opt = 1;
+        } else if (!strcmp(a, "--save")) {
+            save_opt = 1;
         } else if (!strcmp(a, "--split")) {
             const char *w = i + 1 < argc ? argv[i + 1] : "";
             char *end = NULL;
@@ -3055,7 +3077,7 @@ int main(int argc, char **argv)
               cmd >= 0 ? pos + 1 : pos, folder_opt, command_opt, jobs, timeout, csv, tsv,
               update, no_note, dashdash >= 0 && cmd >= 0 ? dashdash - 1 : -1,
               ticket_opt, spent, copy, close_t, reopen, ports_opt, add, names, days,
-              xlsx_opt, from_opt, to_opt, replace };
+              xlsx_opt, from_opt, to_opt, replace, write_opt, save_opt, with_opt };
     int rc;
     cn_log("cnotes %s: %s, vault %s", VERSION, cmd < 0 ? "the terminal UI" : COMMANDS[cmd].name,
            root ? root : "(none)");

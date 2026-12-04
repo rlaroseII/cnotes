@@ -104,6 +104,7 @@ _cnotes() {
     'report:hosts, warranties, status, certificates, tickets and hours (--xlsx)'
     'timesheet:the work log by day and ticket'
     'table:a folder'"'"'s notes as rows, or a note'"'"'s tables'
+    'sql:a query on a database'"'"'s note (--save keeps it in the note)'
     'config:settings in effect'
     'setup:first-time setup, or --check the programs each feature needs'
     'tutorial:short lessons in a practice vault'
@@ -156,7 +157,11 @@ _cnotes() {
           _arguments $common '--folder[under the hosts folder]:folder: ' \
             '--update[add to notes that are there]' '--replace[change what differs too]' \
             '--dry-run[show what would change]' \
-            '1:kind:(ssh-config csv ansible nmap)' '2:file:_files' ;;
+            '1:kind:(ssh-config csv ansible nmap schema)' '2:file or database:_files' ;;
+        sql)
+          _arguments $common '--save[keep the query and rows in the note]' \
+            '--write[it may change data]' '--csv[comma-separated]' \
+            '--timeout[seconds]:seconds: ' '1:database:_cnotes_hosts' '*:query: ' ;;
         status|inventory|backup|report)
           _arguments $common '--tsv[tab-separated]' '--csv[comma-separated]' \
             '--template[inventory: a blank sheet to fill in]:file:_files' \
@@ -198,8 +203,11 @@ _cnotes() {
           _arguments $common '--jobs[at once]:number: ' '--timeout[seconds]:seconds: ' \
             '--ports[certs: ports]:ports: ' '--days[certs: warn this many days before]:days: ' \
             '--dry-run[show what would run]' '*:host, folder or #tag:_cnotes_hosts' ;;
-        snapshots|snapshot-diff)
+        snapshots)
           _arguments $common '1:host:_cnotes_hosts' '2:snapshot name: ' ;;
+        snapshot-diff)
+          _arguments $common '--with[the newest of another host]:host:_cnotes_hosts' \
+            '1:host:_cnotes_hosts' '2:snapshot name: ' ;;
         ssh|connect)
           _arguments $common '(--no-record)--record[record the session]' \
             '(--record)--no-record[do not record it]' '--dry-run[show what would run]' \

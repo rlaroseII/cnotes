@@ -278,6 +278,30 @@ or
 (else xfreerdp, sdl\-freerdp3, wlfreerdp or remmina; vncviewer or remmina),
 apart from cnotes and tmux; they need a desktop session, cannot be
 recorded, and cnotes keeps no passwords for them: the program asks.
+A database's:
+.BR postgres ,
+.BR mysql ,
+.BR mssql ,
+.BR mongo ,
+.B redis
+.RB ( host ", " port ", " user ", " database )
+and
+.B sqlite
+.RB ( file ,
+a path in the vault or a whole one) open its client in tmux as telnet does
+(psql, mysql or mariadb, sqlcmd, mongosh, redis\-cli, sqlite3); the
+password stays where the client keeps it, never in a note. A database's
+note is read\-only unless
+.BR "readonly: off" :
+psql gets a read\-only transaction, mysql a read\-only session, sqlite3
+.BR \-readonly ,
+sqlcmd
+.BR "\-K ReadOnly" .
+Beside a database,
+.B !
+sends a ```sql block (SQL that changes data asks for a capital
+.BR Y ),
+and not a shell block.
 Every kind gets the visit in its note. The
 .B protocols
 setting lists the kinds allowed on this machine; a policy can turn telnet
@@ -481,6 +505,33 @@ The open tickets
 .RB ( \-\-all :
 closed ones too).
 .TP
+.B sql \fIhost\fP \-\- \fIquery\fP \fR[\fP\-\-save\fR] [\fP\-\-write\fR] [\fP\-\-json\fR|\fP\-\-csv\fR|\fP\-\-xlsx \fIfile\fP\fR]\fP
+Runs
+.I query
+on a database's note (postgres, mysql, mssql or sqlite) through its own
+client, with no terminal (a client that would ask for a password fails at
+once), for up to 60 seconds
+.RB ( \-\-timeout ),
+and prints the rows.
+.B \-\-save
+adds the query and its rows (at most 200, as a Markdown table) to the
+note under the time. SQL that changes data (INSERT, UPDATE, DELETE, DDL,
+SELECT ... INTO or FOR UPDATE, a PRAGMA that sets something, in any of the
+statements given; comments and quoted text are only words) is refused on a
+read\-only note, and elsewhere needs
+.BR \-\-write .
+.TP
+.B import schema \fIhost\fP \fR[\fP\-\-folder \fIfolder\fP\fR] [\fP\-\-dry\-run\fR]\fP
+A note per table of the database
+.RI ( databases/ host /
+unless
+.BR \-\-folder ):
+its columns, types, not\-null and primary keys, and each foreign key a
+link to its table's note, so a table's backlinks are the tables that refer
+to it. Again later, only what is between the note's marks is written;
+notes of one's own stay, and tables no longer in the database are named
+(their notes are kept).
+.TP
 .B report \fR[\fP\fIhosts\fP\fR] [\fP\-\-from \fIdate\fP\fR] [\fP\-\-to \fIdate\fP\fR] [\fP\-\-xlsx \fIfile\fP\fR]\fP
 The fleet and the help desk at a glance: how many hosts, how many answer,
 warranties ended or ending within 90 days, certificates to see to, open
@@ -546,8 +597,16 @@ line in the note. Built in: disk, routes, listening, mounts, packages\-rpm,
 packages\-deb, ios\-routes, ios\-interfaces, ios\-neighbors; more with
 .BR snapshot_profile .
 .TP
-.B snapshots \fIhost\fP \fR[\fP\fIname\fP\fR]\fP, \fBsnapshot\-diff\fP \fIhost\fP \fIname\fP \fR[\fP\fIold\fP \fR[\fP\fInew\fP\fR]]\fP
-The kept ones; what changed between two (by default the two newest).
+.B snapshots \fIhost\fP \fR[\fP\fIname\fP\fR]\fP, \fBsnapshot\-diff\fP \fIhost\fP \fIname\fP \fR[\fP\fIold\fP \fR[\fP\fInew\fP\fR]] [\fP\-\-with \fIhost2\fP\fR]\fP
+The kept ones; what changed between two (by default the two newest);
+.B \-\-with
+compares the newest of each host's (production against staging). A
+database's note takes
+.B schema
+(pg_dump \-\-schema\-only, sqlite's .schema, the columns for mysql and
+mssql) and
+.B tables
+(the columns), run here with its client.
 .TP
 .B certs \fR[\fP\fIhosts\fP\fR]\fP
 Asks each TLS port a host's note names
@@ -599,7 +658,8 @@ admin: every kind of session (ssh, telnet, serial, RDP, VNC), capturing and
 sending commands, commands and runbooks on this computer, importing an
 inventory, fanout, backups and snapshots, the subnet calculator, a sweep
 and certificate checks, the work log, tickets and snippets, cron, and
-spreadsheets (\-\-xlsx, the round trip back from Excel, reports). The
+spreadsheets (\-\-xlsx, the round trip back from Excel, reports), and
+databases (sql, import schema, schema snapshots, on a SQLite file). The
 hosts answer from a pretend computer, and a practice listener and TLS
 server run on this computer during their lessons, so nothing leaves it. A box under the screen says what to
 press, and moves on once it is done.
@@ -981,8 +1041,12 @@ shows them all again),
 saves a new session from
 .RI [ folder /][ scheme ://][ user @] host [: port ]
 .RI ( scheme :
-ssh, telnet, rdp or vnc) or
-.RI [ folder /]serial: device [@ baud ],
+ssh, telnet, rdp, vnc, postgres, mysql, mssql, mongodb or redis, a
+database's name after a
+.BR / ),
+.RI [ folder /]serial: device [@ baud ]
+or
+.RI [ folder /]sqlite: file ,
 .B r
 refreshes,
 .B Esc

@@ -65,6 +65,17 @@ tickets and the week's hours in one workbook; `cnotes timesheet` adds up
 the work log; `cnotes table` turns a folder of notes, or a note's tables,
 into a sheet. See [the guide](docs/GUIDE.md#spreadsheets-and-reports).
 
+**Databases:** a database is a host note too (`protocol: postgres`, mysql,
+mssql, mongo, redis or sqlite), and `C` opens its client beside the note,
+where `!` sends its ```` ```sql ```` blocks. Notes are read-only unless they
+say otherwise, down to the client's own session. `cnotes sql db01 --
+"select ..."` runs a query (`--save` keeps the rows in the note), `cnotes
+import schema db01` makes a note per table with its foreign keys as links,
+and `snapshot: schema` keeps the schema when it changes, for
+`snapshot-diff --with staging`. Passwords stay with the clients
+(`~/.pgpass`, `~/.my.cnf`), never in a note.
+See [the guide](docs/GUIDE.md#databases).
+
 **New to cnotes?** The [beginner's guide](docs/GUIDE.md) goes from install to a
 set of linked notes in about fifteen minutes.
 
@@ -207,6 +218,8 @@ new-note boxes, Tab completes tags, operators, folders and file names.
       log TEXT [--ticket ID]     a timestamped line in today's (and a ticket's) note
       ticket ID [TITLE] / tickets   a ticket's note and summary / the open ones
       snip NAME [BLANK=TEXT]     a canned reply, filled in (--copy)
+      sql HOST -- QUERY          a query on a database's note (--save, --write, --json)
+      import schema HOST         a note per table, foreign keys as links
       report [--xlsx F]          hosts, warranties, status, certs, tickets, hours
       timesheet [--from D --to D]   the work log by day and ticket (--xlsx F)
       table FOLDER|NOTE          notes as rows and properties as columns; a note's tables

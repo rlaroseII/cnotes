@@ -67,6 +67,7 @@ static const Cmd CMDS[] = {
     { "ticket",          C_CHANGE, 0, "a ticket's note (made if new) and its summary" },
     { "tickets",         C_SHOW,   0, "the open tickets (--all: closed ones too)" },
     { "snip",            C_COPY,   0, "a snippet, filled in, to the clipboard: NAME BLANK=TEXT" },
+    { "sql",             C_CHANGE, 0, "a query on a database: HOST -- SELECT ... (--save: in its note)" },
     { "new",             C_CHANGE, 0, "a new note (no editor)" },
     { "daily",           C_CHANGE, 0, "today's note, made if need be (no editor)" },
     { "rename",          C_CHANGE, 0, "rename NOTE NEW, links follow" },
@@ -197,7 +198,16 @@ static void show_output(App *a, const char *title, const char *text)
 int run_colon(App *a, const char *line)
 {
     StrVec w = {0};
-    split_words(line, &w);
+    const char *raw = strstr(line, " -- ");
+    if (raw && !strncmp(line + strspn(line, " "), "sql ", 4)) {
+        char *head = xstrndup(line, (size_t)(raw - line));  /* :sql HOST -- the SQL as typed, */
+        split_words(head, &w);                                /* its quotes kept */
+        free(head);
+        sv_push(&w, xstrdup("--"));
+        sv_push(&w, xstrdup(raw + 4));
+    } else {
+        split_words(line, &w);
+    }
     if (w.len == 0) {
         sv_free(&w);
         return 1;

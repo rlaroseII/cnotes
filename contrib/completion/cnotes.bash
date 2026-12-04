@@ -2,7 +2,7 @@
 # ~/.bashrc:  . /path/to/cnotes/contrib/completion/cnotes.bash
 # Completes commands, options, note names, tags and the vault directory.
 
-_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff snapshot snapshots snapshot-diff certs scan log ticket tickets snip report timesheet table subnet config setup tutorial guide dump"
+_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff snapshot snapshots snapshot-diff certs scan log ticket tickets snip report timesheet table sql subnet config setup tutorial guide dump"
 
 # The --vault given so far on the line, as arguments for cnotes.
 _cnotes_vault_args() {
@@ -69,13 +69,15 @@ _cnotes() {
             sftp) ((nargs == 0)) && opts+=" --pane --dry-run" ;;
             setup) opts+=" --check" ;;
             tutorial) opts+=" --lesson --restart" ;;
-            import) ((nargs == 0)) && { COMPREPLY=($(compgen -W "ssh-config csv ansible nmap" -- "$cur")); return; }
+            import) ((nargs == 0)) && { COMPREPLY=($(compgen -W "ssh-config csv ansible nmap schema" -- "$cur")); return; }
                     opts+=" --folder --update --replace --dry-run" ;;
             status) opts+=" --tsv --timeout" ;;
             inventory) opts+=" --csv --template" ;;
             report) opts+=" --from --to" ;;
             timesheet) opts+=" --from --to" ;;
             table) opts+=" --csv" ;;
+            sql) opts+=" --save --write --csv --timeout" ;;
+            snapshot-diff) opts+=" --with" ;;
             fanout) opts+=" --jobs --timeout --no-note --command --dry-run" ;;
             backup) opts+=" --jobs --timeout --command --dry-run" ;;
             subnet) opts+=" --split" ;;
@@ -107,6 +109,8 @@ _cnotes() {
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" properties 2>/dev/null | cut -f1)" "$cur" ;;
         restore)
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" trash 2>/dev/null | cut -f3 | sed 's|^\.trash/||; s|\.md$||')" "$cur" ;;
+        sql)
+            ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" ssh 2>/dev/null)" "$cur" ;;
         ssh|connect|sftp)                   # a host; user@ kept in front
             if ((nargs == 0)); then
                 local user=

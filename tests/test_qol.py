@@ -247,7 +247,7 @@ check(":ssh points to S, C and F", "S lists your sessions" in status(), status()
 keys(":")
 tm("send-keys", "-t", "q", "-l", "tutorial 2")
 keys("Enter", wait=2)
-check(":tutorial 2: the tutorial, at lesson 2", wait_for(lambda: "Lesson 2/30" in screen(), 6),
+check(":tutorial 2: the tutorial, at lesson 2", wait_for(lambda: "Lesson 2/33" in screen(), 6),
       screen()[-400:])
 keys("q", wait=0.5)
 check("  q there asks first (it is the tutorial)", "Leave the tutorial?" in screen(), screen()[-400:])
