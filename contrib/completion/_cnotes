@@ -106,6 +106,7 @@ _cnotes() {
     'table:a folder'"'"'s notes as rows, or a note'"'"'s tables'
     'sql:a query on a database'"'"'s note (--save keeps it in the note)'
     'secret:a host'"'"'s password, from your password manager, to the clipboard'
+    'handoff:the shift'"'"'s handoff: down, open tickets, due, ending, changed, today'
     'config:settings in effect'
     'setup:first-time setup, or --check the programs each feature needs'
     'tutorial:short lessons in a practice vault'
@@ -159,6 +160,9 @@ _cnotes() {
             '--update[add to notes that are there]' '--replace[change what differs too]' \
             '--dry-run[show what would change]' \
             '1:kind:(ssh-config csv ansible nmap schema)' '2:file or database:_files' ;;
+        handoff)
+          _arguments $common '--save[into today'"'"'s note]' '--days[ending within]:days: ' \
+            '--xlsx[a workbook]:file:_files' '*:hosts:_cnotes_hosts' ;;
         secret)
           _arguments $common '--check[only ask the password manager]' '1:host:_cnotes_hosts' ;;
         sql)

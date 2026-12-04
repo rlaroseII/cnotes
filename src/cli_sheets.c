@@ -9,6 +9,10 @@
 #include "worklog.h"
 #include "xlsx.h"
 #include "clip.h"
+#include "hosts.h"
+#include "ops.h"
+#include "props.h"
+#include "tasks.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -1620,4 +1624,438 @@ int xlsx_subnet(int argc, char **argv, int split, const char *path)
     int bad = save(x, path);
     xlsx_free(x);
     return bad ? 1 : rc;
+}
+
+/* ------------------------------------------------------------ the handoff */
+
+/* A shift's handoff: what is down, open, due, ending soon, changed since
+ * this time yesterday, and the day's work log, in one place. Each line is
+ * kept as words for --json (and --xlsx) and as a Markdown line. */
+typedef struct {
+    int sec;
+    StrVec kv;              /* key, value, key, value ... */
+    char *md;
+} HRow;
+
+typedef struct {
+    HRow *items;
+    size_t len, cap;
+} HRows;
+
+enum { H_DOWN, H_TICKETS, H_TASKS, H_ENDING, H_CHANGED, H_LOG, H_COUNT };
+static const char *const H_KEY[H_COUNT] = { "down", "tickets", "tasks", "ending", "changed",
+                                            "log" };
+static const char *const H_HEAD[H_COUNT] = { "Down", "Open tickets", "Tasks due",
+                                             "Ending soon", "Changed since yesterday",
+                                             "Today's log" };
+static const char *const H_NONE[H_COUNT] = { "nothing down", "no open tickets",
+                                             "nothing due", "nothing ending", "no changes",
+                                             "nothing logged yet" };
+
+static HRow *h_row(HRows *r, int sec)
+{
+    if (r->len == r->cap) {
+        r->cap = r->cap ? r->cap * 2 : 16;
+        r->items = xrealloc(r->items, r->cap * sizeof *r->items);
+    }
+    HRow *row = &r->items[r->len++];
+    memset(row, 0, sizeof *row);
+    row->sec = sec;
+    return row;
+}
+
+static void h_kv(HRow *row, const char *k, const char *v)
+{
+    sv_push(&row->kv, xstrdup(k));
+    sv_push(&row->kv, xstrdup(v ? v : ""));
+}
+
+static const char *jstr(const JsonValue *o, const char *k)
+{
+    const JsonValue *x = json_object_get(o, k);
+    return x && (x->type == JSON_STRING || x->type == JSON_NUMBER) && x->str ? x->str : "";
+}
+
+/* [[rel|title]] (or [title](<rel.md>)), rel without .md */
+static void h_link(Buf *b, const Settings *s, const char *rel, const char *title)
+{
+    char r[700];
+    snprintf(r, sizeof r, "%s", rel);
+    size_t n = strlen(r);
+    if (n > 3 && !strcmp(r + n - 3, ".md"))
+        r[n - 3] = '\0';
+    if (!r[0]) {
+        buf_adds(b, title);
+    } else if (s->markdown_links) {
+        buf_adds(b, "[");
+        buf_adds(b, title);
+        buf_adds(b, "](<");
+        buf_adds(b, r);
+        buf_adds(b, ".md>)");
+    } else {
+        buf_adds(b, "[[");
+        buf_adds(b, r);
+        buf_adds(b, "|");
+        buf_adds(b, title);
+        buf_adds(b, "]]");
+    }
+}
+
+static void h_free(HRows *r)
+{
+    for (size_t i = 0; i < r->len; i++) {
+        sv_free(&r->items[i].kv);
+        free(r->items[i].md);
+    }
+    free(r->items);
+}
+
+/* Days from today to YYYY-MM-DD (negative: past), or a large number. */
+static long h_days(const char *date)
+{
+    char today[16];
+    today_iso(today, sizeof today, 0);
+    double a = xlsx_serial(today), b = xlsx_serial(date);
+    return b < 0 ? 1L << 30 : (long)b - (long)a;
+}
+
+int cmd_handoff(const Ctx *c, const Vault *v)
+{
+    const Settings *s = c->set;
+    int window = c->days > 0 ? c->days : 30;
+    time_t now = cn_now();
+    struct tm tm;
+    char made[20], since[20], hm[8];
+    strftime(made, sizeof made, "%Y-%m-%d %H:%M", localtime_r(&now, &tm));
+    strftime(hm, sizeof hm, "%H:%M", &tm);
+    time_t ago = now - 86400;
+    strftime(since, sizeof since, "%Y-%m-%d_%H%M%S", localtime_r(&ago, &tm));
+    HRows rows = {0};
+    int rc = 0;
+
+    /* the hosts: down, certificates, warranties, what changed */
+    JsonValue inv;
+    int have_inv = capture(cmd_inventory, c, v, c->argc, c->argv, &inv, &rc) == 0 &&
+                   inv.type == JSON_ARRAY;
+    size_t nhosts = have_inv ? inv.len : 0;
+    if (nhosts) {
+        JsonValue st;
+        if (capture(cmd_status, c, v, c->argc, c->argv, &st, &rc) == 0 &&
+            st.type == JSON_ARRAY) {
+            for (size_t i = 0; i < st.len; i++) {
+                const char *state = jstr(&st.items[i], "state"), *name = jstr(&st.items[i], "name");
+                if (strcmp(state, "down") && strcmp(state, "no-name"))
+                    continue;
+                const char *rel = "";
+                for (size_t k = 0; k < inv.len; k++)
+                    if (!strcmp(jstr(&inv.items[k], "name"), name))
+                        rel = jstr(&inv.items[k], "note");
+                HRow *r = h_row(&rows, H_DOWN);
+                h_kv(r, "name", name);
+                h_kv(r, "host", jstr(&st.items[i], "host"));
+                h_kv(r, "state", state);
+                h_kv(r, "why", jstr(&st.items[i], "why"));
+                h_kv(r, "note", rel);
+                Buf m = {0};
+                buf_adds(&m, "- ");
+                h_link(&m, s, rel, name);
+                if (!strcmp(state, "no-name")) {
+                    buf_adds(&m, ": its name does not resolve (");
+                    buf_adds(&m, jstr(&st.items[i], "host"));
+                    buf_adds(&m, ")");
+                } else {
+                    buf_adds(&m, " is down");
+                    if (*jstr(&st.items[i], "why")) {
+                        buf_adds(&m, ": ");
+                        buf_adds(&m, jstr(&st.items[i], "why"));
+                    }
+                }
+                r->md = buf_take(&m);
+            }
+            json_value_free(&st);
+        }
+        int any_cert = 0;
+        for (size_t i = 0; i < nhosts; i++) {
+            long idx = vault_find_rel(v, jstr(&inv.items[i], "note"));
+            if (idx >= 0 && props_get(&v->notes[idx].props, "cert"))
+                any_cert = 1;
+        }
+        JsonValue certs;
+        Ctx cc = *c;
+        cc.dry = 1;                         /* (no tasks added) */
+        cc.days = window;
+        if (any_cert && cn_on_path("openssl") &&
+            capture(cmd_certs, &cc, v, c->argc, c->argv, &certs, &rc) == 0) {
+            for (size_t i = 0; certs.type == JSON_ARRAY && i < certs.len; i++) {
+                const JsonValue *o = &certs.items[i];
+                const char *state = jstr(o, "state");
+                if (strcmp(state, "EXPIRED") && strcmp(state, "soon"))
+                    continue;
+                const char *host = jstr(o, "host"), *rel = "";
+                for (size_t k = 0; k < inv.len; k++)
+                    if (!strcmp(jstr(&inv.items[k], "name"), host))
+                        rel = jstr(&inv.items[k], "note");
+                HRow *r = h_row(&rows, H_ENDING);
+                h_kv(r, "what", "certificate");
+                h_kv(r, "name", host);
+                h_kv(r, "on", jstr(o, "target"));
+                h_kv(r, "ends", jstr(o, "ends"));
+                h_kv(r, "days", jstr(o, "days"));
+                h_kv(r, "note", rel);
+                Buf m = {0};
+                buf_adds(&m, "- certificate on ");
+                h_link(&m, s, rel, host);
+                buf_adds(&m, " (");
+                buf_adds(&m, jstr(o, "target"));
+                buf_adds(&m, ") ");
+                buf_adds(&m, !strcmp(state, "EXPIRED") ? "ended " : "ends ");
+                buf_adds(&m, jstr(o, "ends"));
+                if (*jstr(o, "days")) {
+                    buf_adds(&m, !strcmp(state, "EXPIRED") ? " (" : " (in ");
+                    buf_adds(&m, jstr(o, "days"));
+                    buf_adds(&m, " days)");
+                }
+                r->md = buf_take(&m);
+            }
+            json_value_free(&certs);
+        }
+        for (size_t i = 0; i < nhosts; i++) {
+            const JsonValue *o = &inv.items[i];
+            const char *w = jstr(o, "warranty");
+            long d = *w ? h_days(w) : 1L << 30;
+            if (d > window)
+                continue;
+            char ds[24];
+            snprintf(ds, sizeof ds, "%ld", d);
+            HRow *r = h_row(&rows, H_ENDING);
+            h_kv(r, "what", "warranty");
+            h_kv(r, "name", jstr(o, "name"));
+            h_kv(r, "on", jstr(o, "model"));
+            h_kv(r, "ends", w);
+            h_kv(r, "days", ds);
+            h_kv(r, "note", jstr(o, "note"));
+            Buf m = {0};
+            buf_adds(&m, "- warranty of ");
+            h_link(&m, s, jstr(o, "note"), jstr(o, "name"));
+            buf_adds(&m, d < 0 ? " ended " : " ends ");
+            buf_adds(&m, w);
+            char left[40];
+            snprintf(left, sizeof left, d < 0 ? " (%ld days ago)" : d == 1 ? " (tomorrow)" :
+                     d == 0 ? " (today)" : " (in %ld days)", d < 0 ? -d : d);
+            buf_adds(&m, left);
+            r->md = buf_take(&m);
+        }
+        for (size_t i = 0; i < nhosts; i++) {
+            const JsonValue *o = &inv.items[i];
+            long idx = vault_find_rel(v, jstr(o, "note"));
+            if (idx < 0)
+                continue;
+            StrVec what = {0};
+            inv_changes_since(c, v, &v->notes[idx], since, &what);
+            for (size_t k = 0; k < what.len; k++) {
+                const char *name = jstr(o, "name");
+                char see[400];
+                if (!strcmp(what.items[k], "configuration"))
+                    snprintf(see, sizeof see, "cnotes backup-diff %s", name);
+                else
+                    snprintf(see, sizeof see, "cnotes snapshot-diff %s %s", name,
+                             what.items[k] + 9);
+                HRow *r = h_row(&rows, H_CHANGED);
+                h_kv(r, "name", name);
+                h_kv(r, "what", what.items[k]);
+                h_kv(r, "see", see);
+                h_kv(r, "note", jstr(o, "note"));
+                Buf m = {0};
+                buf_adds(&m, "- ");
+                h_link(&m, s, jstr(o, "note"), name);
+                buf_adds(&m, ": ");
+                buf_adds(&m, what.items[k]);
+                buf_adds(&m, " (`");
+                buf_adds(&m, see);
+                buf_adds(&m, "`)");
+                r->md = buf_take(&m);
+            }
+            sv_free(&what);
+        }
+    }
+    if (have_inv)
+        json_value_free(&inv);
+
+    /* open tickets */
+    JsonValue tickets;
+    if (capture(cmd_tickets, c, v, 0, NULL, &tickets, &rc) == 0) {
+        for (size_t i = 0; tickets.type == JSON_ARRAY && i < tickets.len; i++) {
+            const JsonValue *o = &tickets.items[i];
+            if (strcmp(jstr(o, "status"), "open"))
+                continue;
+            const JsonValue *e = json_object_get(o, "entries");
+            const JsonValue *last = e && e->type == JSON_ARRAY && e->len ? &e->items[e->len - 1]
+                                                                       : NULL;
+            HRow *r = h_row(&rows, H_TICKETS);
+            h_kv(r, "id", jstr(o, "id"));
+            h_kv(r, "title", jstr(o, "title"));
+            h_kv(r, "opened", jstr(o, "opened"));
+            h_kv(r, "last", last ? jstr(last, "when") : "");
+            h_kv(r, "last_entry", last ? jstr(last, "text") : "");
+            h_kv(r, "note", jstr(o, "path"));
+            Buf m = {0};
+            buf_adds(&m, "- ");
+            h_link(&m, s, jstr(o, "path"), jstr(o, "id"));
+            if (*jstr(o, "title")) {
+                buf_adds(&m, " ");
+                buf_adds(&m, jstr(o, "title"));
+            }
+            buf_adds(&m, " (opened ");
+            buf_adds(&m, jstr(o, "opened"));
+            buf_adds(&m, ")");
+            if (last) {
+                buf_adds(&m, "; last, ");
+                buf_adds(&m, jstr(last, "when"));
+                buf_adds(&m, ": ");
+                buf_adds(&m, jstr(last, "text"));
+            }
+            r->md = buf_take(&m);
+        }
+        json_value_free(&tickets);
+    }
+
+    /* tasks due today or before */
+    TaskVec tv = {0};
+    tasks_collect(v, s->template_folder, 0, &tv);
+    int today = tasks_today(now);
+    for (size_t i = 0; i < tv.len; i++) {
+        const Task *t = &tv.items[i];
+        if (!t->due || t->due > today || t->kind == TASK_ROUTINE)
+            continue;
+        const Note *n = &v->notes[t->note];
+        char date[16], line[24];
+        tasks_fmt_date(t->due, date);
+        snprintf(line, sizeof line, "%zu", t->line);
+        HRow *r = h_row(&rows, H_TASKS);
+        h_kv(r, "text", t->text);
+        h_kv(r, "due", date);
+        h_kv(r, "note", n->rel);
+        h_kv(r, "line", line);
+        Buf m = {0};
+        buf_adds(&m, "- ");
+        buf_adds(&m, t->text);
+        buf_adds(&m, t->due < today ? " (was due " : " (due today, ");
+        buf_adds(&m, date);
+        buf_adds(&m, ", ");
+        h_link(&m, s, n->rel, n->title);
+        buf_adds(&m, ")");
+        r->md = buf_take(&m);
+    }
+    tasks_free(&tv);
+
+    /* today's work log */
+    TsEntries t = {0};
+    ts_collect(c, v, now, now, &t);
+    for (size_t i = 0; i < t.len; i++) {
+        const TsEntry *e = &t.items[i];
+        char mins[16];
+        snprintf(mins, sizeof mins, "%d", e->minutes);
+        HRow *r = h_row(&rows, H_LOG);
+        h_kv(r, "time", e->time);
+        h_kv(r, "minutes", mins);
+        h_kv(r, "ticket", e->ticket);
+        h_kv(r, "text", e->text);
+        Buf m = {0};
+        buf_adds(&m, "- ");
+        buf_adds(&m, e->time);
+        if (e->minutes > 0) {
+            char d[40];
+            wl_duration_str(e->minutes, d, sizeof d);
+            buf_adds(&m, " (");
+            buf_adds(&m, d);
+            buf_adds(&m, ")");
+        }
+        buf_adds(&m, " ");
+        if (e->ticket[0]) {
+            char trel[400];
+            snprintf(trel, sizeof trel, "%s%s%s", s->ticket_folder, s->ticket_folder[0] ? "/" : "",
+                     e->ticket);
+            h_link(&m, s, trel, e->ticket);
+            buf_adds(&m, " ");
+        }
+        buf_adds(&m, e->text);
+        r->md = buf_take(&m);
+    }
+    ts_free(&t);
+
+    if (c->json) {
+        printf("{\"made\":");
+        json_put_str(stdout, made);
+        for (int sec = 0; sec < H_COUNT; sec++) {
+            printf(",\"%s\":[", H_KEY[sec]);
+            int first = 1;
+            for (size_t i = 0; i < rows.len; i++) {
+                if (rows.items[i].sec != sec)
+                    continue;
+                printf("%s{", first ? "" : ",");
+                first = 0;
+                const StrVec *kv = &rows.items[i].kv;
+                for (size_t k = 0; k + 1 < kv->len; k += 2) {
+                    printf("%s\"%s\":", k ? "," : "", kv->items[k]);
+                    json_put_str(stdout, kv->items[k + 1]);
+                }
+                printf("}");
+            }
+            printf("]");
+        }
+        printf("}\n");
+        h_free(&rows);
+        return 0;
+    }
+    Buf md = {0};
+    for (int sec = 0; sec < H_COUNT; sec++) {
+        size_t n = 0;
+        for (size_t i = 0; i < rows.len; i++)
+            n += rows.items[i].sec == sec;
+        if (sec == H_DOWN && !nhosts)
+            continue;                       /* (no hosts in the vault: no such section) */
+        char head[120];
+        snprintf(head, sizeof head, "### %s (%zu)\n\n", H_HEAD[sec], n);
+        buf_adds(&md, head);
+        for (size_t i = 0; i < rows.len; i++)
+            if (rows.items[i].sec == sec) {
+                buf_adds(&md, rows.items[i].md);
+                buf_adds(&md, "\n");
+            }
+        if (!n) {
+            buf_adds(&md, H_NONE[sec]);
+            buf_adds(&md, "\n");
+        }
+        buf_adds(&md, "\n");
+    }
+    h_free(&rows);
+    if (!c->save) {
+        printf("## Handoff %s\n\n%s", made, md.s ? md.s : "");
+        buf_free(&md);
+        return 0;
+    }
+    char drel[512], err[400] = "";
+    int created;
+    if (ops_daily_note(v, s, now, drel, sizeof drel, &created, err, sizeof err) != 0) {
+        fprintf(stderr, "cnotes: %s\n", err);
+        buf_free(&md);
+        return 1;
+    }
+    char *path = ops_note_path(c->root, drel);
+    char *text = read_file(path);
+    char heading[40];
+    snprintf(heading, sizeof heading, "Handoff %s", hm);
+    while (md.len && md.s[md.len - 1] == '\n')
+        md.s[--md.len] = '\0';
+    char *with = hosts_add_visit(text ? text : "", heading, md.s ? md.s : "");
+    int bad = write_file_atomic(path, with, strlen(with));
+    if (bad)
+        fprintf(stderr, "cnotes: cannot write %s.md\n", drel);
+    else
+        printf("the handoff is in today's note (%s), under ## %s\n", drel, heading);
+    free(with);
+    free(text);
+    free(path);
+    buf_free(&md);
+    return bad ? 1 : 0;
 }

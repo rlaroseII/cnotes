@@ -505,6 +505,20 @@ The open tickets
 .RB ( \-\-all :
 closed ones too).
 .TP
+.B handoff \fR[\fP\fIhosts\fP\fR] [\fP\-\-save\fR] [\fP\-\-days \fIn\fP\fR] [\fP\-\-json\fR|\fP\-\-xlsx \fIfile\fP\fR]\fP
+A shift's handoff, as Markdown: hosts that are down (or whose name does
+not resolve), open tickets with their last entry, open tasks due today or
+before, warranties and certificates ending within 30 days
+.RB ( \-\-days ),
+configurations and snapshots that changed in the last 24 hours (not a
+first version), and today's work log.
+.I hosts
+narrow the host sections as for
+.BR status .
+.B \-\-save
+adds it to today's daily note under
+.BR "## Handoff HH:MM" .
+.TP
 .B secret \fIhost\fP \fR[\fP\-\-check\fR]\fP
 The password the host note's
 .B secret

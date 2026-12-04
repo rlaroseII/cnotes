@@ -2076,3 +2076,41 @@ int cmd_certs(const Ctx *c, const Vault *v)
     iv_free(&hosts);
     return bad ? 1 : 0;
 }
+
+/* What of a host's kept configuration and snapshots changed after `since`
+ * (YYYY-MM-DD_HHMMSS): a newer version than one already kept, so the first
+ * one ever does not count. Pushes "configuration" and "snapshot NAME". */
+void inv_changes_since(const Ctx *c, const Vault *v, const Note *n, const char *since,
+                       StrVec *out)
+{
+    char key[600], dir[900];
+    backup_key(n, c->set->ssh_folder, key, sizeof key);
+    StrVec b = {0};
+    inv_backups(v->root, c->set->ssh_folder, key, &b);
+    if (b.len >= 2) {
+        const char *last = strrchr(b.items[b.len - 1], '/');
+        if (strcmp(last ? last + 1 : b.items[b.len - 1], since) > 0)
+            sv_push(out, xstrdup("configuration"));
+    }
+    sv_free(&b);
+    StrVec names = {0};
+    snapshot_names(n, &names);
+    for (size_t k = 0; k < names.len; k++) {
+        if (!inv_snapshot_name_ok(names.items[k]))
+            continue;
+        inv_snapshot_dir(c->set->ssh_folder, key, names.items[k], dir, sizeof dir);
+        StrVec s2 = {0};
+        inv_versions(v->root, dir, &s2);
+        if (s2.len >= 2) {
+            const char *last = strrchr(s2.items[s2.len - 1], '/');
+            if (strcmp(last ? last + 1 : s2.items[s2.len - 1], since) > 0) {
+                Buf w = {0};
+                buf_adds(&w, "snapshot ");
+                buf_adds(&w, names.items[k]);
+                sv_push(out, buf_take(&w));
+            }
+        }
+        sv_free(&s2);
+    }
+    sv_free(&names);
+}

@@ -76,6 +76,11 @@ int cmd_table(const Ctx *c, const Vault *v);
 int xlsx_subnet(int argc, char **argv, int split, const char *path);
 
 /* cli_db.c */
+int cmd_handoff(const Ctx *c, const Vault *v);
+/* cli_inventory.c: what of a host's backups and snapshots changed after
+ * `since` (YYYY-MM-DD_HHMMSS): "configuration", "snapshot NAME" */
+void inv_changes_since(const Ctx *c, const Vault *v, const Note *n, const char *since,
+                       StrVec *out);
 int cmd_secret(const Ctx *c, const Vault *v);
 /* ssh's askpass (cli_secret.c): CNOTES_ASKPASS is the secret's reference */
 int secret_askpass(const Settings *s, const char *prompt);

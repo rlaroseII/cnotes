@@ -55,6 +55,7 @@ static const Cmd CMDS[] = {
     { "subnet",          C_SHOW,   0, "a network's range: 10.0.0.0/22 (--split 24)" },
     { "table",           C_SHOW,   1, "a folder's notes or this note's tables (--xlsx FILE)" },
     { "report",          C_SHOW,   0, "the fleet and the help desk in one workbook (--xlsx FILE)" },
+    { "handoff",         C_CHANGE, 0, "the shift's handoff: down, open, due, ending, changed, today (--save)" },
     { "timesheet",       C_SHOW,   0, "this week's work log, by day and ticket (--xlsx FILE)" },
     { "import",          C_CHANGE, 0, "host notes from ssh-config, csv, ansible or nmap" },
     { "scan",            C_CHANGE, 0, "who answers on a network: NET/PREFIX (--add: notes)" },

@@ -93,6 +93,9 @@ static void usage(FILE *f)
           "  snapshots HOST [NAME]     its kept snapshots\n"
           "  snapshot-diff HOST NAME [A [B]]  what changed in one (--with HOST2: the\n"
           "                            newest of both, as production against staging)\n"
+          "  handoff [HOSTS]           the shift's handoff: down, open tickets, tasks due,\n"
+          "                            ending soon, changed since yesterday, today's log\n"
+          "                            (--save: into today's note; --json, --xlsx; --days)\n"
           "  secret HOST               its password, from the password manager its note's\n"
           "                            secret: names, to the clipboard for 30s (--check)\n"
           "  sql HOST -- QUERY         a query on a database's note, through its client\n"
@@ -2392,6 +2395,7 @@ static const struct {
     { "tickets", cmd_tickets },   { "snip", cmd_snip },
     { "report", cmd_report },     { "timesheet", cmd_timesheet },
     { "sql", cmd_sql },           { "secret", cmd_secret },
+    { "handoff", cmd_handoff },
     { "table", cmd_table },
     { "subnet", NULL },                     /* (no vault: run before the settings) */
     { "config", NULL },

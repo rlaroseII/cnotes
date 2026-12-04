@@ -1313,6 +1313,31 @@ corrects them. From cron every Monday morning:
 
 > **Practice it:** lessons 30 to 32 (`cnotes tutorial --lesson 30`).
 
+### The shift's handoff
+
+`cnotes handoff` (`:handoff` in cnotes) gathers what the next person needs
+from what the vault already knows, in one page:
+
+| Section | From |
+|---|---|
+| Down | `status`: hosts that do not answer, or whose name does not resolve |
+| Open tickets | `tickets`, each with its last entry |
+| Tasks due | open tasks due today or before |
+| Ending soon | warranties and certificates (where a note has `cert:`) ending within 30 days (`--days 14`) |
+| Changed since yesterday | configurations (`backup`) and snapshots kept in the last 24 hours that differ from the one before, each with the command that shows the change |
+| Today's log | the work log, with each line's ticket and time spent |
+
+It prints Markdown. `--save` puts it in today's note under `## Handoff
+HH:MM` (below the day's `## Log`), where the links work; `--json` and
+`--xlsx handoff.xlsx` (a sheet per section) are for passing it on. Hosts
+narrow as `status` does: `cnotes handoff #core`, `cnotes handoff site-b`.
+Tickets, tasks and the log are always all of them. At the end of a shift,
+from cron:
+
+```sh
+45 16 * * 1-5  cnotes handoff --save
+```
+
 ### Databases
 
 A database gets a host note like any other host; its protocol says which

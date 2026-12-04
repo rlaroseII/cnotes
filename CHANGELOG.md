@@ -4,6 +4,15 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added (the shift's handoff)
+- `cnotes handoff` and `:handoff`: hosts that are down or whose name does
+  not resolve, open tickets with their last entry, tasks due today or
+  before, warranties and certificates ending within 30 days (`--days`),
+  configurations and snapshots that changed in the last 24 hours, and
+  today's work log. Markdown; `--save` into today's note under `## Handoff
+  HH:MM`; `--json`; `--xlsx` (a sheet per section). Hosts narrow as for
+  `status`.
+
 ### Added (passwords from a password manager)
 - `secret:` in a host note says where its password is kept: `pass:`,
   `keepassxc:` (with `keepassxc_database` in the settings), `bw:`, `op:`,

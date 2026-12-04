@@ -33,6 +33,7 @@ COMMANDS = [
     ("snip", ["snip"]),
     ("backups", ["backups"]), ("table", ["table", "hosts"]),
     ("timesheet", ["timesheet", "--from", "2026-01-01", "--to", "2026-01-07"]),
+    ("handoff", ["handoff"]),
 ]
 
 def kind(v):
