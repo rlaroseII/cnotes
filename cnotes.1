@@ -505,6 +505,31 @@ The open tickets
 .RB ( \-\-all :
 closed ones too).
 .TP
+.B secret \fIhost\fP \fR[\fP\-\-check\fR]\fP
+The password the host note's
+.B secret
+names
+.RB ( pass: path,
+.BR keepassxc: entry
+from
+.BR keepassxc_database ,
+.BR bw: item,
+.BR op: vault/item[/field],
+.BR secret\-tool: "attribute value ..." ),
+from that program, to the clipboard (wl\-copy, xclip or xsel; never OSC 52)
+for 30 seconds, then emptied if it still holds it.
+.B \-\-check
+only asks the manager. cnotes keeps no password. With a
+.BR secret ,
+.B ssh
+and
+.B sftp
+sessions run ssh with
+.B SSH_ASKPASS
+set to cnotes (forced, OpenSSH 8.4 and later): the login's password goes
+from the manager to ssh, not through tmux; other questions (a host key, a
+key's passphrase, a code) and a second try are asked on the terminal.
+.TP
 .B sql \fIhost\fP \-\- \fIquery\fP \fR[\fP\-\-save\fR] [\fP\-\-write\fR] [\fP\-\-json\fR|\fP\-\-csv\fR|\fP\-\-xlsx \fIfile\fP\fR]\fP
 Runs
 .I query
@@ -1321,6 +1346,7 @@ opener            = xdg-open      # what opens attachments and web links
 line_numbers      = on            # number the preview and Vim
 ssh_folder        = hosts         # cnotes ssh: a note per host
 ssh_command       = ssh           # what cnotes ssh runs
+keepassxc_database = ~/Passwords.kdbx  # for secret: keepassxc:ENTRY
 ssh_record        = off           # record cnotes ssh sessions
 ssh_side          = right         # the session right of cnotes, or left
 theme             = default       # or colorblind, mono (no colour)

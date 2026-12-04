@@ -26,6 +26,7 @@
 #include "search.h"
 #include "xlsx.h"
 #include "dbs.h"
+#include "secrets.h"
 
 static int fails, passes;
 
@@ -2522,6 +2523,66 @@ static void test_xlsx(void)
     inv_import_free(&s);
 }
 
+static void test_secrets(void)
+{
+    static const char *const good[][2] = {
+        { "pass:network/sw01", "pass show network/sw01" },
+        { "keepassxc:Lab/box", "keepassxc-cli show -s -a password /k.kdbx Lab/box" },
+        { "bw:sw01", "bw get password sw01" },
+        { "op:Private/sw01", "op read op://Private/sw01/password" },
+        { "op:Private/sw01/admin pw", "op read op://Private/sw01/admin pw" },
+        { "op:op://V/I/f", "op read op://V/I/f" },
+        { "secret-tool:service sw01 user admin", "secret-tool lookup service sw01 user admin" },
+    };
+    for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) {
+        StrVec v = {0};
+        char err[200] = "";
+        int rc = secret_argv(good[i][0], "/k.kdbx", &v, err, sizeof err);
+        Buf b = {0};
+        for (size_t k = 0; k < v.len; k++) {
+            buf_adds(&b, k ? " " : "");
+            buf_adds(&b, v.items[k]);
+        }
+        CHECK(rc == 0 && b.s && !strcmp(b.s, good[i][1]), "secret %s -> '%s' (%s)", good[i][0],
+              b.s ? b.s : "", err);
+        buf_free(&b);
+        sv_free(&v);
+    }
+    static const char *const bad[] = {
+        "pass:", "pass:-x", "pass:a\nb", "gopass:x", "x", "", "op:https://evil/x",
+        "secret-tool:service", "secret-tool:service -x a b", "bw:--session", NULL };
+    for (size_t i = 0; bad[i]; i++) {
+        StrVec v = {0};
+        char err[200] = "";
+        CHECK(secret_argv(bad[i], "/k.kdbx", &v, err, sizeof err) == -1 && v.len == 0 && err[0],
+              "secret refused: '%s'", bad[i]);
+        sv_free(&v);
+    }
+    StrVec v = {0};
+    char err[200] = "";
+    CHECK(secret_argv("keepassxc:box", "", &v, err, sizeof err) == -1 &&
+          strstr(err, "keepassxc_database"), "keepassxc needs its database: %s", err);
+    sv_free(&v);
+    CHECK(!strcmp(secret_program("keepassxc:x"), "keepassxc-cli") && !secret_program("y:z"),
+          "secret's program");
+    char pw[16];
+    CHECK(secret_first_line("abc\nmore\n", 9, pw, sizeof pw) == 0 && !strcmp(pw, "abc"),
+          "first line");
+    CHECK(secret_first_line("abc\r\n", 5, pw, sizeof pw) == 0 && !strcmp(pw, "abc"), "CRLF");
+    CHECK(secret_first_line("\nx", 2, pw, sizeof pw) == -1, "empty first line");
+    CHECK(secret_first_line("0123456789abcdefXYZ", 19, pw, sizeof pw) == -1, "too long");
+    CHECK(secret_prompt_is_password("admin@sw01's password: "), "a login's password");
+    CHECK(secret_prompt_is_password("Password: "), "keyboard-interactive");
+    CHECK(!secret_prompt_is_password("Enter passphrase for key '/r/.ssh/id': "), "a key's");
+    CHECK(!secret_prompt_is_password("Are you sure you want to continue connecting "
+                                     "(yes/no/[fingerprint])? "), "a host key");
+    CHECK(!secret_prompt_is_password("Verification code: "), "a one-time code");
+    CHECK(!secret_prompt_is_password("(admin@sw01) Password + OTP token: "), "password+token");
+    memcpy(pw, "secret", 7);
+    secret_wipe(pw, sizeof pw);
+    CHECK(pw[0] == 0 && pw[5] == 0, "wiped");
+}
+
 static void test_dbs(void)
 {
     char verb[40];
@@ -2663,6 +2724,7 @@ int main(void)
     test_certs();
     test_xlsx();
     test_dbs();
+    test_secrets();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

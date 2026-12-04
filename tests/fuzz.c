@@ -23,6 +23,7 @@
 #include "worklog.h"
 #include "xlsx.h"
 #include "dbs.h"
+#include "secrets.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -272,6 +273,35 @@ static void run_xlsx(const char *t)
 /* Databases' parts: any client output parses, and its Markdown table keeps
  * a row to a line; SQL that starts with a DELETE never reads as reading;
  * an import again keeps what is outside its marks. */
+static void run_secrets(const char *t)
+{
+    static const char *const kinds[] = { "pass:", "keepassxc:", "bw:", "op:", "secret-tool:", "" };
+    for (size_t k = 0; k < sizeof kinds / sizeof kinds[0]; k++) {
+        Buf r = {0};
+        buf_adds(&r, kinds[k]);
+        buf_adds(&r, t);
+        StrVec v = {0};
+        char err[200];
+        if (secret_argv(r.s, "/k.kdbx", &v, err, sizeof err) == 0) {
+            for (size_t i = 1; i < v.len; i++)
+                if (v.items[i][0] == '-' && strcmp(v.items[i], "-s") && strcmp(v.items[i], "-a"))
+                    abort();                /* (a value taken for an option) */
+            for (size_t i = 0; i < v.len; i++)
+                for (const char *p = v.items[i]; *p; p++)
+                    if ((unsigned char)*p < 0x20)
+                        abort();
+        } else if (v.len) {
+            abort();                        /* (refused, with words left behind) */
+        }
+        sv_free(&v);
+        buf_free(&r);
+    }
+    char pw[64];
+    if (secret_first_line(t, strlen(t), pw, sizeof pw) == 0 && (strchr(pw, '\n') || !pw[0]))
+        abort();
+    secret_prompt_is_password(t);
+}
+
 static void run_dbs(const char *t)
 {
     for (int fmt = DBF_CSV; fmt <= DBF_MSSQL; fmt++) {
@@ -730,6 +760,7 @@ int main(int argc, char **argv)
         run_redact(a.s);
         run_xlsx(a.s);
         run_dbs(a.s);
+        run_secrets(a.s);
         run_tables(a.s);
         run_worklog(a.s);
         put(dir, "A.md", a.s);

@@ -34,6 +34,7 @@ static const Cmd CMDS[] = {
     { "tutorial",        C_SCREEN, 0, "the lessons (:tutorial 8 starts at lesson 8)" },
     { "guide",           C_SCREEN, 0, "the guide, a note per chapter" },
     { "setup",           C_SCREEN, 0, "the setup questions again" },
+    { "secret",          C_SCREEN, 2, "a host's password from your password manager, to the clipboard for 30s" },
     { "tasks",           C_SHOW,   0, "open tasks by due date (--all: done ones too)" },
     { "check",           C_SHOW,   0, "broken links and notes nothing links to" },
     { "config",          C_SHOW,   0, "the settings in effect, and where each came from" },
@@ -275,7 +276,7 @@ int run_colon(App *a, const char *line)
         StrVec argv = {0};
         sv_push(&argv, xstrdup(exe ? exe : "cnotes"));
         free(exe);
-        if (c->kind != C_SCREEN) {
+        if (c->kind != C_SCREEN || !strcmp(c->name, "secret")) {
             sv_push(&argv, xstrdup("--vault"));
             sv_push(&argv, xstrdup(a->root));
         }
@@ -312,7 +313,10 @@ int run_colon(App *a, const char *line)
         if (c->kind == C_SCREEN) {
             int rc = run_with_screen(&argv);
             reload(a, keep_rel);
-            if (!strcmp(c->name, "setup") && rc == 0)
+            if (!strcmp(c->name, "secret"))
+                snprintf(a->msg, sizeof a->msg, rc == 0 ? "the password is on the clipboard "
+                         "for 30 seconds" : "no password: :secret --check HOST says why");
+            else if (!strcmp(c->name, "setup") && rc == 0)
                 snprintf(a->msg, sizeof a->msg, "setup saved your settings: they apply "
                          "the next time cnotes starts");
             else if (rc != 0)

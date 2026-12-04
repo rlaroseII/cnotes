@@ -15,7 +15,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libncurses-dev vim zsh tmux sqlite3
+          sudo apt-get install -y libncurses-dev vim zsh tmux sqlite3 pass xvfb xclip
           python3 -m pip install --break-system-packages pyte
       - name: Build with warnings as errors
         run: make CFLAGS="-std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -g"
@@ -57,6 +57,8 @@ jobs:
           python3 tests/test_sheets.py
       - name: Databases on SQLite (sanitizers on)
         run: python3 tests/test_db.py
+      - name: Passwords from a password manager (sanitizers on)
+        run: python3 tests/test_secret.py
       - name: The practice vault matches the guide
         run: python3 tools/tutorial_vault.py --check
       - name: Fuzz the parsers (sanitizers on)

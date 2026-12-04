@@ -41,6 +41,7 @@ typedef struct {
     int write;              /* --write: sql may change data */
     int save;               /* --save: sql keeps its rows in the note */
     const char *with;       /* --with HOST: snapshot-diff against another host's */
+    int check;              /* --check: secret only asks whether the manager has it */
 } Ctx;
 
 typedef int (*CmdFn)(const Ctx *c, const Vault *v);
@@ -75,6 +76,11 @@ int cmd_table(const Ctx *c, const Vault *v);
 int xlsx_subnet(int argc, char **argv, int split, const char *path);
 
 /* cli_db.c */
+int cmd_secret(const Ctx *c, const Vault *v);
+/* ssh's askpass (cli_secret.c): CNOTES_ASKPASS is the secret's reference */
+int secret_askpass(const Settings *s, const char *prompt);
+int secret_fetch(const Settings *s, const char *ref, int tty, char *buf, size_t n,
+                 char *err, size_t errlen);
 int cmd_sql(const Ctx *c, const Vault *v);
 int cmd_import_schema(const Ctx *c, const Vault *v);
 /* A database note's snapshot `name` (schema, tables): its client's command

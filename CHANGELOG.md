@@ -4,6 +4,19 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added (passwords from a password manager)
+- `secret:` in a host note says where its password is kept: `pass:`,
+  `keepassxc:` (with `keepassxc_database` in the settings), `bw:`, `op:`,
+  `secret-tool:`. cnotes stores no password.
+- ssh and sftp sessions with a secret log in by themselves: ssh asks cnotes
+  through `SSH_ASKPASS` (OpenSSH 8.4+), cnotes asks the manager, and the
+  password goes to ssh alone, never typed through tmux (so not in a pane's
+  history or a recording). A host key's question, a key's passphrase, a
+  one-time code and a second try are left to the person, on the terminal.
+- `cnotes secret HOST` and `:secret`: the password on the clipboard for 30
+  seconds, then emptied if it still holds it; never through the terminal's
+  own clipboard. `--check` only asks the manager.
+
 ### Added (tutorial: connecting notes)
 - Lesson 7, *A web of notes*: six practice notes about two home projects
   (Kitchen and bedroom). A link to a heading and to one line (`^id`), the
@@ -44,6 +57,9 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   shop. The progress file keeps up to 64 lessons.
 
 ### Fixed
+- An `ssh_command` with a `/` in its options (`ssh -o
+  UserKnownHostsFile=/path`) was not taken for ssh, so a note's port,
+  identity, jump and x11 were refused.
 - Tutorial, Templates: the step said "Pick Meeting", which read as the
   Meeting note in the list (the template itself); it says the Template box
   now, ticks as soon as the note is on disk, and starting the lesson puts

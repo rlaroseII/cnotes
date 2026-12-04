@@ -62,6 +62,8 @@ typedef struct {
     char file[1024];        /* sqlite: the database file (hosts_session_root makes
                                one relative to the vault whole) */
     int readonly;           /* a database's: read-only (the default; readonly: off) */
+    char secret[300];       /* where its password is kept (secret: pass:network/sw01),
+                               never the password */
 } HostSession;
 
 /* Is `n` a host note: in `folder` or a subfolder (other than logs/, where

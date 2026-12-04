@@ -90,6 +90,7 @@ config: .editor string
 config: .exclude array
 config: .host_status string
 config: .install_offers string
+config: .keepassxc_database string
 config: .key array
 config: .line_numbers string
 config: .link_style string

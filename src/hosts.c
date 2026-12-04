@@ -1,4 +1,5 @@
 #include "hosts.h"
+#include "secrets.h"
 #include "props.h"
 
 #include <ctype.h>
@@ -211,6 +212,20 @@ int hosts_session(const Note *n, const char *name, HostSession *s, char *err, si
         snprintf(err, errlen, "%s: protocol '%s' is not one of %s", n->rel, proto,
                  hosts_proto_list());
         return -1;
+    }
+    const char *secret = one_value(n, "secret");
+    if (*secret) {                          /* (checked here; asked for when needed) */
+        StrVec probe = {0};
+        char why[200];
+        if (strlen(secret) >= sizeof s->secret ||
+            secret_argv(secret, "x", &probe, why, sizeof why) != 0) {
+            sv_free(&probe);
+            snprintf(err, errlen, "%s: %s", n->rel,
+                     strlen(secret) >= sizeof s->secret ? "secret is too long" : why);
+            return -1;
+        }
+        sv_free(&probe);
+        snprintf(s->secret, sizeof s->secret, "%s", secret);
     }
     if (hosts_proto_is_db(s->proto)) {      /* read-only unless the note says not */
         const char *ro = one_value(n, "readonly"), *db = one_value(n, "database");

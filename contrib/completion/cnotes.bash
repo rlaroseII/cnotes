@@ -2,7 +2,7 @@
 # ~/.bashrc:  . /path/to/cnotes/contrib/completion/cnotes.bash
 # Completes commands, options, note names, tags and the vault directory.
 
-_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff snapshot snapshots snapshot-diff certs scan log ticket tickets snip report timesheet table sql subnet config setup tutorial guide dump"
+_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff snapshot snapshots snapshot-diff certs scan log ticket tickets snip report timesheet table sql secret subnet config setup tutorial guide dump"
 
 # The --vault given so far on the line, as arguments for cnotes.
 _cnotes_vault_args() {
@@ -77,6 +77,7 @@ _cnotes() {
             timesheet) opts+=" --from --to" ;;
             table) opts+=" --csv" ;;
             sql) opts+=" --save --write --csv --timeout" ;;
+            secret) opts+=" --check" ;;
             snapshot-diff) opts+=" --with" ;;
             fanout) opts+=" --jobs --timeout --no-note --command --dry-run" ;;
             backup) opts+=" --jobs --timeout --command --dry-run" ;;
@@ -109,7 +110,7 @@ _cnotes() {
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" properties 2>/dev/null | cut -f1)" "$cur" ;;
         restore)
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" trash 2>/dev/null | cut -f3 | sed 's|^\.trash/||; s|\.md$||')" "$cur" ;;
-        sql)
+        sql|secret)
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" ssh 2>/dev/null)" "$cur" ;;
         ssh|connect|sftp)                   # a host; user@ kept in front
             if ((nargs == 0)); then

@@ -93,6 +93,8 @@ static void usage(FILE *f)
           "  snapshots HOST [NAME]     its kept snapshots\n"
           "  snapshot-diff HOST NAME [A [B]]  what changed in one (--with HOST2: the\n"
           "                            newest of both, as production against staging)\n"
+          "  secret HOST               its password, from the password manager its note's\n"
+          "                            secret: names, to the clipboard for 30s (--check)\n"
           "  sql HOST -- QUERY         a query on a database's note, through its client\n"
           "                            (--save: into the note; --write: it may change\n"
           "                            data, not on a readonly note; --json, --csv, --xlsx)\n"
@@ -1396,6 +1398,7 @@ static int cmd_config(const Ctx *c)
         { "local_run", s->local_run ? "on" : "off" },
         { "protocols", protocols },
         { "opener", s->opener[0] ? s->opener : "(xdg-open, or open on macOS)" },
+        { "keepassxc_database", s->keepassxc_database[0] ? s->keepassxc_database : "(none)" },
         { "telnet_command", s->telnet_command[0] ? s->telnet_command : "(telnet if found)" },
         { "serial_command", s->serial_command[0] ? s->serial_command
                             : "(picocom, tio, minicom or screen if found)" },
@@ -2111,6 +2114,32 @@ static int cmd_visit_end(const Ctx *c, const Vault *v)
     return rc;
 }
 
+/* A session with a secret: ssh (and sftp) ask cnotes for the password
+ * through SSH_ASKPASS, forced even on a terminal (OpenSSH 8.4 and later), and
+ * cnotes asks the password manager; older ssh asks on the terminal as ever.
+ * Only the reference is on the command line, never the password. */
+static void askpass_prefix(StrVec *cmd, const char *ref)
+{
+    if (!ref || !ref[0])
+        return;
+    char *exe = cn_self_exe();
+    StrVec e = {0};
+    sv_push(&e, xstrdup("env"));
+    Buf b = {0};
+    buf_adds(&b, "SSH_ASKPASS=");
+    buf_adds(&b, exe ? exe : "cnotes");
+    sv_push(&e, buf_take(&b));
+    free(exe);
+    sv_push(&e, xstrdup("SSH_ASKPASS_REQUIRE=force"));
+    buf_adds(&b, "CNOTES_ASKPASS=");
+    buf_adds(&b, ref);
+    sv_push(&e, buf_take(&b));
+    for (size_t i = 0; i < cmd->len; i++)
+        sv_push(&e, cmd->items[i]);         /* (moved, not copied) */
+    free(cmd->items);
+    *cmd = e;
+}
+
 /* Runs sftp's arguments in sh, which waits for Enter when sftp fails, so
  * its error stays readable before the pane or window closes. */
 static const char SFTP_WRAPPER[] =
@@ -2172,6 +2201,7 @@ static int cmd_sftp(const Ctx *c, const Vault *v)
             return 2;
         }
         hosts_sftp_args(&hs, &cmd);
+        askpass_prefix(&cmd, hs.secret);
     } else if (hosts_target_ok(c->argv[0])) { /* ~/.ssh/config, or ssh's defaults */
         sv_push(&cmd, xstrdup(c->argv[0]));
     } else {
@@ -2295,9 +2325,14 @@ static int cmd_ssh(const Ctx *c, const Vault *v)
             sv_push(&args, xstrdup(c->argv[i]));
         ssh_argv(c, &args, &cmd);
     } else if (hs.proto == PROTO_SSH) {
-        const char *prog = strrchr(s->ssh_command, '/');
-        prog = prog ? prog + 1 : s->ssh_command;
-        if ((strncmp(prog, "ssh", 3) != 0 || (prog[3] && prog[3] != ' ' && prog[3] != '\t')) &&
+        char first[256];                    /* ssh_command's program: its first word's
+                                               name (a '/' in an option is not it) */
+        size_t fl = strcspn(s->ssh_command, " \t");
+        snprintf(first, sizeof first, "%.*s", (int)(fl < sizeof first ? fl : sizeof first - 1),
+                 s->ssh_command);
+        const char *prog = strrchr(first, '/');
+        prog = prog ? prog + 1 : first;
+        if (strcmp(prog, "ssh") != 0 &&
             (hs.port[0] || hs.identity[0] || hs.jump[0] || hs.x11)) {
             fprintf(stderr, "cnotes: %s's port, identity, jump and x11 are ssh options, and "
                     "ssh_command is not ssh\n", w.rel);
@@ -2305,6 +2340,7 @@ static int cmd_ssh(const Ctx *c, const Vault *v)
         }
         hosts_session_args(&hs, &args);
         ssh_argv(c, &args, &cmd);
+        askpass_prefix(&cmd, hs.secret);
         w.dest = hs.target;
     } else {
         const char *tool = hs.proto == PROTO_TELNET ? s->telnet_command
@@ -2355,7 +2391,7 @@ static const struct {
     { "log", cmd_log },           { "ticket", cmd_ticket },
     { "tickets", cmd_tickets },   { "snip", cmd_snip },
     { "report", cmd_report },     { "timesheet", cmd_timesheet },
-    { "sql", cmd_sql },
+    { "sql", cmd_sql },           { "secret", cmd_secret },
     { "table", cmd_table },
     { "subnet", NULL },                     /* (no vault: run before the settings) */
     { "config", NULL },
@@ -2738,6 +2774,15 @@ int main(int argc, char **argv)
     int npos = 0;
     if (!pos)
         return 1;
+    const char *askpass = getenv("CNOTES_ASKPASS");
+    if (argc == 2 && askpass && *askpass) { /* ssh's askpass: its prompt, and nothing else */
+        free(pos);
+        Settings aset;
+        char aerr[300];
+        if (settings_load(&aset, aerr, sizeof aerr) != 0)
+            settings_defaults(&aset);
+        return secret_askpass(&aset, argv[1]);
+    }
     if (argc == 3 && !strcmp(argv[1], "_ssh-log")) {     /* tmux pipe-pane's end */
         free(pos);
         return ssh_log(argv[2]);
@@ -3077,7 +3122,8 @@ int main(int argc, char **argv)
               cmd >= 0 ? pos + 1 : pos, folder_opt, command_opt, jobs, timeout, csv, tsv,
               update, no_note, dashdash >= 0 && cmd >= 0 ? dashdash - 1 : -1,
               ticket_opt, spent, copy, close_t, reopen, ports_opt, add, names, days,
-              xlsx_opt, from_opt, to_opt, replace, write_opt, save_opt, with_opt };
+              xlsx_opt, from_opt, to_opt, replace, write_opt, save_opt, with_opt,
+              check };
     int rc;
     cn_log("cnotes %s: %s, vault %s", VERSION, cmd < 0 ? "the terminal UI" : COMMANDS[cmd].name,
            root ? root : "(none)");

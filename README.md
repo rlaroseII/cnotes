@@ -76,6 +76,13 @@ and `snapshot: schema` keeps the schema when it changes, for
 (`~/.pgpass`, `~/.my.cnf`), never in a note.
 See [the guide](docs/GUIDE.md#databases).
 
+**Passwords stay in your password manager:** `secret: pass:network/sw01`
+(or keepassxc, bw, op, secret-tool) in a host note, and `C` logs in by
+itself: ssh asks cnotes, cnotes asks the manager, and the password goes to
+ssh alone, never through tmux. `:secret` puts it on the clipboard for 30
+seconds. cnotes keeps nothing.
+See [the guide](docs/GUIDE.md#passwords-from-your-password-manager).
+
 **New to cnotes?** The [beginner's guide](docs/GUIDE.md) goes from install to a
 set of linked notes in about fifteen minutes.
 
@@ -219,6 +226,7 @@ new-note boxes, Tab completes tags, operators, folders and file names.
       ticket ID [TITLE] / tickets   a ticket's note and summary / the open ones
       snip NAME [BLANK=TEXT]     a canned reply, filled in (--copy)
       sql HOST -- QUERY          a query on a database's note (--save, --write, --json)
+      secret HOST                its password, from your password manager, to the clipboard
       import schema HOST         a note per table, foreign keys as links
       report [--xlsx F]          hosts, warranties, status, certs, tickets, hours
       timesheet [--from D --to D]   the work log by day and ticket (--xlsx F)
