@@ -2114,3 +2114,34 @@ void inv_changes_since(const Ctx *c, const Vault *v, const Note *n, const char *
     }
     sv_free(&names);
 }
+
+void inv_kept_newest(const Ctx *c, const Vault *v, const Note *n, StrVec *kinds, StrVec *paths)
+{
+    char key[600], dir[900];
+    backup_key(n, c->set->ssh_folder, key, sizeof key);
+    StrVec b = {0};
+    inv_backups(v->root, c->set->ssh_folder, key, &b);
+    if (b.len) {
+        sv_push(kinds, xstrdup("configuration"));
+        sv_push(paths, xstrdup(b.items[b.len - 1]));
+    }
+    sv_free(&b);
+    StrVec names = {0};
+    snapshot_names(n, &names);
+    for (size_t k = 0; k < names.len; k++) {
+        if (!inv_snapshot_name_ok(names.items[k]))
+            continue;
+        inv_snapshot_dir(c->set->ssh_folder, key, names.items[k], dir, sizeof dir);
+        StrVec s2 = {0};
+        inv_versions(v->root, dir, &s2);
+        if (s2.len) {
+            Buf w = {0};
+            buf_adds(&w, "snapshot ");
+            buf_adds(&w, names.items[k]);
+            sv_push(kinds, buf_take(&w));
+            sv_push(paths, xstrdup(s2.items[s2.len - 1]));
+        }
+        sv_free(&s2);
+    }
+    sv_free(&names);
+}

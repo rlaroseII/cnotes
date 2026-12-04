@@ -29,6 +29,7 @@ typedef struct {
     char daily_format[64];       /* moment.js pattern, e.g. YYYY-MM-DD */
     char daily_template[256];    /* template note, "" = none */
     char template_folder[256];
+    char change_folder[256];         /* cnotes change: one note per change */
     char ticket_folder[256];         /* cnotes ticket: one note per ticket */
     char snippet_folder[256];        /* cnotes snip: canned replies */
     char date_format[64];        /* {{date}} in templates */

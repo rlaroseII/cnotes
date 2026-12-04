@@ -519,6 +519,27 @@ narrow the host sections as for
 adds it to today's daily note under
 .BR "## Handoff HH:MM" .
 .TP
+.B change \fIid\fP \fIhosts\fP... \fR[\fP\-\-title \fItext\fP\fR]\fP, \fBchange\fP \fIid\fP \-\-close, \fBchanges\fP \fR[\fP\-\-all\fR]\fP
+A change's note in
+.B change_folder
+.RI ( changes/ id .md):
+plan, steps, rollback and checks; each host's configuration
+.RB ( backup: )
+and snapshots
+.RB ( snapshot: )
+kept first and listed under
+.BR "## Before" .
+.B \-\-close
+keeps them again, adds
+.B "## After"
+and
+.B "## What changed"
+(a diff for each that changed), and sets
+.B status: closed .
+Both are lines in the day's log.
+.B changes
+lists the open ones.
+.TP
 .B secret \fIhost\fP \fR[\fP\-\-check\fR]\fP
 The password the host note's
 .B secret

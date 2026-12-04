@@ -57,6 +57,8 @@ jobs:
           python3 tests/test_sheets.py
       - name: Databases on SQLite (sanitizers on)
         run: python3 tests/test_db.py
+      - name: Change records (sanitizers on)
+        run: python3 tests/test_change.py
       - name: The shift's handoff (sanitizers on)
         run: python3 tests/test_handoff.py
       - name: Passwords from a password manager (sanitizers on)

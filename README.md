@@ -81,6 +81,11 @@ tickets, tasks due, warranties and certificates ending soon, configurations
 that changed since yesterday and today's work log on one page; `--save`
 keeps it in today's note, `--xlsx` makes a workbook of it.
 
+**Change records:** `cnotes change CHG0042 sw01 sw02` opens a change's note
+(plan, steps, rollback, checks) and keeps each host's configuration and
+snapshots; `--close` keeps them again and writes what changed, as diffs,
+into the note. The evidence a change board asks for.
+
 **Passwords stay in your password manager:** `secret: pass:network/sw01`
 (or keepassxc, bw, op, secret-tool) in a host note, and `C` logs in by
 itself: ssh asks cnotes, cnotes asks the manager, and the password goes to
@@ -231,6 +236,7 @@ new-note boxes, Tab completes tags, operators, folders and file names.
       ticket ID [TITLE] / tickets   a ticket's note and summary / the open ones
       snip NAME [BLANK=TEXT]     a canned reply, filled in (--copy)
       sql HOST -- QUERY          a query on a database's note (--save, --write, --json)
+      change ID HOSTS / --close  a change's note, configurations kept before and after
       handoff [--save]           down, open tickets, due, ending, changed, today's log
       secret HOST                its password, from your password manager, to the clipboard
       import schema HOST         a note per table, foreign keys as links

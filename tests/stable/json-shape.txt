@@ -79,6 +79,7 @@ config: . object
 config: .auto_reload string
 config: .backup_profile array
 config: .backup_redact string
+config: .change_folder string
 config: .clipboard string
 config: .config_file string
 config: .daily_folder string
@@ -290,3 +291,4 @@ handoff: .tickets[].last_entry string
 handoff: .tickets[].note string
 handoff: .tickets[].opened string
 handoff: .tickets[].title string
+changes: . array

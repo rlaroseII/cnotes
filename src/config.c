@@ -41,6 +41,7 @@ void settings_defaults(Settings *s)
     COPY(s->daily_format, "YYYY-MM-DD");
     COPY(s->template_folder, "templates");
     COPY(s->ticket_folder, "tickets");
+    COPY(s->change_folder, "changes");
     COPY(s->snippet_folder, "snippets");
     COPY(s->date_format, "YYYY-MM-DD");
     COPY(s->time_format, "HH:mm");
@@ -170,6 +171,7 @@ static int set_key(Settings *s, const char *k, const char *v)
         { "daily_template",    s->daily_template,    sizeof s->daily_template, 1 },
         { "template_folder",   s->template_folder,   sizeof s->template_folder, 1 },
         { "ticket_folder",     s->ticket_folder,     sizeof s->ticket_folder, 1 },
+        { "change_folder",     s->change_folder,     sizeof s->change_folder, 1 },
         { "snippet_folder",    s->snippet_folder,    sizeof s->snippet_folder, 1 },
         { "date_format",       s->date_format,       sizeof s->date_format, 0 },
         { "time_format",       s->time_format,       sizeof s->time_format, 0 },

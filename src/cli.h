@@ -42,6 +42,7 @@ typedef struct {
     int save;               /* --save: sql keeps its rows in the note */
     const char *with;       /* --with HOST: snapshot-diff against another host's */
     int check;              /* --check: secret only asks whether the manager has it */
+    const char *title;      /* --title TEXT: a change's title */
 } Ctx;
 
 typedef int (*CmdFn)(const Ctx *c, const Vault *v);
@@ -77,6 +78,12 @@ int xlsx_subnet(int argc, char **argv, int split, const char *path);
 
 /* cli_db.c */
 int cmd_handoff(const Ctx *c, const Vault *v);
+int cmd_change(const Ctx *c, const Vault *v);
+int cmd_changes(const Ctx *c, const Vault *v);
+/* cli_inventory.c: a host's newest kept configuration and snapshots:
+ * kinds "configuration", "snapshot NAME", and their vault-relative files */
+void inv_kept_newest(const Ctx *c, const Vault *v, const Note *n, StrVec *kinds,
+                     StrVec *paths);
 /* cli_inventory.c: what of a host's backups and snapshots changed after
  * `since` (YYYY-MM-DD_HHMMSS): "configuration", "snapshot NAME" */
 void inv_changes_since(const Ctx *c, const Vault *v, const Note *n, const char *since,

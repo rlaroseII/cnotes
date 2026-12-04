@@ -1338,6 +1338,32 @@ from cron:
 45 16 * * 1-5  cnotes handoff --save
 ```
 
+### Change records
+
+A change to the network (a VLAN, a firmware upgrade, a firewall rule) gets
+a note of its own, and cnotes keeps the evidence on both sides of it:
+
+```sh
+cnotes change CHG0042 sw01 sw02 --title "Add VLAN 20"     # before
+# ... the work ...
+cnotes change CHG0042 --close                             # after
+```
+
+**Opening** makes `changes/CHG0042.md` with `## Plan`, `## Steps` (with a
+shell block, so `:runbook` can step through it on the session),
+`## Rollback` and `## Checks`, then runs `backup` and `snapshot` on each
+host (those whose notes say `backup:` or `snapshot:`; a database's
+`snapshot: schema` counts) and lists the versions kept under `## Before`.
+Hosts are named as for `status`: names, a folder, `#core`.
+
+**Closing** keeps them again, lists them under `## After`, and writes
+`## What changed`: a diff for each configuration and snapshot that
+changed, "No change." for the rest. The note's `status` turns to `closed`
+with the time, and both ends are lines in the day's `## Log`, linked to the
+change. `cnotes changes` lists the open ones (`--all`, `--json`); in
+cnotes, `:change --close` in a change's note closes that one.
+`change_folder` in the settings says where they go.
+
 ### Databases
 
 A database gets a host note like any other host; its protocol says which

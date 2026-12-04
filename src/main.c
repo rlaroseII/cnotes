@@ -96,6 +96,11 @@ static void usage(FILE *f)
           "  handoff [HOSTS]           the shift's handoff: down, open tickets, tasks due,\n"
           "                            ending soon, changed since yesterday, today's log\n"
           "                            (--save: into today's note; --json, --xlsx; --days)\n"
+          "  change ID HOSTS...        a change's note (plan, steps, rollback, checks),\n"
+          "                            each host's configuration and snapshots kept first\n"
+          "                            (--title TEXT); --close keeps them again and puts\n"
+          "                            what changed, as diffs, in the note\n"
+          "  changes                   the open changes (--all: closed ones too)\n"
           "  secret HOST               its password, from the password manager its note's\n"
           "                            secret: names, to the clipboard for 30s (--check)\n"
           "  sql HOST -- QUERY         a query on a database's note, through its client\n"
@@ -1376,6 +1381,7 @@ static int cmd_config(const Ctx *c)
         { "daily_template", s->daily_template },
         { "template_folder", s->template_folder },
         { "ticket_folder", s->ticket_folder },
+        { "change_folder", s->change_folder },
         { "snippet_folder", s->snippet_folder },
         { "date_format", s->date_format },
         { "time_format", s->time_format },
@@ -2396,6 +2402,7 @@ static const struct {
     { "report", cmd_report },     { "timesheet", cmd_timesheet },
     { "sql", cmd_sql },           { "secret", cmd_secret },
     { "handoff", cmd_handoff },
+    { "change", cmd_change },     { "changes", cmd_changes },
     { "table", cmd_table },
     { "subnet", NULL },                     /* (no vault: run before the settings) */
     { "config", NULL },
@@ -2773,7 +2780,7 @@ int main(int argc, char **argv)
     int days = 0;
     const char *xlsx_opt = NULL, *from_opt = NULL, *to_opt = NULL;
     int replace = 0, write_opt = 0, save_opt = 0;
-    const char *with_opt = NULL;
+    const char *with_opt = NULL, *title_opt = NULL;
     char **pos = calloc((size_t)argc + 1, sizeof *pos);
     int npos = 0;
     if (!pos)
@@ -2906,6 +2913,13 @@ int main(int argc, char **argv)
             update = 1;
         } else if (!strcmp(a, "--replace")) {
             replace = update = 1;
+        } else if (!strcmp(a, "--title")) {
+            if (i + 1 >= argc || !argv[i + 1][0] || strchr(argv[i + 1], '\n')) {
+                fprintf(stderr, "cnotes: --title needs words (--title \"Upgrade the core\")\n");
+                free(pos);
+                return 2;
+            }
+            title_opt = argv[++i];
         } else if (!strcmp(a, "--with")) {
             if (i + 1 >= argc || !argv[i + 1][0]) {
                 fprintf(stderr, "cnotes: --with needs a host (--with staging-db)\n");
@@ -3127,7 +3141,7 @@ int main(int argc, char **argv)
               update, no_note, dashdash >= 0 && cmd >= 0 ? dashdash - 1 : -1,
               ticket_opt, spent, copy, close_t, reopen, ports_opt, add, names, days,
               xlsx_opt, from_opt, to_opt, replace, write_opt, save_opt, with_opt,
-              check };
+              check, title_opt };
     int rc;
     cn_log("cnotes %s: %s, vault %s", VERSION, cmd < 0 ? "the terminal UI" : COMMANDS[cmd].name,
            root ? root : "(none)");

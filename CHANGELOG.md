@@ -4,6 +4,16 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added (change records)
+- `cnotes change ID HOSTS... [--title TEXT]`: a change's note in
+  `changes/` (`change_folder`) with Plan, Steps, Rollback and Checks; each
+  host's configuration and snapshots kept first and listed under Before.
+- `cnotes change ID --close`: kept again, listed under After, and What
+  changed: a diff for each configuration or snapshot that changed. The note
+  is marked closed; opening and closing are lines in the day's log.
+- `cnotes changes` (`--all`, `--json`); `:change`, `:changes`, and
+  `:change --close` in a change's note.
+
 ### Added (the shift's handoff)
 - `cnotes handoff` and `:handoff`: hosts that are down or whose name does
   not resolve, open tickets with their last entry, tasks due today or
