@@ -34,6 +34,10 @@ typedef struct {
     int add;                /* --add: scan makes host notes for what answers */
     int names;              /* --names: scan looks up each answering address's name */
     int days;               /* --days: certs warns this many days before (30) */
+    /* spreadsheets (cli_sheets.c) */
+    const char *xlsx;       /* --xlsx FILE: the output as an Excel workbook */
+    const char *from, *to;  /* --from, --to DATE: the timesheet's and report's days */
+    int replace;            /* --replace: import changes values that differ too */
 } Ctx;
 
 typedef int (*CmdFn)(const Ctx *c, const Vault *v);
@@ -55,6 +59,17 @@ int cmd_snapshot(const Ctx *c, const Vault *v);
 int cmd_snapshots(const Ctx *c, const Vault *v);
 int cmd_snapshot_diff(const Ctx *c, const Vault *v);
 int cmd_certs(const Ctx *c, const Vault *v);
+
+/* cli_sheets.c */
+/* Runs `fn` with --json and writes what it printed as a workbook to c->xlsx. */
+int xlsx_command(const Ctx *c, const Vault *v, const char *name, CmdFn fn);
+/* inventory --template FILE: a blank sheet with the columns import reads. */
+int inventory_template(const Ctx *c, const char *path);
+int cmd_report(const Ctx *c, const Vault *v);
+int cmd_timesheet(const Ctx *c, const Vault *v);
+int cmd_table(const Ctx *c, const Vault *v);
+/* subnet --xlsx FILE (no vault). */
+int xlsx_subnet(int argc, char **argv, int split, const char *path);
 
 /* cli_work.c */
 int cmd_log(const Ctx *c, const Vault *v);

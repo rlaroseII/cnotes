@@ -60,6 +60,10 @@ char *inv_note_text(const ImportHost *h);
 /* An existing note's text with the host's properties it lacks added (none
  * replaced). Sets *added to how many. Caller frees. */
 char *inv_note_merge(const char *text, const ImportHost *h, int *added);
+/* An existing note's text with the properties whose value differs from the
+ * host's changed to it (lists, tags and empty values left alone); each
+ * change, as "model: old -> new", into `changes`. Caller frees. */
+char *inv_note_replace(const char *text, const ImportHost *h, StrVec *changes);
 
 /* --- choosing hosts ------------------------------------------------------ */
 

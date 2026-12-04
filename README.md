@@ -55,6 +55,16 @@ output (disk, routes, ...) when it changes; `cnotes certs` warns before
 TLS certificates end; `:runbook` steps through a note's commands and
 records the run.
 
+**Spreadsheets and reports:** `--xlsx FILE` writes any list as an Excel
+workbook, built in with no library (a frozen header with filters, dates as
+dates, what needs you in red or amber): `cnotes inventory --xlsx
+hosts.xlsx`. `cnotes inventory --template` is a blank sheet to fill in,
+and `cnotes import csv --replace` brings an edited one back. `cnotes
+report --xlsx` puts hosts, warranties, status, certificates, backups,
+tickets and the week's hours in one workbook; `cnotes timesheet` adds up
+the work log; `cnotes table` turns a folder of notes, or a note's tables,
+into a sheet. See [the guide](docs/GUIDE.md#spreadsheets-and-reports).
+
 **New to cnotes?** The [beginner's guide](docs/GUIDE.md) goes from install to a
 set of linked notes in about fifteen minutes.
 
@@ -185,7 +195,7 @@ new-note boxes, Tab completes tags, operators, folders and file names.
       sftp [--pane %N] HOST      sftp with the host note's user, port, key, jump
       import KIND [FILE]         host notes from ssh-config, csv, ansible, nmap
       status [HOSTS]             which hosts answer; exit 1 if one does not
-      inventory [HOSTS] [--csv]  the hosts and their details
+      inventory [HOSTS] [--csv | --xlsx F] [--template F]   the hosts; a blank sheet
       fanout HOSTS -- COMMAND    run COMMAND over ssh on each host at once
       backup [HOSTS]             keep each device's configuration when it changes
       backups HOST / backup-diff HOST    the kept versions / what changed
@@ -197,6 +207,9 @@ new-note boxes, Tab completes tags, operators, folders and file names.
       log TEXT [--ticket ID]     a timestamped line in today's (and a ticket's) note
       ticket ID [TITLE] / tickets   a ticket's note and summary / the open ones
       snip NAME [BLANK=TEXT]     a canned reply, filled in (--copy)
+      report [--xlsx F]          hosts, warranties, status, certs, tickets, hours
+      timesheet [--from D --to D]   the work log by day and ticket (--xlsx F)
+      table FOLDER|NOTE          notes as rows and properties as columns; a note's tables
       config                     settings in effect and where they came from
 Tab completion for bash and zsh (commands, options, note names, tags) is
 installed by `make install`; the scripts are in `contrib/completion/`.

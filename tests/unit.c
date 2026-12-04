@@ -24,6 +24,7 @@
 #include "props.h"
 #include "recur.h"
 #include "search.h"
+#include "xlsx.h"
 
 static int fails, passes;
 
@@ -2366,6 +2367,160 @@ static void test_inventory(void)
     buf_free(&big2);
 }
 
+
+/* The zip's entries: name -> data, checking each one's CRC and the
+ * directory against the files' own headers. Returns how many, or -1. */
+static uint32_t ucrc(const unsigned char *p, size_t n)
+{
+    uint32_t c = 0xFFFFFFFFu;
+    for (size_t i = 0; i < n; i++) {
+        c ^= p[i];
+        for (int k = 0; k < 8; k++)
+            c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+    }
+    return c ^ 0xFFFFFFFFu;
+}
+
+static uint32_t rd32(const unsigned char *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+static unsigned rd16(const unsigned char *p) { return p[0] | p[1] << 8; }
+
+static int zip_check(const unsigned char *z, size_t len, const char *want, char **got)
+{
+    if (len < 22 || rd32(z + len - 22) != 0x06054b50)
+        return -1;
+    unsigned n = rd16(z + len - 22 + 10);
+    uint32_t dir = rd32(z + len - 22 + 16), dlen = rd32(z + len - 22 + 12);
+    if ((size_t)dir + dlen != len - 22)
+        return -1;
+    const unsigned char *d = z + dir;
+    *got = NULL;
+    for (unsigned i = 0; i < n; i++) {
+        if (rd32(d) != 0x02014b50)
+            return -1;
+        uint32_t crc = rd32(d + 16), size = rd32(d + 20), at = rd32(d + 42);
+        unsigned nl = rd16(d + 28);
+        const unsigned char *h = z + at;
+        if (rd32(h) != 0x04034b50 || rd16(h + 26) != nl || memcmp(h + 30, d + 46, nl))
+            return -1;
+        const unsigned char *data = h + 30 + nl + rd16(h + 28);
+        if (ucrc(data, size) != crc || rd32(h + 14) != crc)
+            return -1;
+        if (want && nl == strlen(want) && !memcmp(d + 46, want, nl))
+            *got = xstrndup((const char *)data, size);
+        d += 46 + nl + rd16(d + 30) + rd16(d + 32);
+    }
+    return (int)n;
+}
+
+/* An imported host's value for `key`, or "". */
+static const char *get_kv_test(const ImportHost *h, const char *key)
+{
+    for (size_t i = 0; i < h->keys.len; i++)
+        if (!strcmp(h->keys.items[i], key))
+            return h->vals.items[i];
+    return "";
+}
+
+static void test_xlsx(void)
+{
+    char col[8];
+    xlsx_col_name(0, col, sizeof col);
+    CHECK(!strcmp(col, "A"), "xlsx: column 0 is A");
+    xlsx_col_name(25, col, sizeof col);
+    CHECK(!strcmp(col, "Z"), "xlsx: 25 is Z");
+    xlsx_col_name(26, col, sizeof col);
+    CHECK(!strcmp(col, "AA"), "xlsx: 26 is AA");
+    xlsx_col_name(16383, col, sizeof col);
+    CHECK(!strcmp(col, "XFD"), "xlsx: the last column is XFD: %s", col);
+    CHECK(xlsx_serial("1900-03-01") == 61, "xlsx: Excel's 1900-03-01 is 61 (%g)",
+          xlsx_serial("1900-03-01"));
+    CHECK(xlsx_serial("2026-12-03") == 46359, "xlsx: 2026-12-03 is 46359 (%g)",
+          xlsx_serial("2026-12-03"));
+    CHECK(xlsx_serial("2026-12-03 12:00") == 46359.5, "xlsx: noon is .5");
+    CHECK(xlsx_serial("2026-12-03T06:00:00") == 46359.25, "xlsx: a T and seconds");
+    CHECK(xlsx_serial("2026-02-29") < 0 && xlsx_serial("2026-13-01") < 0 &&
+          xlsx_serial("2026-12-03x") < 0 && xlsx_serial("26-12-03") < 0 &&
+          xlsx_serial("2026-12-03 25:00") < 0 && xlsx_serial("") < 0,
+          "xlsx: not dates");
+
+    Xlsx *x = xlsx_new();
+    xlsx_sheet(x, "Hosts: lab/core?");
+    xlsx_sheet(x, "hosts- lab-core-");      /* (the same, once cleaned: numbered) */
+    xlsx_sheet(x, "a name that is far longer than thirty-one characters");
+    xlsx_sheet(x, "''");
+    xlsx_sheet(x, "\xC5\x9B\xC5\xBA");     /* (śź: their low bytes are [ and :, kept) */
+    CHECK(!strcmp(xlsx_sheet_name(x, 0), "Hosts- lab-core-") &&
+          !strcmp(xlsx_sheet_name(x, 1), "hosts- lab-core- (2)") &&
+          strlen(xlsx_sheet_name(x, 2)) == 31 && !strcmp(xlsx_sheet_name(x, 3), "Sheet4") &&
+          !strcmp(xlsx_sheet_name(x, 4), "\xC5\x9B\xC5\xBA"),
+          "xlsx: sheet names made fit: %s | %s | %s | %s", xlsx_sheet_name(x, 0),
+          xlsx_sheet_name(x, 1), xlsx_sheet_name(x, 2), xlsx_sheet_name(x, 3));
+    xlsx_use(x, 0);
+    xlsx_row(x);
+    xlsx_text(x, "name", XS_HEAD);
+    xlsx_text(x, "when", XS_HEAD);
+    xlsx_header_row(x);
+    xlsx_row(x);
+    xlsx_text(x, "=cmd|' /C calc'!A0 & <b> \"q\" \x01\xff", XS_TEXT);
+    xlsx_date(x, "2026-12-03 14:02", XS_DATE);
+    xlsx_row(x);
+    xlsx_formula(x, "SUM(B2:B2)", 46359.5847, XS_TOTAL);
+    xlsx_link(x, "r1", "obsidian://open?vault=v&file=a\"b");
+    xlsx_list(x, 0, 10, "ssh,telnet");
+    size_t len;
+    unsigned char *z = xlsx_bytes(x, &len);
+    char *sheet = NULL;
+    int n = zip_check(z, len, "xl/worksheets/sheet1.xml", &sheet);
+    CHECK(n == 12, "xlsx: a zip of 12 parts, each CRC right (%d)", n);
+    CHECK(sheet && strstr(sheet, "t=\"inlineStr\"><is><t xml:space=\"preserve\">=cmd|' /C "
+                                 "calc'!A0 &amp; &lt;b&gt; &quot;q&quot; \xEF\xBF\xBD</t>"),
+          "xlsx: text is text (a leading = too), escaped, a control character dropped, bad "
+          "UTF-8 replaced: %s", sheet ? sheet : "");
+    CHECK(sheet && strstr(sheet, "<f>SUM(B2:B2)</f>") && strstr(sheet, "HYPERLINK(&quot;"
+          "obsidian://open?vault=v&amp;file=a&quot;&quot;b&quot;,&quot;r1&quot;)"),
+          "xlsx: formulas, a link's quotes doubled: %s", sheet ? sheet : "");
+    CHECK(sheet && strstr(sheet, "state=\"frozen\"") && strstr(sheet, "<autoFilter ref=\"A1:B3\"/>")
+          && strstr(sheet, "sqref=\"A2:A11\"><formula1>&quot;ssh,telnet&quot;</formula1>"),
+          "xlsx: the header frozen, a filter, the drop-down list");
+    free(sheet);
+    char *wb = NULL;
+    zip_check(z, len, "xl/workbook.xml", &wb);
+    CHECK(wb && strstr(wb, "_xlnm._FilterDatabase") && strstr(wb, "'Hosts- lab-core-'!$A$1:$B$3"),
+          "xlsx: the filter's name in the workbook");
+    free(wb);
+    free(z);
+    xlsx_free(x);
+
+    /* import: Excel's CSV, the ' guard, computed columns, --replace */
+    ImportSet s = {0};
+    inv_import(IMPORT_CSV, "\xEF\xBB\xBFname;host;model;warranty;note;last_connected\n"
+               "r2;10.0.0.2;'=SUM(1);20.12.2027 00:00:00;hosts/lab/r2;2026-12-01\n"
+               "r3;10.0.0.3;x;12/20/2027;spare, in the cupboard;\n", &s);
+    CHECK(s.len == 2 && !strcmp(get_kv_test(&s.items[0], "model"), "=SUM(1)") &&
+          !strcmp(get_kv_test(&s.items[0], "warranty"), "2027-12-20") &&
+          !*get_kv_test(&s.items[0], "note") && !*get_kv_test(&s.items[0], "last_connected") &&
+          !strcmp(get_kv_test(&s.items[1], "note"), "spare, in the cupboard") &&
+          !strcmp(get_kv_test(&s.items[1], "warranty"), "2027-12-20"),
+          "csv: a BOM, ;, the guard off, dates as spreadsheets write them, a path in note "
+          "left out but words kept");
+    StrVec ch = {0};
+    char *r = inv_note_replace("---\nhost: 10.0.0.9\nmodel: \"old one\"\ntags:\n  - core\n"
+                               "warranty: 2026-12-20\n---\n# r2\n\n- [ ] Renew or replace r2: "
+                               "its warranty ends 2026-12-20 \xF0\x9F\x93\x85 2026-11-20\n",
+                               &s.items[0], &ch);
+    CHECK(strstr(r, "host: 10.0.0.2\n") && strstr(r, "model: =SUM(1)\n") &&
+          strstr(r, "tags:\n  - core\n") && strstr(r, "warranty: 2027-12-20\n") &&
+          strstr(r, "its warranty ends 2027-12-20 \xF0\x9F\x93\x85 2027-11-20\n") &&
+          ch.len == 3 && !strcmp(ch.items[1], "model: old one -> =SUM(1)"),
+          "replace: values changed, lists kept, the task moved: %s", r);
+    free(r);
+    sv_free(&ch);
+    r = inv_note_replace("no frontmatter\n", &s.items[0], &ch);
+    CHECK(!strcmp(r, "no frontmatter\n") && !ch.len, "replace: no frontmatter: as it was");
+    free(r);
+    inv_import_free(&s);
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -2393,6 +2548,7 @@ int main(void)
     test_mdtable();
     test_worklog();
     test_certs();
+    test_xlsx();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

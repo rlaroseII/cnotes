@@ -115,6 +115,10 @@ and TLS server run on this computer while their lesson does.
 | 26. Snippets | `:snip` | [Snippets](#snippets-canned-replies) |
 | **On a schedule** | | |
 | 27. Every night, by itself | the cron lines for backups, snapshots, certs and status | [Configuration backups](#configuration-backups) |
+| **Spreadsheets and reports** | | |
+| 28. Your inventory as a spreadsheet | `--xlsx` on any list, `:inventory --template` | [Spreadsheets and reports](#spreadsheets-and-reports) |
+| 29. From Excel back to notes | `:import csv --replace`, `--dry-run` | [Spreadsheets and reports](#spreadsheets-and-reports) |
+| 30. Tables, reports, timesheets | `:table`, `:report --xlsx`, `:timesheet` | [Spreadsheets and reports](#spreadsheets-and-reports) |
 
 `cnotes tutorial --lesson 8` starts at lesson 8; `--restart` starts again
 from lesson 1 with the practice notes as new (notes you added there stay).
@@ -1066,9 +1070,11 @@ hostname, ip or address, model, serial, os, site or location, rack,
 warranty, tags, folder, protocol, user, port, backup) and keeps any other
 column as a property of the same name. A warranty date also adds a task a
 month before it ends, so `a` and the reminders show it in time. Hosts that
-already have a note are left alone; `--update` adds what they lack, and
-`--dry-run` shows what would happen. `cnotes inventory --csv` writes the
-list back out, in the same columns.
+already have a note are left alone; `--update` adds what they lack,
+`--replace` changes what differs too, and `--dry-run` shows what would
+happen. `cnotes inventory --csv` writes the list back out, in the same
+columns, and `--xlsx` as a spreadsheet (see
+[Spreadsheets and reports](#spreadsheets-and-reports)).
 
 `S` checks every minute whether each host answers on its session's port:
 **▲ up**, **▼ DOWN** (with when it last answered), or **? no such name**,
@@ -1202,6 +1208,62 @@ certificate that ends adds a task to the host's note, a month before:
 checks hosts whose notes do not say.
 
 > **Practice it:** lesson 24 (`cnotes tutorial --lesson 24`).
+
+### Spreadsheets and reports
+
+Every list cnotes makes can be an Excel workbook: add `--xlsx FILE` to
+any command that has `--json`.
+
+```sh
+cnotes inventory --xlsx hosts.xlsx            # a row per host
+cnotes tasks --xlsx tasks.xlsx                # tickets, status, certs, scan, search too
+cnotes subnet 10.20.0.0/22 --split 24 --xlsx plan.xlsx
+```
+
+The header is bold and stays in view, every column has a filter, dates
+are dates, and what needs you stands out: a warranty that ended, a host
+that does not answer or a certificate that has run out in red; one ending
+soon in amber. Each host's name links to its note (in Obsidian). A value
+that starts with `=` stays text, so a note cannot slip a formula into the
+sheet. Inside cnotes, `:inventory --xlsx hosts.xlsx` puts the file in the
+vault's folder. The files open in Excel, LibreOffice and Google Sheets.
+
+**The blank sheet and the round trip.** `cnotes inventory --template
+new.xlsx` writes an empty sheet with the columns import reads, drop-down
+lists for protocol and backup, and a second sheet saying what goes in
+each: give it to whoever installs the kit. To bring a sheet back, save it
+as CSV (Excel's File, Save As, CSV; semicolons, its dates and its byte
+order mark are fine) and import it:
+
+```sh
+cnotes import csv hosts.csv --replace --dry-run   # what would change, named
+cnotes import csv hosts.csv --replace             # then do it
+```
+
+`--update` only adds what a note lacks; `--replace` also changes the
+values that differ ("model: ISR 4331 -> ISR 4451"). An empty cell changes
+nothing, and a warranty's renewal task moves with its new date.
+
+**Tables of anything.** `cnotes table FOLDER` lists a folder's notes as
+rows and their properties as columns, for projects or vendors as well as
+hosts; `cnotes table NOTE` lists the Markdown tables in a note (a VLAN
+plan, a port map). Both take `--csv`, `--json` and `--xlsx` (a sheet per
+table). In cnotes, `:table` on its own shows the tables of the note on
+screen.
+
+**Reports and timesheets.** `cnotes report --xlsx week.xlsx` puts the
+fleet and the help desk in one workbook: a Summary, the Inventory,
+warranties ending within 90 days, Status, Certificates, Backups, Tickets
+and the week's Timesheet. `cnotes timesheet` adds up the work log by day
+and by ticket for this week (`--from 2026-11-01 --to 2026-11-30` for
+another span); with `--xlsx` the totals are formulas, so a corrected cell
+corrects them. From cron every Monday morning:
+
+```sh
+0 7 * * 1  cnotes report --xlsx ~/reports/week.xlsx
+```
+
+> **Practice it:** lessons 28 to 30 (`cnotes tutorial --lesson 28`).
 
 ### Runbooks, step by step
 

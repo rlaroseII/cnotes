@@ -2,7 +2,7 @@
 # ~/.bashrc:  . /path/to/cnotes/contrib/completion/cnotes.bash
 # Completes commands, options, note names, tags and the vault directory.
 
-_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff snapshot snapshots snapshot-diff certs scan log ticket tickets snip subnet config setup tutorial guide dump"
+_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff snapshot snapshots snapshot-diff certs scan log ticket tickets snip report timesheet table subnet config setup tutorial guide dump"
 
 # The --vault given so far on the line, as arguments for cnotes.
 _cnotes_vault_args() {
@@ -62,7 +62,7 @@ _cnotes() {
     done
 
     if [[ $cur == -* ]]; then
-        local opts="--vault --json --help --version"
+        local opts="--vault --json --xlsx --help --version"
         case $cmd in
             rename|delete|rename-property|restore) opts+=" --dry-run" ;;
             ssh|connect) ((nargs == 0)) && opts+=" --record --no-record --dry-run" ;;
@@ -70,12 +70,15 @@ _cnotes() {
             setup) opts+=" --check" ;;
             tutorial) opts+=" --lesson --restart" ;;
             import) ((nargs == 0)) && { COMPREPLY=($(compgen -W "ssh-config csv ansible nmap" -- "$cur")); return; }
-                    opts+=" --folder --update --dry-run" ;;
+                    opts+=" --folder --update --replace --dry-run" ;;
             status) opts+=" --tsv --timeout" ;;
-            inventory) opts+=" --csv" ;;
+            inventory) opts+=" --csv --template" ;;
+            report) opts+=" --from --to" ;;
+            timesheet) opts+=" --from --to" ;;
+            table) opts+=" --csv" ;;
             fanout) opts+=" --jobs --timeout --no-note --command --dry-run" ;;
             backup) opts+=" --jobs --timeout --command --dry-run" ;;
-            subnet) opts+=" --split --json" ;;
+            subnet) opts+=" --split" ;;
             log) opts+=" --ticket --spent --close" ;;
             ticket) opts+=" --copy --close --reopen" ;;
             tickets) opts+=" --all" ;;

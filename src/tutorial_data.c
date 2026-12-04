@@ -109,6 +109,10 @@ static const char *const F1[] = {
     "| 26. Snippets | `:snip` | [[Guide/10 Templates#Snippets: canned replies|Snippets]] |\n",
     "| **On a schedule** | | |\n",
     "| 27. Every night, by itself | the cron lines for backups, snapshots, certs and status | [[Guide/15 Notes while you SSH#Configuration backups|Configuration backups]] |\n",
+    "| **Spreadsheets and reports** | | |\n",
+    "| 28. Your inventory as a spreadsheet | `--xlsx` on any list, `:inventory --template` | [[Guide/15 Notes while you SSH#Spreadsheets and reports|Spreadsheets and reports]] |\n",
+    "| 29. From Excel back to notes | `:import csv --replace`, `--dry-run` | [[Guide/15 Notes while you SSH#Spreadsheets and reports|Spreadsheets and reports]] |\n",
+    "| 30. Tables, reports, timesheets | `:table`, `:report --xlsx`, `:timesheet` | [[Guide/15 Notes while you SSH#Spreadsheets and reports|Spreadsheets and reports]] |\n",
     "\n",
     "`cnotes tutorial --lesson 8` starts at lesson 8; `--restart` starts again from lesson 1 with the practice notes as new (notes you added there stay). Lessons 12, 14 and 17 need tmux, and 24 openssl: if one is missing, the lesson says so and offers to install it, as setup does (`i`; it shows the command, and sudo asks for your password).\n",
     "\n",
@@ -887,7 +891,7 @@ static const char *const F16[] = {
     "cnotes import nmap scan.xml --folder scan     # nmap -oX scan.xml 10.0.0.0/24\n",
     "```\n",
     "\n",
-    "A CSV file needs a heading row; cnotes knows the usual names (name or hostname, ip or address, model, serial, os, site or location, rack, warranty, tags, folder, protocol, user, port, backup) and keeps any other column as a property of the same name. A warranty date also adds a task a month before it ends, so `a` and the reminders show it in time. Hosts that already have a note are left alone; `--update` adds what they lack, and `--dry-run` shows what would happen. `cnotes inventory --csv` writes the list back out, in the same columns.\n",
+    "A CSV file needs a heading row; cnotes knows the usual names (name or hostname, ip or address, model, serial, os, site or location, rack, warranty, tags, folder, protocol, user, port, backup) and keeps any other column as a property of the same name. A warranty date also adds a task a month before it ends, so `a` and the reminders show it in time. Hosts that already have a note are left alone; `--update` adds what they lack, `--replace` changes what differs too, and `--dry-run` shows what would happen. `cnotes inventory --csv` writes the list back out, in the same columns, and `--xlsx` as a spreadsheet (see [[Guide/15 Notes while you SSH#Spreadsheets and reports|Spreadsheets and reports]]).\n",
     "\n",
     "`S` checks every minute whether each host answers on its session's port: **\342\226\262 up**, **\342\226\274 DOWN** (with when it last answered), or **? no such name**, beside its model, OS and site. From the shell, `cnotes status` does the same (`--tsv` and `--json` for scripts; it ends with status 1 when a host does not answer, so cron can mail you). `host_status = off` turns the checks off.\n",
     "\n",
@@ -977,6 +981,37 @@ static const char *const F16[] = {
     "It asks each port (or `mail.corp:993`) for its TLS certificate (with `openssl`) and says when it ends: `ok`, `soon` (within 30 days; `--days` changes it) or `EXPIRED`, and exits 1 if any is not ok, for cron. A certificate that ends adds a task to the host's note, a month before: \"Renew the certificate for web01:443: it ends 2027-03-05\". `--ports 443` checks hosts whose notes do not say.\n",
     "\n",
     "> **Practice it:** lesson 24 (`cnotes tutorial --lesson 24`).\n",
+    "\n",
+    "### Spreadsheets and reports\n",
+    "\n",
+    "Every list cnotes makes can be an Excel workbook: add `--xlsx FILE` to any command that has `--json`.\n",
+    "\n",
+    "```sh\n",
+    "cnotes inventory --xlsx hosts.xlsx            # a row per host\n",
+    "cnotes tasks --xlsx tasks.xlsx                # tickets, status, certs, scan, search too\n",
+    "cnotes subnet 10.20.0.0/22 --split 24 --xlsx plan.xlsx\n",
+    "```\n",
+    "\n",
+    "The header is bold and stays in view, every column has a filter, dates are dates, and what needs you stands out: a warranty that ended, a host that does not answer or a certificate that has run out in red; one ending soon in amber. Each host's name links to its note (in Obsidian). A value that starts with `=` stays text, so a note cannot slip a formula into the sheet. Inside cnotes, `:inventory --xlsx hosts.xlsx` puts the file in the vault's folder. The files open in Excel, LibreOffice and Google Sheets.\n",
+    "\n",
+    "**The blank sheet and the round trip.** `cnotes inventory --template new.xlsx` writes an empty sheet with the columns import reads, drop-down lists for protocol and backup, and a second sheet saying what goes in each: give it to whoever installs the kit. To bring a sheet back, save it as CSV (Excel's File, Save As, CSV; semicolons, its dates and its byte order mark are fine) and import it:\n",
+    "\n",
+    "```sh\n",
+    "cnotes import csv hosts.csv --replace --dry-run   # what would change, named\n",
+    "cnotes import csv hosts.csv --replace             # then do it\n",
+    "```\n",
+    "\n",
+    "`--update` only adds what a note lacks; `--replace` also changes the values that differ (\"model: ISR 4331 -> ISR 4451\"). An empty cell changes nothing, and a warranty's renewal task moves with its new date.\n",
+    "\n",
+    "**Tables of anything.** `cnotes table FOLDER` lists a folder's notes as rows and their properties as columns, for projects or vendors as well as hosts; `cnotes table NOTE` lists the Markdown tables in a note (a VLAN plan, a port map). Both take `--csv`, `--json` and `--xlsx` (a sheet per table). In cnotes, `:table` on its own shows the tables of the note on screen.\n",
+    "\n",
+    "**Reports and timesheets.** `cnotes report --xlsx week.xlsx` puts the fleet and the help desk in one workbook: a Summary, the Inventory, warranties ending within 90 days, Status, Certificates, Backups, Tickets and the week's Timesheet. `cnotes timesheet` adds up the work log by day and by ticket for this week (`--from 2026-11-01 --to 2026-11-30` for another span); with `--xlsx` the totals are formulas, so a corrected cell corrects them. From cron every Monday morning:\n",
+    "\n",
+    "```sh\n",
+    "0 7 * * 1  cnotes report --xlsx ~/reports/week.xlsx\n",
+    "```\n",
+    "\n",
+    "> **Practice it:** lessons 28 to 30 (`cnotes tutorial --lesson 28`).\n",
     "\n",
     "### Runbooks, step by step\n",
     "\n",
@@ -1280,6 +1315,32 @@ static const char *const F23[] = {
 };
 static const char *const F24[] = {
     "---\n",
+    "site: HQ\n",
+    "---\n",
+    "# VLAN plan\n",
+    "\n",
+    "The VLANs at HQ and what each is for. `cnotes table \"VLAN plan\" --xlsx vlans.xlsx` makes a sheet of each table below.\n",
+    "\n",
+    "## VLANs\n",
+    "\n",
+    "| VLAN | Name | Subnet | Gateway | Notes |\n",
+    "|-----:|------|--------|---------|-------|\n",
+    "| 10 | users | 10.20.0.0/24 | 10.20.0.1 | desks, wifi |\n",
+    "| 20 | voice | 10.20.1.0/24 | 10.20.1.1 | phones |\n",
+    "| 30 | printers | 10.20.2.0/24 | 10.20.2.1 | |\n",
+    "| 99 | management | 10.20.3.0/24 | 10.20.3.1 | switches, APs, r1 |\n",
+    "\n",
+    "## Switch ports\n",
+    "\n",
+    "| Switch | Port | VLAN | Connected to |\n",
+    "|--------|------|-----:|--------------|\n",
+    "| core-sw1 | Gi1/0/1 | 99 | r1 |\n",
+    "| core-sw1 | Gi1/0/2 | 10 | AP-lobby |\n",
+    "| core-sw1 | Gi1/0/24 | 30 | printer B12 |\n",
+    0
+};
+static const char *const F25[] = {
+    "---\n",
     "tags: [recipe, breakfast]\n",
     "---\n",
     "# Pancakes\n",
@@ -1289,7 +1350,7 @@ static const char *const F24[] = {
     "Whisk, rest for ten minutes, fry in a hot pan. Shopping: [[Groceries]].\n",
     0
 };
-static const char *const F25[] = {
+static const char *const F26[] = {
     "---\n",
     "tags: [recipe, dinner]\n",
     "---\n",
@@ -1304,7 +1365,16 @@ static const char *const F25[] = {
     "Shopping: [[Groceries]].\n",
     0
 };
-static const char *const F26[] = {
+static const char *const F27[] = {
+    "\357\273\277name;folder;protocol;host;user;port;model;vendor;serial;os;site;rack;warranty;backup;snapshot;cert;tags;last_connected;note\n",
+    "ghost;lab;ssh;no-such-host.invalid;;;;;;;;;;;;;;;hosts/lab/ghost\n",
+    "r1;lab;ssh;127.0.0.11;;;ISR 4331;;FTX2024A1B2;IOS-XE 17.9;HQ;A3;15.01.2027;ios;;;core;;hosts/lab/r1\n",
+    "r2;lab;ssh;127.0.0.12;;;ISR 4451;;FTX2024C3D4;IOS-XE 17.9;Branch;B1;20.12.2027;ios;;;core;;hosts/lab/r2\n",
+    "web01;lab;ssh;127.0.0.21;;;PowerEdge R650;;7XK2JH3;Rocky Linux 9;HQ;A7;01.06.2028;;disk, routes;;web;;hosts/lab/web01\n",
+    "core-sw1;lab;ssh;127.0.0.31;admin;;C9300-48P;Cisco;FOC2231X0AB;IOS-XE 17.12;HQ;A1;30.06.2029;ios;;;core;;\n",
+    0
+};
+static const char *const F28[] = {
     "name,ip,model,serial,os,site,rack,warranty,tags,backup,snapshot\n",
     "r1,127.0.0.11,ISR 4331,FTX2024A1B2,IOS-XE 17.9,HQ,A3,2027-01-15,core,ios,\n",
     "r2,127.0.0.12,ISR 4331,FTX2024C3D4,IOS-XE 17.9,Branch,B1,2026-12-20,core,ios,\n",
@@ -1312,7 +1382,7 @@ static const char *const F26[] = {
     "ghost,no-such-host.invalid,,,,,,,,,\n",
     0
 };
-static const char *const F27[] = {
+static const char *const F29[] = {
     "---\n",
     "description: after resetting someone's password\n",
     "---\n",
@@ -1325,7 +1395,7 @@ static const char *const F27[] = {
     "The help desk\n",
     0
 };
-static const char *const F28[] = {
+static const char *const F30[] = {
     "---\n",
     "tags: [meeting]\n",
     "---\n",
@@ -1366,10 +1436,12 @@ const TutorialFile TUTORIAL_FILES[] = {
     { "Links practice.md", F21 },
     { "Practice runbook.md", F22 },
     { "Reading practice.md", F23 },
-    { "Recipes/Pancakes.md", F24 },
-    { "Recipes/Soup.md", F25 },
-    { "files/devices.csv", F26 },
-    { "snippets/Password reset.md", F27 },
-    { "templates/Meeting.md", F28 },
+    { "VLAN plan.md", F24 },
+    { "Recipes/Pancakes.md", F25 },
+    { "Recipes/Soup.md", F26 },
+    { "files/devices-from-excel.csv", F27 },
+    { "files/devices.csv", F28 },
+    { "snippets/Password reset.md", F29 },
+    { "templates/Meeting.md", F30 },
     { 0, 0 }
 };

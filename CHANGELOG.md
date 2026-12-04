@@ -4,6 +4,41 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added (spreadsheets and reports)
+- `--xlsx FILE` on every command with `--json`: the output as an Excel
+  workbook, written by cnotes itself (no library): a bold header that stays
+  in view with a filter, columns sized to fit, dates as dates, a host's
+  state and ending dates in red, amber or green, notes as links (to open in
+  Obsidian). Text is always text, so a note cannot put a formula in a sheet.
+  `subnet --split --xlsx` lists each subnet on a row of its own.
+- `cnotes inventory --template FILE`: a blank sheet with the columns import
+  reads, drop-down lists for protocol and backup, and a sheet saying what
+  goes in each (or the heading line, for a .csv).
+- `cnotes import csv --replace`: an edited sheet back into the notes,
+  changing the values that differ (each change named; `--dry-run` first),
+  moving a warranty's renewal task with its date. `--update` still only
+  adds. The importer reads CSV as spreadsheets save it: European dates
+  (20.12.2026), a time after a date, a `'` in front of a formula, and leaves
+  out the worked-out columns inventory writes (note, last_connected).
+- `cnotes report [--xlsx FILE]`: hosts, which answer, warranties ended or
+  ending within 90 days, certificates to see to, open tickets and the
+  week's hours; as a workbook, a sheet for each.
+- `cnotes timesheet`: the work log by day and ticket, this week or
+  `--from`/`--to`; `--xlsx` with the totals as SUM and SUMIF formulas.
+- `cnotes table FOLDER|NOTE`: a folder's notes as rows and their properties
+  as columns, or a note's Markdown tables (`--csv`, `--json`, `--xlsx`, a
+  sheet per table). `:table` alone: the tables of the note on screen.
+- `cnotes backups` with no host: each host with a backup profile, its
+  versions, the first and the latest; `--json` for both forms.
+- `inventory` lists `snapshot` and `cert` too.
+- Tutorial: a section, *Spreadsheets and reports* (lessons 28 to 30), and a
+  practice VLAN plan and an "edited in Excel" CSV in the practice vault.
+
+### Fixed
+- `inventory --csv`: a value starting with =, +, - or @ (and not a number)
+  is written with a `'` in front, so Excel or LibreOffice does not run it
+  as a formula when the file is opened.
+
 ### Added (the tutorial's admin sections)
 - Twelve more lessons, in sections after the basics: *Sessions and
   protocols* (a session note for ssh, telnet, serial, RDP and VNC;

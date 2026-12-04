@@ -19,7 +19,8 @@ const char *const TUTORIAL_MADE[] = {
     "My first note.md", "My notes.md", "Inbox/Idea.md", "Today's plan.md",
     "hosts/practice.md", "hosts/mail01.md", "hosts/switch1.md", "hosts/ttyUSB0.md",
     "hosts/desk01.md", "hosts/kiosk01.md", "hosts/tls-practice.md",
-    "hosts/lab/", "hosts/configs/", "hosts/snapshots/", "hosts/found/", "tickets/", NULL
+    "hosts/lab/", "hosts/configs/", "hosts/snapshots/", "hosts/found/", "tickets/",
+    "lab.xlsx", "blank.xlsx", "tasks.xlsx", "vlans.xlsx", "report.xlsx", NULL
 };
 
 char *tutorial_vault_path(void)

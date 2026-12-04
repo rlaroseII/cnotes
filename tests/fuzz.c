@@ -21,6 +21,7 @@
 #include "netcalc.h"
 #include "mdtable.h"
 #include "worklog.h"
+#include "xlsx.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -29,6 +30,7 @@
 #include "util.h"
 #include "vault.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -176,6 +178,16 @@ static void run_inventory(const char *t, const char *other)
             free(inv_note_text(&s.items[i]));
             int added;
             free(inv_note_merge(t, &s.items[i], &added));
+            StrVec ch = {0};                /* --replace: the text after the */
+            char *r = inv_note_replace(t, &s.items[i], &ch);   /* frontmatter as it was */
+            const char *c1 = !strncmp(t, "---\n", 4) ? strstr(t + 3, "\n---") : NULL;
+            const char *c2 = !strncmp(r, "---\n", 4) ? strstr(r + 3, "\n---") : NULL;
+            if (!c1 && strcmp(r, t))
+                abort();                    /* (no frontmatter: nothing changed) */
+            if (c1 && (!c2 || (!ch.len && strcmp(r, t))))
+                abort();                    /* (no change named, yet the text changed) */
+            free(r);
+            sv_free(&ch);
         }
         inv_import_free(&s);
     }
@@ -191,6 +203,71 @@ static void run_inventory(const char *t, const char *other)
 
 /* Tables laid out at a few widths: each laid-out line fits, the map stays
  * in order, and a text without tables comes back as it was. */
+/* A workbook of whatever the text holds: as sheet names, cells of every
+ * kind, a formula, a link, a list; the zip must hold together: the
+ * directory where the end says, each entry's header where the directory
+ * says, its CRC right. */
+static uint32_t fz_rd32(const unsigned char *p)
+{
+    return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static void run_xlsx(const char *t)
+{
+    Xlsx *x = xlsx_new();
+    size_t n = strlen(t);
+    for (int s = 0; s < 3; s++) {
+        char name[64];
+        snprintf(name, sizeof name, "%.*s", (int)(n < 40 ? n : 40), t + (n ? rnd((unsigned)n) : 0));
+        xlsx_sheet(x, name);
+        for (int r = 0; r < 4; r++) {
+            xlsx_row(x);
+            const char *piece = n ? t + rnd((unsigned)n) : "";
+            switch (rnd(6)) {
+            case 0: xlsx_text(x, piece, (int)rnd(XS_COUNT)); break;
+            case 1: xlsx_date(x, piece, (int)rnd(XS_COUNT)); break;
+            case 2: xlsx_number(x, (double)rnd(100000) / 7.0, XS_HOURS); break;
+            case 3: xlsx_formula(x, piece, 1, XS_TOTAL); break;
+            case 4: xlsx_link(x, piece, piece); break;
+            default: xlsx_skip(x); break;
+            }
+            xlsx_text(x, t, XS_WRAP);
+        }
+        xlsx_header_row(x);
+        xlsx_list(x, (int)rnd(20), 5, t);
+    }
+    size_t len;
+    unsigned char *z = xlsx_bytes(x, &len);
+    if (len < 22 || fz_rd32(z + len - 22) != 0x06054b50)
+        abort();                            /* (no end to the zip) */
+    uint32_t dir = fz_rd32(z + len - 22 + 16);
+    if (dir + fz_rd32(z + len - 22 + 12) != len - 22 || fz_rd32(z + dir) != 0x02014b50)
+        abort();                            /* (the directory is not where it says) */
+    unsigned count = z[len - 22 + 10] | z[len - 22 + 11] << 8;
+    const unsigned char *d = z + dir;
+    for (unsigned i = 0; i < count; i++) {
+        if (fz_rd32(d) != 0x02014b50)
+            abort();
+        uint32_t crc = fz_rd32(d + 16), size = fz_rd32(d + 20), at = fz_rd32(d + 42);
+        unsigned nl = d[28] | d[29] << 8;
+        const unsigned char *h = z + at;
+        if (fz_rd32(h) != 0x04034b50)
+            abort();                        /* (no entry where the directory says) */
+        const unsigned char *data = h + 30 + (h[26] | h[27] << 8) + (h[28] | h[29] << 8);
+        uint32_t c = 0xFFFFFFFFu;
+        for (uint32_t k = 0; k < size; k++) {
+            c ^= data[k];
+            for (int b2 = 0; b2 < 8; b2++)
+                c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+        }
+        if ((c ^ 0xFFFFFFFFu) != crc)
+            abort();                        /* (a part's CRC wrong) */
+        d += 46 + nl + (d[30] | d[31] << 8) + (d[32] | d[33] << 8);
+    }
+    free(z);
+    xlsx_free(x);
+}
+
 static void run_tables(const char *t)
 {
     static const int widths[] = { 1, 7, 13, 24, 40, 80, 200 };
@@ -607,6 +684,7 @@ int main(int argc, char **argv)
         run_inventory(a.s, b.s);
         run_netcalc(a.s);
         run_redact(a.s);
+        run_xlsx(a.s);
         run_tables(a.s);
         run_worklog(a.s);
         put(dir, "A.md", a.s);

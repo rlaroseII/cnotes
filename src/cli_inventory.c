@@ -206,28 +206,48 @@ static int write_imports(const Ctx *c, const Vault *v, const ImportSet *set_in)
         }
         long have = hosts_find(v, s->ssh_folder, h->name);
         if (have >= 0 && !c->update) {
-            printf("kept     %s (it is there; --update adds what it lacks)\n",
+            printf("kept     %s (it is there; --update adds what it lacks, --replace "
+                   "changes what differs)\n",
                    v->notes[have].rel);
             kept++;
             continue;
         }
         if (have >= 0) {
             char *now = note_now(v, (size_t)have);
+            StrVec changes = {0};
+            if (c->replace) {               /* the values that differ, changed */
+                char *r = inv_note_replace(now, h, &changes);
+                free(now);
+                now = r;
+            }
             int added = 0;
             char *merged = inv_note_merge(now, h, &added);
             free(now);
-            if (!added) {
+            Buf what = {0};                 /* "model: a -> b; 1 added" */
+            buf_add(&what, "", 0);
+            for (size_t k = 0; k < changes.len; k++) {
+                buf_adds(&what, k ? "; " : "");
+                buf_adds(&what, changes.items[k]);
+            }
+            if (added) {
+                char n[40];
+                snprintf(n, sizeof n, "%s%d added", what.len ? "; " : "", added);
+                buf_adds(&what, n);
+            }
+            if (!what.len) {
                 printf("kept     %s (nothing new)\n", v->notes[have].rel);
                 kept++;
             } else if (c->dry) {
-                printf("would add %d to %s\n", added, v->notes[have].rel);
+                printf("would update %s (%s)\n", v->notes[have].rel, what.s);
                 updated++;
             } else if (write_note(v, v->notes[have].rel, merged) == 0) {
-                printf("updated  %s (%d added)\n", v->notes[have].rel, added);
+                printf("updated  %s (%s)\n", v->notes[have].rel, what.s);
                 updated++;
             } else {
                 failed++;
             }
+            buf_free(&what);
+            sv_free(&changes);
             free(merged);
             continue;
         }
@@ -359,13 +379,20 @@ int cmd_status(const Ctx *c, const Vault *v)
 /* --------------------------------------------------------------- inventory */
 
 static const char *const COLS[] = { "name", "folder", "protocol", "host", "user", "port",
-    "model", "vendor", "serial", "os", "site", "rack", "warranty", "backup", "tags",
-    "last_connected", NULL };
+    "model", "vendor", "serial", "os", "site", "rack", "warranty", "backup", "snapshot", "cert",
+    "tags", "last_connected", NULL };
 
+/* A CSV field. One a spreadsheet would take for a formula (=, +, -, @ at
+ * the start, and not a number) gets a ' first, which keeps it text; import
+ * csv takes the ' off again. */
 static void csv_field(const char *s)
 {
-    if (strpbrk(s, ",\"\n\r")) {
+    int guard = (s[0] == '=' || s[0] == '+' || s[0] == '-' || s[0] == '@') &&
+                strspn(s, "0123456789.-") != strlen(s);
+    if (guard || strpbrk(s, ",\"\n\r")) {
         putchar('"');
+        if (guard)
+            putchar('\'');
         for (const char *p = s; *p; p++) {
             if (*p == '"')
                 putchar('"');
@@ -980,18 +1007,106 @@ static long host_or_fail(const Ctx *c, const Vault *v, const char *usage)
     return idx;
 }
 
+/* A kept version's date and time, from its file name ("..._2026-12-03_221502.txt"):
+ * "2026-12-03 22:15", or "" if it has none. */
+static void version_when(const char *path, char *out, size_t n)
+{
+    const char *b = strrchr(path, '/');
+    b = b ? b + 1 : path;
+    int y, mo, d, h, mi, sec;
+    out[0] = '\0';
+    if (sscanf(b, "%4d-%2d-%2d_%2d%2d%2d", &y, &mo, &d, &h, &mi, &sec) == 6) {
+        char tmp[64];
+        snprintf(tmp, sizeof tmp, "%04d-%02d-%02d %02d:%02d", y % 10000, mo % 100, d % 100,
+                 h % 100, mi % 100);
+        if (strlen(tmp) < n)
+            memcpy(out, tmp, strlen(tmp) + 1);
+    }
+}
+
+/* backups HOSTS: for each host with a backup profile, how many versions
+ * are kept, the first and the latest. */
+static int backups_summary(const Ctx *c, const Vault *v)
+{
+    IdxVec hosts = {0};
+    pick(c, v, c->argc, &hosts);
+    if (c->json)
+        printf("[");
+    size_t shown = 0;
+    for (size_t i = 0; i < hosts.len; i++) {
+        const Note *n = &v->notes[hosts.items[i]];
+        const char *prof = prop1(n, "backup");
+        if (!prof[0])
+            continue;
+        StrVec b = {0};
+        char key[600], first[20] = "", last[20] = "";
+        backup_key(n, c->set->ssh_folder, key, sizeof key);
+        inv_backups(v->root, c->set->ssh_folder, key, &b);
+        if (b.len) {
+            version_when(b.items[0], first, sizeof first);
+            version_when(b.items[b.len - 1], last, sizeof last);
+        }
+        if (c->json) {
+            printf("%s{\"name\":", shown ? "," : "");
+            json_put_str(stdout, n->title);
+            printf(",\"profile\":");
+            json_put_str(stdout, prof);
+            printf(",\"versions\":%zu,\"first\":", b.len);
+            if (first[0])
+                json_put_str(stdout, first);
+            else
+                printf("null");
+            printf(",\"latest\":");
+            if (last[0])
+                json_put_str(stdout, last);
+            else
+                printf("null");
+            printf(",\"note\":");
+            json_put_str(stdout, n->rel);
+            printf("}");
+        } else {
+            if (!shown)
+                printf("%-20s %-10s %8s  %-16s  %s\n", "name", "profile", "versions", "latest",
+                       "first");
+            printf("%-20s %-10s %8zu  %-16s  %s\n", n->title, prof, b.len,
+                   last[0] ? last : "(none yet)", first);
+        }
+        shown++;
+        sv_free(&b);
+    }
+    if (c->json)
+        printf("]\n");
+    else if (!shown)
+        printf("no hosts with a backup profile there (add backup: ios, or another, to a "
+               "host's note)\n");
+    iv_free(&hosts);
+    return 0;
+}
+
 int cmd_backups(const Ctx *c, const Vault *v)
 {
-    long idx = host_or_fail(c, v, "usage: cnotes backups HOST\n");
+    long idx = -1;                          /* one host: its versions; else a summary */
+    if (c->argc == 1 && c->argv[0][0] != '#' && strcmp(c->argv[0], "all")) {
+        if (strchr(c->argv[0], '/')) {
+            char rel[700];
+            snprintf(rel, sizeof rel, "%s%s%s", c->set->ssh_folder,
+                     c->set->ssh_folder[0] ? "/" : "", c->argv[0]);
+            idx = vault_find_rel(v, rel);
+        } else {
+            idx = hosts_find(v, c->set->ssh_folder, c->argv[0]);
+        }
+    }
     if (idx < 0)
-        return 2;
+        return backups_summary(c, v);
     StrVec b = {0};
     char key[600];
     backup_key(&v->notes[idx], c->set->ssh_folder, key, sizeof key);
     inv_backups(v->root, c->set->ssh_folder, key, &b);
-    if (!b.len)
+    if (!b.len && !c->json)
         printf("no backups of %s yet (cnotes backup %s)\n", v->notes[idx].title,
                v->notes[idx].title);
+    if (c->json)
+        printf("[");
     for (size_t i = b.len; i > 0; i--) {
         Buf path = {0};
         buf_adds(&path, v->root);
@@ -999,9 +1114,21 @@ int cmd_backups(const Ctx *c, const Vault *v)
         buf_adds(&path, b.items[i - 1]);
         struct stat st;
         long long size = stat(path.s, &st) == 0 ? (long long)st.st_size : 0;
-        printf("%2zu  %s  %lld bytes\n", b.len - i + 1, b.items[i - 1], size);
+        if (c->json) {
+            char when[20];
+            version_when(b.items[i - 1], when, sizeof when);
+            printf("%s{\"n\":%zu,\"when\":", i < b.len ? "," : "", b.len - i + 1);
+            json_put_str(stdout, when);
+            printf(",\"file\":");
+            json_put_str(stdout, b.items[i - 1]);
+            printf(",\"bytes\":%lld}", size);
+        } else {
+            printf("%2zu  %s  %lld bytes\n", b.len - i + 1, b.items[i - 1], size);
+        }
         buf_free(&path);
     }
+    if (c->json)
+        printf("]\n");
     sv_free(&b);
     return 0;
 }

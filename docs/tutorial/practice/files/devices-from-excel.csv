@@ -1,0 +1,6 @@
+﻿name;folder;protocol;host;user;port;model;vendor;serial;os;site;rack;warranty;backup;snapshot;cert;tags;last_connected;note
+ghost;lab;ssh;no-such-host.invalid;;;;;;;;;;;;;;;hosts/lab/ghost
+r1;lab;ssh;127.0.0.11;;;ISR 4331;;FTX2024A1B2;IOS-XE 17.9;HQ;A3;15.01.2027;ios;;;core;;hosts/lab/r1
+r2;lab;ssh;127.0.0.12;;;ISR 4451;;FTX2024C3D4;IOS-XE 17.9;Branch;B1;20.12.2027;ios;;;core;;hosts/lab/r2
+web01;lab;ssh;127.0.0.21;;;PowerEdge R650;;7XK2JH3;Rocky Linux 9;HQ;A7;01.06.2028;;disk, routes;;web;;hosts/lab/web01
+core-sw1;lab;ssh;127.0.0.31;admin;;C9300-48P;Cisco;FOC2231X0AB;IOS-XE 17.12;HQ;A1;30.06.2029;ios;;;core;;

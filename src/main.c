@@ -62,17 +62,26 @@ static void usage(FILE *f)
           "  connect [HOST]            the same as ssh\n"
           "  sftp [--pane %N] HOST     sftp to HOST with its note's settings\n"
           "  import KIND [FILE]        host notes from ssh-config (~/.ssh/config), csv,\n"
-          "                            ansible (INI) or nmap (-oX); --folder F, --update,\n"
-          "                            --dry-run\n"
+          "                            ansible (INI) or nmap (-oX); --folder F, --dry-run,\n"
+          "                            --update (adds what notes lack), --replace (changes\n"
+          "                            what differs too)\n"
           "  status [HOSTS]            which hosts answer on their session's port\n"
           "                            (HOSTS: all, a folder, #tag or names; --tsv, --json)\n"
-          "  inventory [HOSTS]         the hosts and their details (--csv, --json)\n"
+          "  inventory [HOSTS]         the hosts and their details (--csv, --json, --xlsx\n"
+          "                            FILE; --template FILE: a blank sheet to fill in)\n"
           "  fanout HOSTS -- COMMAND   run COMMAND over ssh on each host at once, output\n"
           "                            into each note (--jobs N, --timeout S, --no-note)\n"
           "  backup [HOSTS]            keep each device's configuration (its note's backup\n"
           "                            profile, or --command), when it changed\n"
-          "  backups HOST              its kept configurations\n"
+          "  backups [HOST]            its kept configurations (no HOST: a line per host)\n"
           "  backup-diff HOST [A [B]]  what changed between two (default: the last two)\n", f);
+    fputs("  report [HOSTS]            the fleet and the help desk: hosts, warranties,\n"
+          "                            status, certificates, backups, tickets, the week's\n"
+          "                            hours (--xlsx FILE: a workbook, a sheet for each)\n"
+          "  timesheet                 the work log by day and ticket, this week (--from,\n"
+          "                            --to DATE; --json; --xlsx FILE with totals)\n"
+          "  table FOLDER|NOTE         a folder's notes as rows and their properties as\n"
+          "                            columns, or a note's tables (--csv, --json, --xlsx)\n", f);
     fputs("  certs [HOSTS]             when each host's TLS certificates end (its note's\n"
           "                            cert: 443, or --ports 443); a renewal task a month\n"
           "                            before (--days N)\n"
@@ -105,6 +114,7 @@ static void usage(FILE *f)
           "  -V, --vault DIR   vault to use (default: $CNOTES_VAULT, the config\n"
           "                    file's vault, then the current directory)\n"
           "  --json            machine-readable output\n"
+          "  --xlsx FILE       the output as an Excel workbook (where --json works)\n"
           "  -h, --help        this help        --version  print the version\n"
           "\n"
           "NOTE may be a title, a path inside the vault, or an alias.\n"
@@ -2335,6 +2345,8 @@ static const struct {
     { "snapshots", cmd_snapshots }, { "snapshot-diff", cmd_snapshot_diff },
     { "log", cmd_log },           { "ticket", cmd_ticket },
     { "tickets", cmd_tickets },   { "snip", cmd_snip },
+    { "report", cmd_report },     { "timesheet", cmd_timesheet },
+    { "table", cmd_table },
     { "subnet", NULL },                     /* (no vault: run before the settings) */
     { "config", NULL },
     { "setup", NULL },
@@ -2709,6 +2721,8 @@ int main(int argc, char **argv)
     int spent = 0, copy = 0, close_t = 0, reopen = 0, add = 0, names = 0;
     const char *ports_opt = NULL;
     int days = 0;
+    const char *xlsx_opt = NULL, *from_opt = NULL, *to_opt = NULL;
+    int replace = 0;
     char **pos = calloc((size_t)argc + 1, sizeof *pos);
     int npos = 0;
     if (!pos)
@@ -2768,6 +2782,19 @@ int main(int argc, char **argv)
             else
                 timeout = (int)n;
             i++;
+        } else if (!strcmp(a, "--xlsx") || !strcmp(a, "--from") || !strcmp(a, "--to")) {
+            if (i + 1 >= argc || !argv[i + 1][0]) {
+                fprintf(stderr, "cnotes: %s needs %s\n", a, !strcmp(a, "--xlsx")
+                        ? "a file to write (--xlsx hosts.xlsx)" : "a date (2026-12-01)");
+                free(pos);
+                return 2;
+            }
+            if (!strcmp(a, "--xlsx"))
+                xlsx_opt = argv[++i];
+            else if (!strcmp(a, "--from"))
+                from_opt = argv[++i];
+            else
+                to_opt = argv[++i];
         } else if (!strcmp(a, "--csv")) {
             csv = 1;
         } else if (!strcmp(a, "--tsv")) {
@@ -2817,6 +2844,8 @@ int main(int argc, char **argv)
             reopen = 1;
         } else if (!strcmp(a, "--update")) {
             update = 1;
+        } else if (!strcmp(a, "--replace")) {
+            replace = update = 1;
         } else if (!strcmp(a, "--split")) {
             const char *w = i + 1 < argc ? argv[i + 1] : "";
             char *end = NULL;
@@ -2906,7 +2935,8 @@ int main(int argc, char **argv)
 
     long cmd = npos > 0 ? find_command(pos[0]) : -1;
     if (cmd >= 0 && !strcmp(COMMANDS[cmd].name, "subnet")) {
-        int rc = cmd_subnet((int)npos - 1, pos + 1, json, split);
+        int rc = xlsx_opt ? xlsx_subnet((int)npos - 1, pos + 1, split, xlsx_opt)
+                          : cmd_subnet((int)npos - 1, pos + 1, json, split);
         free(pos);
         return rc;
     }
@@ -3024,7 +3054,8 @@ int main(int argc, char **argv)
     Ctx c = { root, &set, json, dry, all, scheduled, at, tpl, record, pane, cmd >= 0 ? npos - 1 : 0,
               cmd >= 0 ? pos + 1 : pos, folder_opt, command_opt, jobs, timeout, csv, tsv,
               update, no_note, dashdash >= 0 && cmd >= 0 ? dashdash - 1 : -1,
-              ticket_opt, spent, copy, close_t, reopen, ports_opt, add, names, days };
+              ticket_opt, spent, copy, close_t, reopen, ports_opt, add, names, days,
+              xlsx_opt, from_opt, to_opt, replace };
     int rc;
     cn_log("cnotes %s: %s, vault %s", VERSION, cmd < 0 ? "the terminal UI" : COMMANDS[cmd].name,
            root ? root : "(none)");
@@ -3042,14 +3073,22 @@ int main(int argc, char **argv)
     } else {
         Vault v;
 #if SAFE_OUT
-        if (!json)
+        if (!json && !xlsx_opt)             /* (--xlsx: the command's --json, read back) */
             stdout = safe_stream(1, stdout);
         stderr = safe_stream(2, stderr);
 #endif
         if (open_vault(&v, root, &set) != 0) {
             rc = 1;
         } else {
-            rc = COMMANDS[cmd].fn(&c, &v);
+            const char *name = COMMANDS[cmd].name;
+            CmdFn fn = COMMANDS[cmd].fn;
+            if (!strcmp(name, "inventory") && tpl)
+                rc = inventory_template(&c, tpl);
+            else if (xlsx_opt && strcmp(name, "report") && strcmp(name, "timesheet") &&
+                     strcmp(name, "table"))
+                rc = xlsx_command(&c, &v, name, fn);
+            else
+                rc = fn(&c, &v);
             vault_free(&v);
         }
     }

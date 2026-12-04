@@ -177,6 +177,7 @@ status: [].why string
 inventory: . array
 inventory: [] object
 inventory: [].backup string
+inventory: [].cert string
 inventory: [].folder string
 inventory: [].host string
 inventory: [].last_connected string
@@ -189,6 +190,7 @@ inventory: [].protocol string
 inventory: [].rack string
 inventory: [].serial string
 inventory: [].site string
+inventory: [].snapshot string
 inventory: [].tags array
 inventory: [].tags[] string
 inventory: [].user string
@@ -257,3 +259,13 @@ tickets: [].path string
 tickets: [].status string
 tickets: [].title string
 snip: . array
+backups: . array
+table: . array
+table: [] object
+table: [].host string
+table: [].model string
+table: [].note string
+table: [].path string
+table: [].port string
+table: [].tags string
+timesheet: . array

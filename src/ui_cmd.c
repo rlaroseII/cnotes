@@ -48,10 +48,13 @@ static const Cmd CMDS[] = {
     { "trash",           C_SHOW,   0, "deleted notes" },
     { "dump",            C_SHOW,   0, "everything cnotes knows, for a bug report" },
     { "status",          C_SHOW,   0, "which hosts answer (all, a folder, #tag, names)" },
-    { "inventory",       C_SHOW,   0, "the hosts and their details (--csv)" },
+    { "inventory",       C_SHOW,   0, "the hosts and their details (--xlsx FILE, --template FILE)" },
     { "backups",         C_SHOW,   2, "a host's kept configurations" },
     { "backup-diff",     C_SHOW,   2, "what changed in a host's configuration" },
     { "subnet",          C_SHOW,   0, "a network's range: 10.0.0.0/22 (--split 24)" },
+    { "table",           C_SHOW,   1, "a folder's notes or this note's tables (--xlsx FILE)" },
+    { "report",          C_SHOW,   0, "the fleet and the help desk in one workbook (--xlsx FILE)" },
+    { "timesheet",       C_SHOW,   0, "this week's work log, by day and ticket (--xlsx FILE)" },
     { "import",          C_CHANGE, 0, "host notes from ssh-config, csv, ansible or nmap" },
     { "scan",            C_CHANGE, 0, "who answers on a network: NET/PREFIX (--add: notes)" },
     { "snapshot",        C_CHANGE, 2, "keep a host's snapshots (disk, routes...)" },
@@ -229,6 +232,18 @@ int run_colon(App *a, const char *line)
         }
         w.len = k;
         name = w.items[0];
+    }
+    for (size_t i = 1; i + 1 < w.len; i++) {    /* --xlsx book.xlsx: kept in the vault */
+        int file = !strcmp(w.items[i], "--xlsx") ||
+                   (!strcmp(w.items[i], "--template") && !strcmp(name, "inventory"));
+        if (!file || w.items[i + 1][0] == '/' || w.items[i + 1][0] == '~')
+            continue;
+        Buf p = {0};
+        buf_adds(&p, a->root);
+        buf_adds(&p, "/");
+        buf_adds(&p, w.items[i + 1]);
+        free(w.items[i + 1]);
+        w.items[i + 1] = buf_take(&p);
     }
     if (!c && (!strcmp(name, "ssh") || !strcmp(name, "connect") || !strcmp(name, "sftp"))) {
         snprintf(a->msg, sizeof a->msg, "%s: in cnotes, S lists your sessions, C connects, "

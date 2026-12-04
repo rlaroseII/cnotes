@@ -250,6 +250,20 @@ KEY_STEP(w_closed,   file_has(a, "tickets/4521.md", "status: closed"))
 KEY_STEP(o_closed,   out_has(a, "closed"))
 KEY_STEP(o_snips,    out_has(a, "Password reset"))
 
+/* spreadsheets */
+KEY_STEP(x_lab,      has_file(a, "lab.xlsx") && out_has(a, "wrote"))
+KEY_STEP(x_blank,    has_file(a, "blank.xlsx") && out_has(a, "How to fill this in"))
+KEY_STEP(x_tasks,    has_file(a, "tasks.xlsx") && out_has(a, "wrote"))
+KEY_STEP(o_would,    out_has(a, "would update hosts/lab/r2"))
+KEY_STEP(f_replaced, file_has(a, "hosts/lab/r2.md", "ISR 4451") &&
+                     has_file(a, "hosts/lab/core-sw1.md"))
+KEY_STEP(o_folder,   out_has(a, "web01") && out_has(a, "notes"))
+KEY_STEP(w_on_vlan,  normal(a) && on_note(a, "VLAN plan.md"))
+KEY_STEP(o_vlans,    out_has(a, "management"))
+KEY_STEP(x_vlans,    has_file(a, "vlans.xlsx") && out_has(a, "Switch ports"))
+KEY_STEP(x_report,   has_file(a, "report.xlsx") && out_has(a, "Summary"))
+KEY_STEP(o_timesheet, out_has(a, "log line"))
+
 /* --- the lessons --------------------------------------------------------- */
 
 /* What each step says. `key` marks what to press or type: drawn
@@ -667,6 +681,61 @@ static const Step L27[] = {
       "Press `Enter`.", NULL, 0, NULL, 0, NULL },
 };
 
+static const char *const R28[] = { "lab.xlsx", "blank.xlsx", "tasks.xlsx", NULL };
+static const Step L28[] = {
+    { "Any list cnotes makes can be an Excel workbook: --xlsx FILE. A bold header that stays "
+      "in view, a filter on every column, dates as dates, what needs you in red or amber. "
+      "The files go in the vault's folder.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `inventory --xlsx lab.xlsx`, press `Enter`.", x_lab, 2, NULL, 0, ":" },
+    { "One sheet, a row per host, each name a link to its note (in Obsidian). r2's warranty "
+      "is amber: it ends soon. `q` closes it.", m_normal, 0, NULL, 0, NULL },
+    { "The same works for tasks, tickets, status, certs, scan, backups, search: `:tasks "
+      "--xlsx tasks.xlsx`.", x_tasks, 2, NULL, 0, ":" },
+    { "`q`, then a blank sheet for someone to fill in: `:inventory --template blank.xlsx`.",
+      x_blank, 2, NULL, 0, ":" },
+    { "The columns import reads, drop-down lists for protocol and backup, and a second sheet "
+      "saying what goes in each. `q` closes it.", m_normal, 0, NULL, 0, NULL },
+    { "Open them with Excel or LibreOffice, from the vault's folder. Press `Enter`.", NULL, 0,
+      NULL, 0, NULL },
+};
+
+static const char *const R29[] = { "hosts/lab/", NULL };
+static const Step L29[] = {
+    { "The sheet comes back edited: r2 has a new model and its warranty was renewed, and a "
+      "switch, core-sw1, was added. files/devices-from-excel.csv is it as Excel saves it "
+      "(semicolons, dates its way).", NULL, 0, NULL, 0, NULL },
+    { "First, what it would do: `:import csv files/devices-from-excel.csv --folder lab "
+      "--replace --dry-run`.", o_would, 0, NULL, 0, ":" },
+    { "--update adds only what a note lacks; --replace changes what differs too. Each "
+      "change is named. `q`, then the same without --dry-run.", f_replaced, 2, NULL, 0, ":" },
+    { "r2 is an ISR 4451 now, its warranty task moved to the new date, and core-sw1 has a "
+      "note. `q` closes it.", m_normal, 0, NULL, 0, NULL },
+    { "So the round trip: :inventory --xlsx, edit it, File, Save As, CSV, then import csv "
+      "--replace. Press `Enter`.", NULL, 0, NULL, 0, NULL },
+};
+
+static const char *const R30[] = { "vlans.xlsx", "report.xlsx", NULL };
+static const Step L30[] = {
+    { "`table` makes a table of any folder (a row per note, a column per property) or of "
+      "the tables in a note; `report` puts the fleet and the help desk in one workbook.",
+      NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `table hosts/lab`, press `Enter`.", o_folder, 0, NULL, 0, ":" },
+    { "Every property there is, as a column: it works for any folder, recipes as well as "
+      "hosts. `q`, then go to VLAN plan (`o`, `vlan`, `Enter`).", w_on_vlan, 0, "VLAN plan", PL,
+      "q o Ctrl-P " MOVE },
+    { "`:table` with no name: this note's tables. Press `:`, type `table`, `Enter`.", o_vlans,
+      0, NULL, 0, ":" },
+    { "`q`, then each table as a sheet: `:table \"VLAN plan\" --xlsx vlans.xlsx`.", x_vlans, 2,
+      NULL, 0, ":" },
+    { "`q`, then the lot: `:report --xlsx report.xlsx`.", x_report, 2, NULL, 0, ":" },
+    { "Summary, Inventory, Warranty, Status, Backups, Tickets and the week's Timesheet, each "
+      "a sheet. `q` closes it.", m_normal, 0, NULL, 0, NULL },
+    { "`:timesheet` is this week's work log by day and ticket (--from, --to for others; "
+      "--xlsx with totals that add up in Excel). Try it.", o_timesheet, 0, NULL, 0, ":" },
+    { "`q`, then press `Enter`: cron can send it every Monday, `0 7 * * 1 cnotes report "
+      "--xlsx ~/reports/week.xlsx`.", NULL, 0, NULL, 0, NULL },
+};
+
 /* --- what the lessons need made, or running ------------------------------- */
 
 static void write_if_missing(App *a, const char *rel, const char *text)
@@ -773,6 +842,13 @@ static const Lesson LESSONS[] = {
           "`:snip`: canned replies with blanks", L26),
     ADMIN("On a schedule", "Every night, by itself", "Guide/15 Notes while you SSH.md", NULL,
           NULL, ENV_NONE, NULL, "cron lines for backups, snapshots, certs and status", L27),
+    ADMIN("Spreadsheets and reports", "Your inventory as a spreadsheet",
+          "Guide/15 Notes while you SSH.md", NULL, R28, ENV_NONE, prep_lab,
+          "`--xlsx` on any list, `:inventory --template`", L28),
+    ADMIN(NULL, "From Excel back to notes", "Guide/15 Notes while you SSH.md", NULL, R29,
+          ENV_NONE, prep_lab, "`:import csv --replace`, `--dry-run`, the round trip", L29),
+    ADMIN(NULL, "Tables, reports, timesheets", "Guide/15 Notes while you SSH.md", NULL, R30,
+          ENV_NONE, prep_lab, "`:table`, `:report --xlsx`, `:timesheet`", L30),
 };
 #define NLESSONS ((int)(sizeof LESSONS / sizeof LESSONS[0]))
 

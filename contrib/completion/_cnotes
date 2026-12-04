@@ -86,7 +86,7 @@ _cnotes() {
     'sftp:sftp with the settings in a host note'
     'import:host notes from ssh-config, csv, ansible or nmap'
     'status:which hosts answer on their session'"'"'s port'
-    'inventory:the hosts and their details (--csv)'
+    'inventory:the hosts and their details (--csv, --xlsx, --template)'
     'fanout:run a command over ssh on many hosts'
     'backup:keep each device'"'"'s configuration'
     'backups:a host'"'"'s kept configurations'
@@ -101,6 +101,9 @@ _cnotes() {
     'snapshots:a host'"'"'s kept snapshots'
     'snapshot-diff:what changed in a snapshot'
     'certs:when each host'"'"'s TLS certificates end'
+    'report:hosts, warranties, status, certificates, tickets and hours (--xlsx)'
+    'timesheet:the work log by day and ticket'
+    'table:a folder'"'"'s notes as rows, or a note'"'"'s tables'
     'config:settings in effect'
     'setup:first-time setup, or --check the programs each feature needs'
     'tutorial:short lessons in a practice vault'
@@ -110,6 +113,7 @@ _cnotes() {
   common=(
     '(-V --vault)'{-V,--vault}'[vault to use]:vault:_files -/'
     '--json[machine-readable output]'
+    '--xlsx[as an Excel workbook]:file:_files -g "*.xlsx"'
   )
   local curcontext=$curcontext state line
   typeset -A opt_args
@@ -150,10 +154,14 @@ _cnotes() {
             '--dry-run[show what would run]' '1:host:_cnotes_hosts' ;;
         import)
           _arguments $common '--folder[under the hosts folder]:folder: ' \
-            '--update[add to notes that are there]' '--dry-run[show what would change]' \
+            '--update[add to notes that are there]' '--replace[change what differs too]' \
+            '--dry-run[show what would change]' \
             '1:kind:(ssh-config csv ansible nmap)' '2:file:_files' ;;
-        status|inventory|backup)
+        status|inventory|backup|report)
           _arguments $common '--tsv[tab-separated]' '--csv[comma-separated]' \
+            '--template[inventory: a blank sheet to fill in]:file:_files' \
+            '--from[report: from this day]:date (2026-12-01): ' \
+            '--to[report: to this day]:date: ' \
             '--timeout[seconds]:seconds: ' '--jobs[at once]:number: ' \
             '--command[run this instead]:command: ' '--dry-run[show what would run]' \
             '*:host, folder or #tag:_cnotes_hosts' ;;
@@ -163,9 +171,15 @@ _cnotes() {
             '*:host, folder or #tag:_cnotes_hosts' ;;
         backups|backup-diff)
           _arguments $common '1:host:_cnotes_hosts' ;;
+        timesheet)
+          _arguments $common '--from[from this day]:date (2026-12-01): ' \
+            '--to[to this day]:date: ' ;;
+        table)
+          _arguments $common '--csv[comma-separated]' '1:folder or note:_cnotes_notes' ;;
         subnet)
           _arguments '--split[list its subnets of this prefix]:prefix length: ' \
-            '--json[machine-readable output]' '*:address/prefix: ' ;;
+            '--json[machine-readable output]' '--xlsx[as an Excel workbook]:file:_files' \
+            '*:address/prefix: ' ;;
         log)
           _arguments $common '--ticket[log to this ticket too]:ticket id: ' \
             '--spent[time spent]:time (20m, 1h30m): ' '--close[close the ticket]' '*:text: ' ;;

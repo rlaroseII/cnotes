@@ -213,9 +213,18 @@ static void iso_date(const char *s, char out[11])
     } else if ((lead == 1 || lead == 2) && s[lead] == '/') {     /* US: month first */
         if (sscanf(s, "%2d/%2d/%4d%n", &m, &d, &y, &used) != 3)
             return;
+    } else if ((lead == 1 || lead == 2) && s[lead] == '.') {     /* Europe: 20.12.2026 */
+        if (sscanf(s, "%2d.%2d.%4d%n", &d, &m, &y, &used) != 3)
+            return;
     } else {
         return;
     }
+    /* a time after it, as spreadsheets write dates back: " 00:00" or " 00:00:00" */
+    int hh, mm, ss, u2 = 0;
+    if ((s[used] == ' ' || s[used] == 'T') &&
+        (sscanf(s + used + 1, "%2d:%2d:%2d%n", &hh, &mm, &ss, &u2) == 3 ||
+         sscanf(s + used + 1, "%2d:%2d%n", &hh, &mm, &u2) == 2) && !s[used + 1 + u2])
+        used += 1 + u2;
     static const int days[] = { 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
     if (s[used] || y < 1970 || y > 2200 || m < 1 || m > 12 || d < 1 || d > days[m - 1] ||
         (m == 2 && d == 29 && (y % 4 || (y % 100 == 0 && y % 400))))
@@ -379,6 +388,9 @@ static const char *csv_role(const char *heading)
         { "warranty", "warranty" }, { "warranty_end", "warranty" },
         { "warranty_expires", "warranty" }, { "warranty_expiration", "warranty" },
         { "backup", "backup" }, { "vendor", "vendor" }, { "manufacturer", "vendor" },
+        /* what cnotes inventory writes but does not read back (worked out) */
+        { "note", "-note" }, { "path", "-" }, { "last_connected", "-" }, { "state", "-" },
+        { "seen", "-" }, { "ms", "-" }, { "why", "-" },
     };
     for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
         if (!strcmp(k, map[i][0]))
@@ -449,8 +461,17 @@ static int import_csv(const char *text, ImportSet *out)
         ImportHost *h = add_host(out, name);
         for (size_t i = 0; i < f.len && i < head.len; i++) {
             char *v = clean_value(f.items[i], strlen(f.items[i]));
+            if (v[0] == '\'' && v[1] && strchr("=+-@", v[1]))
+                memmove(v, v + 1, strlen(v));   /* (the ' that kept it from being a formula) */
             const char *role = csv_role(head.items[i]);
             char key[120];
+            if (role && (!strcmp(role, "-") ||   /* (a note's path, as inventory wrote it; */
+                         (!strcmp(role, "-note") && strchr(v, '/') && !strchr(v, ' ')))) {
+                free(v);                    /* a note column of words of one's own stays) */
+                continue;
+            }
+            if (role && !strcmp(role, "-note"))
+                role = NULL;
             if (!role || !strcmp(role, "name")) {
                 if (!role) {
                     key_of(head.items[i], key, sizeof key);
@@ -843,6 +864,9 @@ static void add_props(Buf *b, const ImportHost *h, const char *existing)
             (void)rank;
             if ((pass == 0) != ordered || sv_has_i(&done, k))
                 continue;
+            const char *pv = get_kv(h, k);
+            if (existing && !strcmp(k, "protocol") && pv && !strcmp(pv, "ssh"))
+                continue;                   /* (ssh is what no protocol means) */
             if (existing) {                 /* only what the note lacks */
                 Buf want = {0};
                 buf_adds(&want, "\n");
@@ -956,6 +980,102 @@ char *inv_note_merge(const char *text, const ImportHost *h, int *added)
         }
     }
     buf_free(&more);
+    return buf_take(&out);
+}
+
+/* A frontmatter line's value as written: quotes and a trailing comment off. */
+static void line_value(const char *s, size_t n, char *out, size_t on)
+{
+    while (n && (*s == ' ' || *s == '\t')) {
+        s++;
+        n--;
+    }
+    while (n && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r'))
+        n--;
+    Buf b = {0};
+    buf_add(&b, "", 0);
+    if (n >= 2 && (s[0] == '"' || s[0] == '\'') && s[n - 1] == s[0]) {
+        for (size_t i = 1; i + 1 < n; i++) {
+            if (s[0] == '"' && s[i] == '\\' && i + 2 < n)
+                i++;
+            buf_add(&b, s + i, 1);
+        }
+    } else {
+        buf_add(&b, s, n);
+    }
+    snprintf(out, on, "%s", b.s);
+    buf_free(&b);
+}
+
+char *inv_note_replace(const char *text, const ImportHost *h, StrVec *changes)
+{
+    const char *close = NULL;
+    if (!strncmp(text, "---\n", 4))
+        close = strstr(text + 3, "\n---");
+    if (!close)
+        return xstrdup(text);
+    Buf out = {0};
+    buf_add(&out, text, 4);
+    const char *p = text + 4;
+    while (p < close + 1) {                 /* (each line up to the closing ---) */
+        size_t l = strcspn(p, "\n");
+        const char *colon = memchr(p, ':', l);
+        int done = 0;
+        if (colon && p[0] != ' ' && p[0] != '-' && p[0] != '#') {
+            char key[120];
+            snprintf(key, sizeof key, "%.*s", (int)(colon - p < 119 ? colon - p : 119), p);
+            const char *want = strcmp(key, "tags") && strcmp(key, "aliases") ? get_kv(h, key)
+                             : NULL;
+            const char *next = p + l + (p[l] == '\n');
+            int list = colon + 1 == p + l && (next[0] == ' ' || next[0] == '-');
+            char now[600];
+            line_value(colon + 1, (size_t)(p + l - colon - 1), now, sizeof now);
+            if (want && want[0] && !list && strcmp(now, want) &&
+                !(!strcmp(key, "protocol") && !now[0] && !strcmp(want, "ssh"))) {
+                buf_adds(&out, key);
+                buf_adds(&out, ": ");
+                yaml_value(&out, want);
+                buf_adds(&out, "\n");
+                Buf ch = {0};
+                buf_adds(&ch, key);
+                buf_adds(&ch, ": ");
+                buf_adds(&ch, now[0] ? now : "(empty)");
+                buf_adds(&ch, " -> ");
+                buf_adds(&ch, want);
+                sv_push(changes, buf_take(&ch));
+                done = 1;
+            }
+        }
+        if (!done) {
+            buf_add(&out, p, l);
+            buf_adds(&out, "\n");
+        }
+        p += l + 1;                         /* (close is a newline: there is one) */
+    }
+    buf_adds(&out, close + 1);
+    /* the warranty changed: its open renewal task follows */
+    const char *w = get_kv(h, "warranty");
+    Buf old = {0};
+    buf_adds(&old, "- [ ] Renew or replace ");
+    buf_adds(&old, h->name);
+    buf_adds(&old, ": its warranty ends ");
+    char *at = w && w[0] ? strstr(out.s, old.s) : NULL;
+    if (at && strncmp(at + old.len, w, strlen(w))) {
+        Buf task = {0};
+        warranty_task(&task, h);            /* "\n## Warranty\n\n- [ ] ...\n" */
+        const char *line = task.s ? strstr(task.s, "- [ ]") : NULL;
+        if (line) {
+            size_t ol = strcspn(at, "\n");
+            Buf nb = {0};
+            buf_add(&nb, out.s, (size_t)(at - out.s));
+            buf_add(&nb, line, strcspn(line, "\n"));
+            buf_adds(&nb, at + ol);
+            buf_free(&out);
+            out = nb;
+        }
+        buf_free(&task);
+    }
+    buf_free(&old);
     return buf_take(&out);
 }
 
