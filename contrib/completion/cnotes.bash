@@ -84,7 +84,7 @@ _cnotes() {
             publish) opts+=" --to --title --dry-run" ;;
             spell) opts+=" --add" ;;
             playground) opts+=" --reset" ;;
-            course) opts+=" --lesson --restart --verify" ;;
+            course) opts+=" --lesson --restart --verify --quiz --practice --exam --count --minutes --seed" ;;
             snapshot-diff) opts+=" --with" ;;
             fanout) opts+=" --jobs --timeout --no-note --command --dry-run" ;;
             backup) opts+=" --jobs --timeout --command --dry-run" ;;

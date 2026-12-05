@@ -83,6 +83,8 @@ static const char *const SEEDS[] = {
     "Run `pvcreate`.\n\n```check\npvs /dev/vdb\n```\n\n```solution host=server\npvcreate\n```\n"
     "\n## Reboot\nNow.\n\n~~~~check rebooted\nfindmnt /d\n~~~~\n```sh\nls\n```\n",
     "Intro\n```setup host=infra\nmkdir /x\n```\n## A\nB\n```check\ntrue\n```\n",
+    "---\nexam: X\ncount: 2\nminutes: 5\nreboot: server\n---\nIntro\n## Q1\n```nginx\nlisten 80;\n```\n- [ ] a\n- [x] b\n> why\n"
+    "## T\n```check host=infra\ntrue\n```\n```solution\ntrue\n```\n",
     "## Here\nA `local` one.\n````check local\ntest -e x\n```\n````\n```solution local\ntouch x\n```\n",
 };
 #define NSEEDS (sizeof SEEDS / sizeof SEEDS[0])
@@ -331,7 +333,12 @@ static void run_course(const char *dir, const char *t, const char *other)
     mkdir(sub, 0700);
     put(pack, "course.md", rnd(2) ? other : "---\ncourse: f\ntitle: F\nhosts: [server, infra]\n"
         "ssh_config: lab/c\nreset: sh lab/r\n---\nStart.\n");
-    put(pack, "lessons/01.md", t);
+    int as_exam = rnd(2);
+    char qd[700];
+    snprintf(qd, sizeof qd, "%s/questions", pack);
+    mkdir(qd, 0700);
+    put(pack, "lessons/01.md", as_exam ? "## A\nSay.\n" : t);
+    put(pack, "questions/01.md", as_exam ? t : "## Q\n- [x] a\n- [ ] b\n");
     Course c;
     char err[600];
     err[0] = '\0';
@@ -365,9 +372,33 @@ static void run_course(const char *dir, const char *t, const char *other)
                 abort();
         }
         char *rel = course_note_rel(&c, i, "Lessons");
-        if (strstr(rel + 8, "/") || strstr(rel, ".."))
-            abort();                        /* (one folder deep, never out of it) */
+        if (strchr(rel + 8, '/') || strchr(rel + 8, '\\') || rel[8] < '0' || rel[8] > '9')
+            abort();                        /* (one folder deep: "NN title", no separator) */
         free(rel);
+    }
+    for (size_t i = 0; i < c.nexams; i++) {
+        const CourseExam *e = &c.exams[i];
+        if (!e->nitems || e->nitems > COURSE_MAX_ITEMS || !e->name || e->count < 0 ||
+            e->minutes < 0 || e->pass < 0 || e->pass > 100)
+            abort();
+        size_t tasks = 0;
+        for (size_t k = 0; k < e->nitems; k++) {
+            const CourseItem *it = &e->items[k];
+            if (!it->text)
+                abort();
+            if (it->kind == ITEM_CHOICE) {
+                if (it->options.len < 2 || it->options.len > COURSE_MAX_OPTIONS || !it->correct ||
+                    it->correct >> it->options.len || it->check)
+                    abort();
+            } else {
+                tasks++;
+                if (!it->check || it->options.len || (!it->local && !it->host) ||
+                    (it->solution && !it->sol_local && !it->sol_host))
+                    abort();
+            }
+        }
+        if (tasks != e->ntasks || (e->reboot && !tasks))
+            abort();
     }
     char *tt = course_trust_text(&c);
     free(tt);

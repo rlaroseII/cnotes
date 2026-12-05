@@ -95,6 +95,79 @@ Reboot server: `systemctl reboot`.
   for reading, and are not said in the box: the background, the man pages
   to look at, what the exam expects.
 
+## Quizzes: questions/
+
+`cnotes course PATH --quiz` asks one of the course's exams on the terminal:
+questions answered with letters, and tasks done on the lab and checked
+there. `--practice` says right or wrong as you go and checks tasks when you
+press Enter, with no clock.
+
+```
+cnotes course ~/Git/nginx-practice --quiz                        # pick an exam
+cnotes course ~/Git/nginx-practice --quiz --exam management
+cnotes course ~/Git/ex200-practice --quiz --exam "mock exam 1"
+cnotes course ~/Git/nginx-practice --practice --exam troubleshooting --count 10
+cnotes course ~/Git/ex200-practice --verify --exam "mock exam 1"  # its tasks' solutions
+```
+
+`--count N`, `--minutes N` (0: no clock) and `--seed N` (the same order
+again) change the exam's own settings for one run.
+
+Each file in `questions/` is an exam:
+
+```markdown
+---
+exam: Configuration: Knowledge   # its name (--exam matches part of it)
+count: 30                        # items per quiz, drawn at random (else all)
+minutes: 30                      # the clock (else none)
+pass: 70                         # percent shown as passed / not yet (else none)
+lab: clean                       # reset before it (only with tasks)
+host: lb                         # where tasks are checked unless they say
+reboot: server                   # reboot this host before grading (EX200 style)
+---
+What it is about, shown first.
+
+```setup
+dnf -y install httpd             # the starting point for the tasks, as in a lesson
+```
+
+## Which method sends a client to the same server every time?
+- [ ] least_conn
+- [x] ip_hash
+- [ ] random
+
+> ip_hash uses the client's address (the first three octets for IPv4).
+
+## Which two are true of `zone`? (Choose two.)
+- [x] Workers share the upstream's state through it.
+- [ ] It caches responses.
+- [x] Its size is given in bytes (64k).
+
+## Balance lb's traffic across app1 and app2, with app1 getting twice as much.
+
+```check host=app
+...
+```
+
+```solution
+...
+```
+```
+
+- Each `## ` heading is an item. An item with options (`- [ ]`, `- [x]`;
+  two to eight, any number right) is a question; an item with a `check`
+  block is a task. The heading and anything under it (code blocks too)
+  is what the quiz shows.
+- `> ` lines explain the answer: shown in the review, and at once in
+  practice.
+- A task's `check` and `solution` blocks are a lesson step's (local, or
+  host=NAME; no `rebooted`). Tasks are graded at the end, on the state the
+  machines are in then, after the exam's `reboot:` if it has one. Items
+  are drawn at random, so tasks must not depend on each other.
+- In a task `s` opens ssh to its host on this terminal; `exit` comes back.
+- The score and what was missed (with the explanations and the tasks'
+  solutions) go in the course's vault: `records/Quiz NAME DATE.md`.
+
 ## What it makes
 
 The course's vault is `$XDG_STATE_HOME/cnotes/courses/NAME/vault`:
@@ -118,11 +191,13 @@ agreed to is kept in the course's state folder. Settings still apply:
 `local_run = off` stops the commands here, and ssh turned off in
 `protocols` stops the checks there.
 
-## --verify
+## --verify (and --verify --exam)
 
 For each lesson (or the one named): its `reset` and its `setup`, then for each step with a
 check: the check (which should fail: the lab is not done yet), the step's
 solution, the check again (which must pass). A `check rebooted` step's
 solution reboots; cnotes waits up to 5 minutes for the host to come back.
 Exit 0 when every check passed after its solution. A check that passed
-before its solution is a warning: it may not be checking anything.
+before its solution is a warning: it may not be checking anything. Without
+`--lesson`, the exams' tasks are verified too (their reset and setup
+first); `--exam NAME` verifies one exam's tasks only.

@@ -597,6 +597,21 @@ non-zero if a check does not pass after its solution.
 .B local_run = off
 stops what a course runs on this computer. See docs/COURSES.md.
 .TP
+.B course \fIpath\fP \-\-quiz\fR|\fP\-\-practice \fR[\fP\-\-exam \fIname\fP\fR] [\fP\-\-count \fIn\fP\fR] [\fP\-\-minutes \fIn\fP\fR] [\fP\-\-seed \fIn\fP\fR]\fP
+One of the course's exams (its
+.BR questions/*.md )
+on the terminal: questions answered with letters, and tasks done on the
+course's lab and checked there.
+.B s
+in a task opens ssh to its host. Tasks are graded at the end, after the
+exam's reboot if it asks for one. The score, and what was missed with
+the explanations, are written to the course's notes
+.RB ( records/ ).
+.B \-\-practice
+says right or wrong as you go and has no clock.
+.B \-\-verify \-\-exam
+\fIname\fP checks one exam's tasks against their solutions.
+.TP
 .B secret \fIhost\fP \fR[\fP\-\-check\fR]\fP
 The password the host note's
 .B secret

@@ -36,7 +36,7 @@ REMIND_AT ?=
 
 CORE = src/util.c src/vault.c src/links.c src/search.c src/meta.c src/ops.c \
        src/json.c src/datefmt.c src/config.c src/tasks.c src/recur.c src/props.c \
-       src/hosts.c src/setup.c src/tutorial.c src/tutorial_data.c src/course.c src/inventory.c src/netcalc.c \
+       src/hosts.c src/setup.c src/tutorial.c src/tutorial_data.c src/course.c src/quiz.c src/inventory.c src/netcalc.c \
        src/mdtable.c src/clip.c src/worklog.c src/xlsx.c src/dbs.c src/secrets.c src/publish.c src/spell.c
 UI   = src/ui_tui.c src/ui_state.c src/ui_draw.c src/ui_preview.c src/ui_keys.c \
        src/ui_mouse.c src/ui_notes.c src/ui_ssh.c src/ui_setup.c src/ui_tutorial.c src/ui_cmd.c

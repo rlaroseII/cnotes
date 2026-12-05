@@ -521,6 +521,417 @@ static int cmp_str(const void *a, const void *b)
     return strcmp(*(char *const *)a, *(char *const *)b);
 }
 
+/* --- a quiz's questions and tasks (questions/NN.md) ------------------------ */
+
+static void item_free(CourseItem *it)
+{
+    free(it->text);
+    sv_free(&it->options);
+    free(it->explain);
+    free(it->host);
+    free(it->check);
+    free(it->solution);
+    free(it->sol_host);
+}
+
+static void exam_free(CourseExam *e)
+{
+    free(e->file);
+    free(e->name);
+    free(e->lab);
+    free(e->host);
+    free(e->reboot);
+    free(e->intro);
+    free(e->setup);
+    free(e->setup_host);
+    for (size_t i = 0; i < e->nitems; i++)
+        item_free(&e->items[i]);
+    free(e->items);
+}
+
+/* A whole number from the frontmatter, lo..hi; -1 if it is not one. */
+static int prop_int(const PropVec *pv, const char *name, int lo, int hi, int dflt)
+{
+    const char *s = prop_text(pv, name);
+    if (!s)
+        return dflt;
+    char *end = NULL;
+    long v = strtol(s, &end, 10);
+    if (!*s || !end || *end || v < lo || v > hi)
+        return -1;
+    return (int)v;
+}
+
+/* "- [ ] text" or "- [x] text" (or "*"): 1 with *right and the text's
+ * start, else 0. */
+static int option_line(const char *p, size_t n, int *right, const char **text, size_t *tn)
+{
+    if (n < 6 || (p[0] != '-' && p[0] != '*') || p[1] != ' ' || p[2] != '[' || p[4] != ']' ||
+        p[5] != ' ' || (p[3] != ' ' && p[3] != 'x' && p[3] != 'X'))
+        return 0;
+    *right = p[3] != ' ';
+    *text = p + 6;
+    *tn = n - 6;
+    while (*tn && ((*text)[*tn - 1] == ' ' || (*text)[*tn - 1] == '\r'))
+        (*tn)--;
+    return *tn > 0;
+}
+
+static void trim_end(Buf *b)
+{
+    while (b->len && (b->s[b->len - 1] == '\n' || b->s[b->len - 1] == ' '))
+        b->s[--b->len] = '\0';
+}
+
+/* An item is complete: checks what it is. 0, or -1 with what is wrong. */
+static int finish_item(const char *rel, CourseItem *it, Buf *text, Buf *why, char *err,
+                       size_t errlen)
+{
+    trim_end(text);
+    trim_end(why);
+    it->text = buf_take(text);
+    if (!it->text)
+        it->text = xstrdup("");
+    it->explain = why->len ? buf_take(why) : NULL;
+    buf_free(why);
+    if (strlen(it->text) > 6000) {
+        fail(err, errlen, "%s:%zu: the item is longer than 6000 bytes", rel, it->line);
+        return -1;
+    }
+    if (it->options.len && it->check) {
+        fail(err, errlen, "%s:%zu: a question (options) or a task (a check), not both", rel,
+             it->line);
+        return -1;
+    }
+    if (it->check) {
+        it->kind = ITEM_TASK;
+        return 0;
+    }
+    if (it->solution) {
+        fail(err, errlen, "%s:%zu: a solution, but no check", rel, it->line);
+        return -1;
+    }
+    if (it->options.len < 2) {
+        fail(err, errlen, "%s:%zu: a question needs two options or more (- [ ] and - [x]), "
+             "or a task a check block", rel, it->line);
+        return -1;
+    }
+    if (!it->correct) {
+        fail(err, errlen, "%s:%zu: no option is marked right (- [x])", rel, it->line);
+        return -1;
+    }
+    it->kind = ITEM_CHOICE;
+    return 0;
+}
+
+static int parse_exam(const Course *c, const char *rel, const char *text, CourseExam *e,
+                      char *err, size_t errlen)
+{
+    memset(e, 0, sizeof *e);
+    e->file = xstrdup(rel);
+    PropVec pv = {0};
+    size_t line;
+    const char *body = split_front(text, &pv, &line);
+    const char *nm = prop_text(&pv, "exam");
+    const char *base = strrchr(rel, '/');
+    e->name = nm && *nm ? xstrdup(nm) : title_from_file(base ? base + 1 : rel);
+    e->count = prop_int(&pv, "count", 0, COURSE_MAX_ITEMS, 0);
+    e->minutes = prop_int(&pv, "minutes", 0, 24 * 60, 0);
+    e->pass = prop_int(&pv, "pass", 0, 100, 0);
+    e->lab = dup_or_null(prop_text(&pv, "lab"));
+    e->host = dup_or_null(prop_text(&pv, "host"));
+    e->reboot = dup_or_null(prop_text(&pv, "reboot"));
+    props_free(&pv);
+    if (e->count < 0 || e->minutes < 0 || e->pass < 0) {
+        fail(err, errlen, "%s: count:, minutes: and pass: are whole numbers (pass: 0-100)", rel);
+        return -1;
+    }
+    if (strlen(e->name) > 120 || strpbrk(e->name, "\n\r")) {
+        fail(err, errlen, "%s: the exam's name is longer than 120 characters", rel);
+        return -1;
+    }
+    if (e->lab && !plain_name(e->lab, 64)) {
+        fail(err, errlen, "%s: lab: may hold letters, digits, . _ and - only", rel);
+        return -1;
+    }
+    if (e->host && !has_host(c, e->host)) {
+        fail(err, errlen, "%s: host: %s is not one of the course's hosts", rel, e->host);
+        return -1;
+    }
+    if (e->reboot && !has_host(c, e->reboot)) {
+        fail(err, errlen, "%s: reboot: %s is not one of the course's hosts", rel, e->reboot);
+        return -1;
+    }
+    if (!e->host && c->hosts.len)
+        e->host = xstrdup(c->hosts.items[0]);
+
+    Buf intro = {0}, txt = {0}, why = {0}, block = {0};
+    CourseItem *cur = NULL;
+    size_t cap = 0;
+    int in_fence = 0, rc = 0;
+    char fch = 0;
+    size_t flen = 0, fline = 0;
+    Info fi = {0};
+    for (const char *p = body; *p && rc == 0; line++) {
+        const char *nl = strchr(p, '\n');
+        size_t n = nl ? (size_t)(nl - p) : strlen(p);
+        const char *next = nl ? nl + 1 : p + n;
+        Buf *into = cur ? &txt : &intro;
+        if (in_fence) {
+            if (fence_close(p, n, fch, flen)) {
+                in_fence = 0;
+                if (fi.kind) {
+                    char *script = buf_take(&block);
+                    if (!script)
+                        script = xstrdup("");
+                    if (strlen(script) > COURSE_MAX_SCRIPT || (fi.kind != 2 && !*script)) {
+                        fail(err, errlen, *script ? "%s:%zu: the block is longer than %d bytes"
+                             : "%s:%zu: the block is empty", rel, fline, COURSE_MAX_SCRIPT);
+                        free(script);
+                        rc = -1;
+                        break;
+                    }
+                    const char *on = fi.host[0] ? fi.host : (cur && cur->host) ? cur->host
+                                     : e->host;
+                    if (fi.kind == 3) {
+                        if (e->setup) {
+                            fail(err, errlen, "%s:%zu: an exam has one setup", rel, fline);
+                            free(script);
+                            rc = -1;
+                            break;
+                        }
+                        e->setup = script;
+                        e->setup_host = on ? xstrdup(on) : NULL;
+                    } else if (fi.kind == 1) {
+                        if (cur->check) {
+                            fail(err, errlen, "%s:%zu: a task has one check", rel, fline);
+                            free(script);
+                            rc = -1;
+                            break;
+                        }
+                        cur->check = script;
+                        cur->local = fi.local;
+                        if (!fi.local)
+                            cur->host = on ? xstrdup(on) : NULL;
+                    } else {
+                        if (cur->solution) {
+                            fail(err, errlen, "%s:%zu: a task has one solution", rel, fline);
+                            free(script);
+                            rc = -1;
+                            break;
+                        }
+                        cur->solution = script;
+                        cur->sol_local = fi.local;
+                        if (!fi.local)
+                            cur->sol_host = on ? xstrdup(on) : NULL;
+                    }
+                    if ((fi.kind == 3 && !e->setup_host) ||
+                        (fi.kind == 1 && !cur->local && !cur->host) ||
+                        (fi.kind == 2 && !cur->sol_local && !cur->sol_host)) {
+                        fail(err, errlen, "%s:%zu: the block has no host (the course lists "
+                             "none)", rel, fline);
+                        rc = -1;
+                        break;
+                    }
+                } else {
+                    buf_add(into, p, (size_t)(next - p));
+                }
+            } else if (fi.kind) {
+                buf_add(&block, p, (size_t)(next - p));
+                if (next == p + n)
+                    buf_adds(&block, "\n");
+            } else {
+                buf_add(into, p, (size_t)(next - p));
+            }
+            p = next;
+            continue;
+        }
+        const char *info;
+        size_t infolen;
+        if (fence_open(p, n, &fch, &flen, &info, &infolen)) {
+            if (parse_info(info, infolen, &fi) < 0 || fi.rebooted) {
+                fail(err, errlen, "%s:%zu: `%.*s`: a check or a solution takes local or "
+                     "host=NAME; a setup host=NAME", rel, line, (int)infolen, info);
+                rc = -1;
+                break;
+            }
+            if ((fi.kind == 1 || fi.kind == 2) && !cur) {
+                fail(err, errlen, "%s:%zu: a %s before the first item (## heading)", rel, line,
+                     fi.kind == 1 ? "check" : "solution");
+                rc = -1;
+                break;
+            }
+            if (fi.kind == 3 && cur) {
+                fail(err, errlen, "%s:%zu: a setup goes before the first item", rel, line);
+                rc = -1;
+                break;
+            }
+            if (fi.host[0] && !has_host(c, fi.host)) {
+                fail(err, errlen, "%s:%zu: host=%s is not one of the course's hosts", rel,
+                     line, fi.host);
+                rc = -1;
+                break;
+            }
+            in_fence = 1;
+            fline = line;
+            buf_free(&block);
+            if (!fi.kind)
+                buf_add(into, p, (size_t)(next - p));
+            p = next;
+            continue;
+        }
+        int right;
+        const char *ot;
+        size_t on;
+        if (n >= 3 && !strncmp(p, "## ", 3)) {           /* an item */
+            if (cur && finish_item(rel, cur, &txt, &why, err, errlen) != 0) {
+                rc = -1;
+                break;
+            }
+            if (e->nitems >= COURSE_MAX_ITEMS) {
+                fail(err, errlen, "%s:%zu: more than %d items", rel, line, COURSE_MAX_ITEMS);
+                rc = -1;
+                break;
+            }
+            if (e->nitems == cap) {
+                cap = cap ? cap * 2 : 16;
+                e->items = xrealloc(e->items, cap * sizeof *e->items);
+            }
+            cur = &e->items[e->nitems++];
+            memset(cur, 0, sizeof *cur);
+            cur->line = line;
+            size_t hn = n - 3;
+            while (hn && (p[3 + hn - 1] == ' ' || p[3 + hn - 1] == '\r'))
+                hn--;
+            buf_add(&txt, p + 3, hn);
+            buf_adds(&txt, "\n");
+        } else if (cur && option_line(p, n, &right, &ot, &on)) {
+            if (cur->options.len >= COURSE_MAX_OPTIONS) {
+                fail(err, errlen, "%s:%zu: more than %d options", rel, line, COURSE_MAX_OPTIONS);
+                rc = -1;
+                break;
+            }
+            if (right)
+                cur->correct |= 1u << cur->options.len;
+            sv_push(&cur->options, xstrndup(ot, on));
+        } else if (cur && n && p[0] == '>') {
+            const char *q = p + 1;
+            size_t qn = n - 1;
+            if (qn && *q == ' ') {
+                q++;
+                qn--;
+            }
+            if (!qn) {
+                if (why.len)
+                    buf_adds(&why, "\n\n");
+            } else if (why.len && why.s[why.len - 1] == '\n') {
+                buf_add(&why, q, qn);
+            } else {
+                join_prose(&why, q, qn);
+            }
+        } else {
+            buf_add(into, p, (size_t)(next - p));
+        }
+        p = next;
+    }
+    if (rc == 0 && in_fence) {
+        fail(err, errlen, "%s:%zu: this block is not closed", rel, fline);
+        rc = -1;
+    }
+    if (rc == 0 && cur && finish_item(rel, cur, &txt, &why, err, errlen) != 0)
+        rc = -1;
+    if (rc == 0 && !e->nitems) {
+        fail(err, errlen, "%s: no items (## headings)", rel);
+        rc = -1;
+    }
+    for (size_t i = 0; i < e->nitems; i++)
+        if (e->items[i].kind == ITEM_TASK)
+            e->ntasks++;
+    if (rc == 0 && e->reboot && !e->ntasks) {
+        fail(err, errlen, "%s: reboot: is for exams with tasks", rel);
+        rc = -1;
+    }
+    trim_end(&intro);
+    e->intro = buf_take(&intro);
+    buf_free(&txt);
+    buf_free(&why);
+    buf_free(&block);
+    return rc;
+}
+
+static int load_exams(Course *c, char *err, size_t errlen)
+{
+    char *qd = join2(c->dir, "questions");
+    DIR *d = opendir(qd);
+    if (!d) {
+        free(qd);
+        return 0;                           /* (a course without a quiz) */
+    }
+    StrVec files = {0};
+    for (struct dirent *de; (de = readdir(d)) != NULL; ) {
+        size_t n = strlen(de->d_name);
+        if (de->d_name[0] != '.' && n > 3 && !strcmp(de->d_name + n - 3, ".md"))
+            sv_push(&files, xstrdup(de->d_name));
+    }
+    closedir(d);
+    int rc = 0;
+    if (files.len)
+        qsort(files.items, files.len, sizeof *files.items, cmp_str);
+    if (files.len > 32) {
+        fail(err, errlen, "%s: more than 32 exams", qd);
+        rc = -1;
+    }
+    if (rc == 0 && files.len)
+        c->exams = xmalloc(files.len * sizeof *c->exams);
+    for (size_t i = 0; rc == 0 && i < files.len; i++) {
+        char *path = join2(qd, files.items[i]);
+        char *rel = join2("questions", files.items[i]);
+        char *t = read_file(path);
+        if (!t) {
+            fail(err, errlen, "%s: could not be read", rel);
+            rc = -1;
+        } else {
+            rc = parse_exam(c, rel, t, &c->exams[i], err, errlen);
+            c->nexams++;
+        }
+        free(t);
+        free(rel);
+        free(path);
+    }
+    sv_free(&files);
+    free(qd);
+    return rc;
+}
+
+/* Does s contain t, case ignored (ASCII)? */
+static int has_ci(const char *s, const char *t)
+{
+    size_t n = strlen(t);
+    for (; *s; s++) {
+        size_t k = 0;
+        while (k < n && s[k] && tolower((unsigned char)s[k]) == tolower((unsigned char)t[k]))
+            k++;
+        if (k == n)
+            return 1;
+    }
+    return n == 0;
+}
+
+int course_find_exam(const Course *c, const char *name)
+{
+    int found = -1, n = 0;
+    for (size_t i = 0; i < c->nexams; i++)
+        if (strlen(c->exams[i].name) == strlen(name) && has_ci(c->exams[i].name, name))
+            return (int)i;
+    for (size_t i = 0; i < c->nexams; i++) {
+        if (has_ci(c->exams[i].name, name) || has_ci(c->exams[i].file, name)) {
+            found = (int)i;
+            n++;
+        }
+    }
+    return n == 1 ? found : -1;
+}
+
 void course_free(Course *c)
 {
     free(c->dir);
@@ -534,6 +945,9 @@ void course_free(Course *c)
     for (size_t i = 0; i < c->nlessons; i++)
         lesson_free(&c->lessons[i]);
     free(c->lessons);
+    for (size_t i = 0; i < c->nexams; i++)
+        exam_free(&c->exams[i]);
+    free(c->exams);
     memset(c, 0, sizeof *c);
 }
 
@@ -645,6 +1059,8 @@ int course_load(const char *dir, Course *c, char *err, size_t errlen)
     }
     sv_free(&files);
     free(ld);
+    if (rc == 0)
+        rc = load_exams(c, err, errlen);
     if (rc != 0)
         course_free(c);
     return rc;
@@ -726,6 +1142,23 @@ char *course_trust_text(const Course *c)
                     buf_adds(&b, "(--verify) ");
                     buf_adds(&b, s->solution);
                 }
+            }
+        }
+    }
+    for (size_t i = 0; i < c->nexams; i++) {
+        const CourseExam *e = &c->exams[i];
+        for (size_t k = 0; k < e->nitems; k++) {
+            const CourseItem *it = &e->items[k];
+            if (it->kind != ITEM_TASK || (!it->local && !(it->solution && it->sol_local)))
+                continue;
+            char hd[300];
+            snprintf(hd, sizeof hd, "on this computer, %s:%zu:\n", e->file, it->line);
+            buf_adds(&b, hd);
+            if (it->local)
+                buf_adds(&b, it->check);
+            if (it->solution && it->sol_local) {
+                buf_adds(&b, "(--verify) ");
+                buf_adds(&b, it->solution);
             }
         }
     }
@@ -967,6 +1400,20 @@ void course_remote_argv(const Course *c, const char *ssh_command, const char *ho
     }
     sv_push(out, xstrdup(host));
     sv_push(out, xstrdup(c->check_shell));
+}
+
+void course_shell_argv(const Course *c, const char *ssh_command, const char *host, StrVec *out)
+{
+    push_words(out, ssh_command && *ssh_command ? ssh_command : "ssh");
+    const char *prog = out->len ? strrchr(out->items[0], '/') : NULL;
+    prog = prog ? prog + 1 : out->len ? out->items[0] : "";
+    if (!strcmp(prog, "ssh") && c->ssh_config) {
+        sv_push(out, xstrdup("-F"));
+        sv_push(out, xstrdup(c->ssh_config));
+    }
+    if (!strcmp(prog, "ssh"))
+        sv_push(out, xstrdup("--"));
+    sv_push(out, xstrdup(host));
 }
 
 void course_local_argv(StrVec *out)
@@ -1231,6 +1678,111 @@ static void show_out(FILE *f, const Buf *b)
     }
 }
 
+/* An exam's reset (its lab:) here, then its setup: 0, or -1 (said on f). */
+static int exam_start(const Course *c, const CourseExam *e, const char *ssh, int local_ok,
+                      FILE *f)
+{
+    if (e->lab && c->reset) {
+        if (!local_ok) {
+            fprintf(f, "    FAIL its reset runs here, and local_run is off\n");
+            return -1;
+        }
+        CourseLesson fake;
+        memset(&fake, 0, sizeof fake);
+        fake.lab = e->lab;
+        StrVec ra = {0};
+        course_reset_argv(c, &fake, &ra);
+        sv_push(&ra, NULL);
+        Buf o = {0};
+        int st = course_run(ra.items, c->dir, NULL, SOLUTION_SECS, &o);
+        ra.len--;
+        sv_free(&ra);
+        if (st != 0) {
+            fprintf(f, "    FAIL reset %s: exit %d\n", e->lab, st);
+            show_out(f, &o);
+            buf_free(&o);
+            return -1;
+        }
+        buf_free(&o);
+    }
+    if (e->setup) {
+        Buf o = {0};
+        int st = run_script(c, ssh, 0, e->setup_host, e->setup, SOLUTION_SECS, &o);
+        if (st != 0) {
+            fprintf(f, "    FAIL its setup on %s exited %d\n", e->setup_host, st);
+            show_out(f, &o);
+            buf_free(&o);
+            return -1;
+        }
+        buf_free(&o);
+    }
+    return 0;
+}
+
+int course_run_script(const Course *c, const char *ssh_command, int local, const char *host,
+                      const char *script, int secs, Buf *out)
+{
+    return run_script(c, ssh_command, local, host, script, secs, out);
+}
+
+int course_exam_start(const Course *c, const CourseExam *e, const char *ssh_command,
+                      int local_ok, FILE *out)
+{
+    return exam_start(c, e, ssh_command, local_ok, out);
+}
+
+static void verify_exam(const Course *c, const CourseExam *e, const char *ssh, int local_ok,
+                        FILE *f, int *checked, int *bad, int *warned)
+{
+    fprintf(f, "quiz: %s (%s)\n", e->name, e->file);
+    if (exam_start(c, e, ssh, local_ok, f) != 0) {
+        (*bad)++;
+        return;
+    }
+    for (size_t k = 0; k < e->nitems; k++) {
+        const CourseItem *it = &e->items[k];
+        if (it->kind != ITEM_TASK)
+            continue;
+        char name[80];
+        snprintf(name, sizeof name, "%s:%zu", e->file, it->line);
+        (*checked)++;
+        if ((it->local || (it->solution && it->sol_local)) && !local_ok) {
+            fprintf(f, "    FAIL %s: runs here, and local_run is off\n", name);
+            (*bad)++;
+            continue;
+        }
+        if (!it->solution) {
+            fprintf(f, "    FAIL %s: a check with no solution to verify it by\n", name);
+            (*bad)++;
+            continue;
+        }
+        Buf o = {0};
+        if (run_script(c, ssh, it->local, it->host, it->check, CHECK_SECS, &o) == 0) {
+            fprintf(f, "    warn %s: its check passed before the solution\n", name);
+            (*warned)++;
+        }
+        buf_free(&o);
+        int st = run_script(c, ssh, it->sol_local, it->sol_host, it->solution, SOLUTION_SECS, &o);
+        if (st != 0) {
+            fprintf(f, "    FAIL %s: its solution exited %d\n", name, st);
+            show_out(f, &o);
+            buf_free(&o);
+            (*bad)++;
+            continue;
+        }
+        buf_free(&o);
+        st = run_script(c, ssh, it->local, it->host, it->check, CHECK_SECS, &o);
+        if (st == 0) {
+            fprintf(f, "    ok   %s\n", name);
+        } else {
+            fprintf(f, "    FAIL %s: its check exited %d after the solution\n", name, st);
+            show_out(f, &o);
+            (*bad)++;
+        }
+        buf_free(&o);
+    }
+}
+
 int course_verify(const Course *c, const char *ssh, int only, int local_ok, FILE *f)
 {
     int bad = 0, warned = 0, checked = 0;
@@ -1361,6 +1913,20 @@ int course_verify(const Course *c, const char *ssh, int only, int local_ok, FILE
             free(script);
         }
     }
+    if (only < 0)
+        for (size_t i = 0; i < c->nexams; i++)
+            if (c->exams[i].ntasks)
+                verify_exam(c, &c->exams[i], ssh, local_ok, f, &checked, &bad, &warned);
+    fprintf(f, "\n%d check%s, %d failed, %d warning%s\n", checked, checked == 1 ? "" : "s",
+            bad, warned, warned == 1 ? "" : "s");
+    return bad ? 1 : 0;
+}
+
+int course_verify_exam(const Course *c, const CourseExam *e, const char *ssh, int local_ok,
+                       FILE *f)
+{
+    int checked = 0, bad = 0, warned = 0;
+    verify_exam(c, e, ssh, local_ok, f, &checked, &bad, &warned);
     fprintf(f, "\n%d check%s, %d failed, %d warning%s\n", checked, checked == 1 ? "" : "s",
             bad, warned, warned == 1 ? "" : "s");
     return bad ? 1 : 0;

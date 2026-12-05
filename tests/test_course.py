@@ -332,10 +332,128 @@ time.sleep(0.5)
 keys("Enter", "q", "y")
 tm("kill-server")
 
+# --- the quiz: questions, and tasks checked on the lab -------------------------
+os.makedirs(pack + "/questions", exist_ok=True)
+put("questions/01-questions.md", """---
+exam: Questions
+---
+## Which port does HTTPS use by default?
+- [ ] 80
+- [x] 443
+- [ ] 8443
+
+> 443; 80 is plain HTTP.
+""")
+put("questions/02-tasks.md", """---
+exam: Tasks
+minutes: 30
+pass: 100
+lab: clean
+---
+Two tasks on server.
+
+```setup
+mkdir -p %(s)s
+```
+
+## Make the folder `%(s)s/q1` on server.
+
+```check
+test -d %(s)s/q1
+```
+
+```solution
+mkdir -p %(s)s/q1
+```
+
+## Make the folder `%(s)s/q2` on server.
+
+```check
+test -d %(s)s/q2
+```
+
+```solution
+mkdir -p %(s)s/q2
+```
+""" % {"s": labstate})
+# (the pack changed: agree again)
+start()
+has("Run this course?")
+keys("y", "Enter")
+time.sleep(1)
+tm("kill-server")
+
+def quiz(args, answers):
+    return subprocess.run([cnotes, "course", pack, "--quiz"] + args, env=env, input=answers,
+                          capture_output=True, text=True, timeout=120)
+
+r = quiz([], "")
+check("--quiz with two exams, no terminal: asks for --exam", r.returncode == 2 and
+      "--exam NAME" in r.stderr and "Questions" in r.stderr and "Tasks" in r.stderr, r.stderr)
+r = quiz(["--exam", "nothing"], "")
+check("--exam that matches nothing", r.returncode == 2 and "no single exam" in r.stderr, r.stderr)
+r = quiz(["--exam", "questions"], "\nb\n")
+check("a question, answered right", r.returncode == 0 and "1 of 1 right (100%)" in r.stdout,
+      r.stdout + r.stderr)
+r = quiz(["--exam", "questions"], "\na\n")
+check("answered wrong: the review says why", "0 of 1 right" in r.stdout and
+      "443; 80 is plain HTTP." in r.stdout and "right: b" in r.stdout, r.stdout)
+recs = os.path.join(vault, "records")
+check("each quiz is kept in the course's notes",
+      len([f for f in os.listdir(recs) if f.startswith("Quiz Questions ")]) >= 1, os.listdir(recs))
+
+lab_run("rm -rf %s/q1 %s/q2" % (labstate, labstate))
+before = open(tmp + "/resets").read().count("reset")
+r = quiz(["--exam", "tasks"], "\n\n\n")
+check("tasks: the lab reset first (lab: clean), then its setup",
+      "Getting the lab ready" in r.stdout and
+      open(tmp + "/resets").read().count("reset") == before + 1, r.stdout)
+check("tasks not done: 0%, said so", "0 of 2 right (0%)" in r.stdout and "not yet" in r.stdout and
+      "not done" in r.stdout, r.stdout)
+lab_run("mkdir -p %s/q1" % labstate)
+# (the quiz resets the lab first: do q1 between Enter and the grading, as a learner would)
+r = subprocess.Popen([cnotes, "course", pack, "--quiz", "--exam", "tasks"], env=env,
+                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+r.stdin.write("\n")
+r.stdin.flush()
+time.sleep(3)
+lab_run("mkdir -p %s/q1" % labstate)
+out, err = r.communicate("\n\n", timeout=120)
+check("one of two done on the lab: 50%, below the pass mark", "1 of 2 right (50%)" in out and
+      "Pass mark 100%: not yet" in out, out + err)
+
+# practice, in a real terminal: s opens a shell on server, Enter checks
+start("--practice", "--exam", "tasks")
+check("practice: the box-free quiz starts", has("Press Enter to start", 30), boxed())
+keys("Enter")
+check("a task: where, and what the keys do", has("On server. s: a shell there", 10), boxed())
+keys("Enter")
+check("Enter checks it: not yet", has("Not yet", 15), boxed())
+keys("s", "Enter")
+check("s: a shell on server", has("a shell on server", 10), boxed())
+time.sleep(2)
+tm("send-keys", "-t", "s:0.0", "-l", "--", "mkdir -p %s/q1 %s/q2; exit" % (labstate, labstate))
+tm("send-keys", "-t", "s:0.0", "Enter")
+check("exit: back in the quiz", has("back in the quiz", 15), boxed())
+keys("Enter")
+check("checked again: done", has("Done.", 15), boxed())
+keys("Enter")
+check("the second, already done there: done too", wait_for(lambda: boxed().count("Done.") >= 2, 15),
+      boxed())
+check("practice score", has("2 of 2 right (100%)", 30), boxed())
+tm("kill-server")
+
+r = subprocess.run([cnotes, "course", pack, "--verify", "--exam", "tasks"], env=env,
+                   capture_output=True, text=True, timeout=300)
+check("--verify --exam: each task's solution makes its check pass", r.returncode == 0 and
+      r.stdout.count("ok   questions/02-tasks.md") == 2, r.stdout + r.stderr)
+r = subprocess.run([cnotes, "list", "--quiz"], env=env, capture_output=True, text=True)
+check("--quiz is the course's", r.returncode == 2 and "for cnotes course" in r.stderr, r.stderr)
+
 # --verify
 r = subprocess.run([cnotes, "course", pack, "--verify"], env=env, capture_output=True, text=True)
 check("--verify: every check passes after its solution", r.returncode == 0 and
-      "4 checks, 0 failed" in r.stdout, r.stdout + r.stderr)
+      "6 checks, 0 failed" in r.stdout, r.stdout + r.stderr)
 check("and warns of a check that passed before its solution (the mark is still there)",
       "warn Here" in r.stdout, r.stdout)
 put("lessons/03-broken.md", "## Wrong\nA solution that does not do it.\n\n```check\n"

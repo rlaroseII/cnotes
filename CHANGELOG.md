@@ -19,6 +19,14 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   whenever that changes; `local_run` and `protocols` still apply.
   `--verify` runs each step's solution and its check without the screen,
   for a pack's own tests. docs/COURSES.md describes the format.
+- `cnotes course PATH --quiz` (and `--practice`): a course's exams, from
+  its `questions/*.md`, on the terminal. Questions are answered with
+  letters (one or several right); tasks are done on the course's lab, with
+  `s` opening ssh to the host, and checked there. Items are drawn at random
+  (`count:`), with a clock (`minutes:`), a pass mark (`pass:`), the lab
+  reset and set up first, and a reboot before grading (`reboot:`). The
+  score and a review of what was missed are kept in the course's notes.
+  `--verify --exam NAME` checks an exam's tasks against their solutions.
 
 ### Changed
 - The guide's cheat sheet has a table of the commands for the desk and the

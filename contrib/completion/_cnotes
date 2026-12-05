@@ -175,7 +175,10 @@ _cnotes() {
           _arguments $common '--reset[as new]' ;;
         course)
           _arguments $common '--lesson[start at lesson]:number: ' '--restart[from the top]' \
-            '--verify[each step'"'"'s solution makes its check pass]' '1:course folder:_files -/' ;;
+            '--verify[each step'"'"'s solution makes its check pass]' \
+            '--quiz[one of its exams]' '--practice[an exam, answers shown as you go]' \
+            '--exam[which exam]:name: ' '--count[items]:number: ' '--minutes[the clock]:minutes: ' \
+            '--seed[the same order again]:number: ' '1:course folder:_files -/' ;;
         spell)
           _arguments $common '--add[a word that is right]' '1:note:_cnotes_notes' ;;
         publish)

@@ -30,6 +30,7 @@
 #include "publish.h"
 #include "spell.h"
 #include "course.h"
+#include <dirent.h>
 
 static int fails, passes;
 
@@ -3126,6 +3127,187 @@ static void test_course(void)
         CHECK(0, "cleanup");
 }
 
+/* --- a course's quiz --- */
+
+static int quiz_with(const Course *c, const CourseExam *e, const char *answers, int practice,
+                     const char *vault, char *out, size_t outlen)
+{
+    FILE *in = fmemopen((void *)answers, strlen(answers), "r");
+    FILE *o = tmpfile();
+    QuizOpts qo = { 0, -1, practice, 1, "ssh", 1, 1, 0, vault };
+    int pct = course_quiz(c, e, &qo, in, o);
+    rewind(o);
+    size_t n = fread(out, 1, outlen - 1, o);
+    out[n] = '\0';
+    fclose(in);
+    fclose(o);
+    return pct;
+}
+
+static void test_quiz(void)
+{
+    char dir[] = "/tmp/cnotes-quiz-XXXXXX";
+    if (!mkdtemp(dir)) {
+        CHECK(0, "mkdtemp");
+        return;
+    }
+    char pack[600], vault[600], path[900];
+    snprintf(pack, sizeof pack, "%s/pack", dir);
+    snprintf(vault, sizeof vault, "%s/vault", dir);
+    put_file(pack, "course.md", "---\ncourse: q\ntitle: Q course\nhosts: [lb, app]\n---\nHi.\n");
+    put_file(pack, "lessons/01.md", "## A\nSay.\n");
+    put_file(pack, "questions/01-one.md",
+             "---\nexam: First exam\ncount: 1\nminutes: 5\npass: 70\nlab: clean\n---\n"
+             "The intro.\n\n```setup host=app\nmkdir -p /x\n```\n\n"
+             "## Which is even?\n\n```text\nsome code\n```\n\n- [ ] 3\n- [x] 4\n- [ ] 5\n\n"
+             "> Because\n> it divides.\n>\n> A second paragraph.\n");
+    put_file(pack, "questions/02-two.md",
+             "---\nexam: Second exam\n---\n"
+             "## Pick two\n* [x] a\n* [ ] b\n* [X] c\n\n"
+             "## Do it\nOn app.\n\n```check host=app\ntest -d /y\n```\n\n```solution host=app\nmkdir /y\n```\n"
+             "## Here\n```check local\ntrue\n```\n");
+    Course c;
+    char err[400] = "";
+    int rc = course_load(pack, &c, err, sizeof err);
+    CHECK(rc == 0, "course_load with questions: %s", err);
+    if (rc == 0) {
+        CHECK(c.nexams == 2, "two exams");
+        const CourseExam *e = &c.exams[0];
+        CHECK(!strcmp(e->name, "First exam") && e->count == 1 && e->minutes == 5 && e->pass == 70 &&
+              !strcmp(e->lab, "clean") && !strcmp(e->host, "lb"), "exam frontmatter");
+        CHECK(e->setup && !strcmp(e->setup, "mkdir -p /x\n") && !strcmp(e->setup_host, "app"),
+              "exam setup");
+        CHECK(e->intro && !strcmp(e->intro, "The intro."), "intro: %s", e->intro ? e->intro : "");
+        CHECK(e->nitems == 1 && e->ntasks == 0, "one item");
+        const CourseItem *it = &e->items[0];
+        CHECK(it->kind == ITEM_CHOICE && it->options.len == 3 && it->correct == 2u,
+              "a question: options, the right one");
+        CHECK(strstr(it->text, "Which is even?\n") == it->text && strstr(it->text, "some code") &&
+              !strstr(it->text, "[x]") && !strstr(it->text, "Because"), "its text: %s", it->text);
+        CHECK(it->explain && !strcmp(it->explain, "Because it divides.\n\nA second paragraph."),
+              "its explanation: [%s]", it->explain ? it->explain : "");
+        const CourseExam *e2 = &c.exams[1];
+        CHECK(e2->nitems == 3 && e2->ntasks == 2 && e2->count == 0 && e2->minutes == 0,
+              "second exam: 3 items, 2 tasks");
+        CHECK(e2->items[0].correct == 5u, "choose two: a and c (* and X)");
+        CHECK(e2->items[1].kind == ITEM_TASK && !strcmp(e2->items[1].host, "app") &&
+              !strcmp(e2->items[1].sol_host, "app") && !strcmp(e2->items[1].check, "test -d /y\n"),
+              "a task on app");
+        CHECK(e2->items[2].kind == ITEM_TASK && e2->items[2].local && !e2->items[2].solution,
+              "a local task");
+        CHECK(course_find_exam(&c, "first") == 0 && course_find_exam(&c, "SECOND EXAM") == 1 &&
+              course_find_exam(&c, "exam") == -1 && course_find_exam(&c, "02-two") == 1 &&
+              course_find_exam(&c, "nope") == -1, "find an exam");
+        char *tt = course_trust_text(&c);
+        CHECK(tt && strstr(tt, "questions/02-two.md") && strstr(tt, "true"),
+              "the trust text has the exam's local check");
+        free(tt);
+
+        /* a quiz of one question (count: 1), no lab needed */
+        CourseExam one = *e;
+        one.lab = NULL;
+        one.setup = NULL;
+        char out[8192];
+        int pct = quiz_with(&c, &one, "\nb\n", 0, vault, out, sizeof out);
+        CHECK(pct == 100 && strstr(out, "1 of 1 right (100%)") && strstr(out, "passed") &&
+              strstr(out, "5:00 left") && strstr(out, "  b) 4"), "right: 100%%: %s", out);
+        CHECK(strstr(out, "records/Quiz First exam "), "a record is kept");
+        pct = quiz_with(&c, &one, "\nz\nA\n", 0, NULL, out, sizeof out);
+        CHECK(pct == 0 && strstr(out, "Letters from a to c.") && strstr(out, "you: a · right: b") &&
+              strstr(out, "Because it divides.") && strstr(out, "not yet"), "wrong: 0%%: %s", out);
+        pct = quiz_with(&c, &one, "\n\n", 0, NULL, out, sizeof out);
+        CHECK(pct == 0 && strstr(out, "you: - · right: b"), "skipped");
+        pct = quiz_with(&c, &one, "q\n", 0, NULL, out, sizeof out);
+        CHECK(pct == -1, "q before it starts");
+        pct = quiz_with(&c, &one, "\nb\n", 1, NULL, out, sizeof out);
+        CHECK(pct == 100 && strstr(out, "Right.") && strstr(out, "Practice") &&
+              !strstr(out, "left"), "practice: said at once, no clock");
+        pct = quiz_with(&c, &one, "\nc\n", 1, NULL, out, sizeof out);
+        CHECK(pct == 0 && strstr(out, "Not quite: b."), "practice: wrong, said");
+
+        /* the record */
+        snprintf(path, sizeof path, "%s/records", vault);
+        DIR *d = opendir(path);
+        int found = 0;
+        for (struct dirent *de; d && (de = readdir(d)) != NULL; ) {
+            if (strncmp(de->d_name, "Quiz First exam ", 16))
+                continue;
+            snprintf(path, sizeof path, "%s/records/%s", vault, de->d_name);
+            char *t = read_file(path);
+            found = t && strstr(t, "# Quiz: First exam,") && strstr(t, "1 of 1 right (100%)") &&
+                    strstr(t, "Nothing missed.") && strstr(t, "Pass mark 70%: passed.");
+            free(t);
+        }
+        if (d)
+            closedir(d);
+        CHECK(found, "the record's text");
+
+        /* choose two, with the questions only */
+        CourseExam two = *e2;
+        two.nitems = 1;
+        two.ntasks = 0;
+        pct = quiz_with(&c, &two, "\nc, A\n", 0, NULL, out, sizeof out);
+        CHECK(pct == 100, "two letters, any order, a comma: %s", out);
+        pct = quiz_with(&c, &two, "\na\n", 0, NULL, out, sizeof out);
+        CHECK(pct == 0 && strstr(out, "right: ac"), "one of two is wrong");
+
+        /* a local task: graded at the end (true: passes) */
+        CourseExam loc = *e2;
+        loc.items = &e2->items[2];
+        loc.nitems = 1;
+        loc.ntasks = 1;
+        pct = quiz_with(&c, &loc, "\n\n", 0, NULL, out, sizeof out);
+        CHECK(pct == 100 && strstr(out, "On this computer.") && strstr(out, "Grading the tasks"),
+              "a local task, graded: %s", out);
+        pct = quiz_with(&c, &loc, "\ns\nx\n\n", 1, NULL, out, sizeof out);
+        CHECK(pct == 100 && strstr(out, "(This one is done on this computer.)") &&
+              strstr(out, "s, Enter, n or q.") && strstr(out, "Done."), "practice: a task checked");
+        course_free(&c);
+    }
+
+    /* what a question file may not be */
+    char p2[700];
+    snprintf(p2, sizeof p2, "%s/bad", dir);
+    put_file(p2, "course.md", "---\ncourse: b\ntitle: B\nhosts: [lb]\n---\n");
+    put_file(p2, "lessons/01.md", "## A\nSay.\n");
+    put_file(p2, "questions/01.md", "## Q\n- [x] a\n```check\ntrue\n```\n");
+    CHECK(load_err(p2, "not both"), "options and a check");
+    put_file(p2, "questions/01.md", "## Q\n- [ ] a\n- [ ] b\n");
+    CHECK(load_err(p2, "no option is marked right"), "no right option");
+    put_file(p2, "questions/01.md", "## Q\n- [x] a\n");
+    CHECK(load_err(p2, "two options or more"), "one option");
+    put_file(p2, "questions/01.md", "## Q\nJust words.\n");
+    CHECK(load_err(p2, "two options or more"), "nothing to answer");
+    put_file(p2, "questions/01.md", "## Q\n```solution\ntrue\n```\n- [x] a\n- [ ] b\n");
+    CHECK(load_err(p2, "a solution, but no check"), "a solution in a question");
+    put_file(p2, "questions/01.md",
+             "## Q\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n- [ ] e\n- [ ] f\n- [ ] g\n- [ ] h\n- [ ] i\n");
+    CHECK(load_err(p2, "more than 8 options"), "nine options");
+    put_file(p2, "questions/01.md", "---\ncount: x\n---\n## Q\n- [x] a\n- [ ] b\n");
+    CHECK(load_err(p2, "whole numbers"), "count: x");
+    put_file(p2, "questions/01.md", "---\npass: 101\n---\n## Q\n- [x] a\n- [ ] b\n");
+    CHECK(load_err(p2, "whole numbers"), "pass: 101");
+    put_file(p2, "questions/01.md", "---\nreboot: lb\n---\n## Q\n- [x] a\n- [ ] b\n");
+    CHECK(load_err(p2, "reboot: is for exams with tasks"), "reboot without tasks");
+    put_file(p2, "questions/01.md", "---\nreboot: nas\n---\n## Q\n- [x] a\n- [ ] b\n");
+    CHECK(load_err(p2, "not one of the course's hosts"), "reboot an unknown host");
+    put_file(p2, "questions/01.md", "## Q\n```check rebooted\ntrue\n```\n");
+    CHECK(load_err(p2, "takes local or host=NAME"), "rebooted is for lessons");
+    put_file(p2, "questions/01.md", "## Q\n```check\ntrue\n```\n```setup\nx\n```\n");
+    CHECK(load_err(p2, "setup goes before the first item"), "a setup in an item");
+    put_file(p2, "questions/01.md", "Only an intro.\n");
+    CHECK(load_err(p2, "no items"), "no items");
+    put_file(p2, "questions/01.md", "## Q\n```check\ntrue\n```\n```check\ntrue\n```\n");
+    CHECK(load_err(p2, "one check"), "two checks");
+    put_file(p2, "questions/01.md", "## Q\n```check\n```\n");
+    CHECK(load_err(p2, "the block is empty"), "an empty check");
+
+    char cmd[700];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+    if (system(cmd) != 0)
+        CHECK(0, "cleanup");
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -3149,6 +3331,7 @@ int main(void)
     test_setup();
     test_tutorial();
     test_course();
+    test_quiz();
     test_inventory();
     test_netcalc();
     test_mdtable();

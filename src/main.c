@@ -137,6 +137,9 @@ static void usage(FILE *f)
           "                            a course pack's lessons, checked on its lab over\n"
           "                            ssh (docs/COURSES.md); --verify: each step's\n"
           "                            solution makes its check pass\n"
+          "  course PATH --quiz|--practice [--exam NAME] [--count N] [--minutes N]\n"
+          "                            a course's exam: questions, and tasks checked on\n"
+          "                            its lab; scored, with a record in its notes\n"
           "  guide                     the beginner's guide, a note per chapter\n"
           "  dump                      everything, for debugging\n"
           "\n"
@@ -2810,6 +2813,74 @@ static int course_ask_trust(const Course *c)
     return 1;
 }
 
+/* cnotes course's quiz options. */
+static struct {
+    int quiz, practice, count, minutes;
+    unsigned long seed;
+    const char *exam;
+} QZ = { 0, 0, 0, -1, 0, NULL };
+
+/* --quiz: picks the exam (by --exam, or the only one, or by asking), and
+ * runs it on this terminal. The exit status. */
+static int course_quiz_run(const Course *c, const Settings *set)
+{
+    if (!c->nexams) {
+        fprintf(stderr, "cnotes: %s has no questions (questions/*.md)\n", c->title);
+        return 2;
+    }
+    int k = 0;
+    if (QZ.exam) {
+        k = course_find_exam(c, QZ.exam);
+        if (k < 0) {
+            fprintf(stderr, "cnotes: no single exam matches \"%s\"; there are:\n", QZ.exam);
+            for (size_t i = 0; i < c->nexams; i++)
+                fprintf(stderr, "  %s\n", c->exams[i].name);
+            return 2;
+        }
+    } else if (c->nexams > 1) {
+        if (!isatty(0)) {
+            fprintf(stderr, "cnotes: which exam? --exam NAME, one of:\n");
+            for (size_t i = 0; i < c->nexams; i++)
+                fprintf(stderr, "  %s\n", c->exams[i].name);
+            return 2;
+        }
+        printf("%s: which exam?\n\n", c->title);
+        for (size_t i = 0; i < c->nexams; i++) {
+            const CourseExam *e = &c->exams[i];
+            printf("  %zu) %s: %zu item%s", i + 1, e->name, e->nitems, e->nitems == 1 ? "" : "s");
+            if (e->ntasks)
+                printf(" (%zu on the lab)", e->ntasks);
+            if (e->count && (size_t)e->count < e->nitems)
+                printf(", %d per quiz", e->count);
+            if (e->minutes)
+                printf(", %d minutes", e->minutes);
+            printf("\n");
+        }
+        printf("\nNumber (Enter: 1): ");
+        fflush(stdout);
+        char line[32] = "";
+        if (!fgets(line, sizeof line, stdin))
+            return 1;
+        int n = atoi(line);
+        if (line[0] == '\n')
+            n = 1;
+        if (n < 1 || n > (int)c->nexams) {
+            fprintf(stderr, "cnotes: no exam %s", line);
+            return 2;
+        }
+        k = n - 1;
+    }
+    char *v = course_state_file(c, "vault");
+    if (v)
+        course_write_vault(c, v, 0);
+    QuizOpts o = { QZ.count, QZ.minutes, QZ.practice, QZ.seed, set->ssh_command,
+                   set->local_run, (set->protocols & (1 << PROTO_SSH)) != 0,
+                   isatty(0) && isatty(1), v };
+    int pct = course_quiz(c, &c->exams[k], &o, stdin, stdout);
+    free(v);
+    return pct < 0 ? 1 : 0;
+}
+
 /* cnotes course PATH: the course's vault and settings, as the tutorial's;
  * or --verify. -1: go on to the screen (settings in $CNOTES_CONFIG, *root
  * set, the pack's folder in dir); else the exit status. */
@@ -2833,12 +2904,23 @@ static int course_start(const char *path, int lesson, int restart, int verify,
     }
     if (verify) {
         int rc;
+        int k = QZ.exam ? course_find_exam(&c, QZ.exam) : -1;
         if (!(set->protocols & (1 << PROTO_SSH))) {
             fprintf(stderr, "cnotes: ssh is turned off (protocols): the checks need it\n");
             rc = 2;
+        } else if (QZ.exam && k < 0) {
+            fprintf(stderr, "cnotes: no single exam matches \"%s\"\n", QZ.exam);
+            rc = 2;
+        } else if (QZ.exam) {
+            rc = course_verify_exam(&c, &c.exams[k], set->ssh_command, set->local_run, stdout);
         } else {
             rc = course_verify(&c, set->ssh_command, lesson - 1, set->local_run, stdout);
         }
+        course_free(&c);
+        return rc;
+    }
+    if (QZ.quiz) {
+        int rc = course_quiz_run(&c, set);
         course_free(&c);
         return rc;
     }
@@ -3121,6 +3203,34 @@ int main(int argc, char **argv)
             check = 1;
         } else if (!strcmp(a, "--verify")) {
             verify = 1;
+        } else if (!strcmp(a, "--quiz")) {
+            QZ.quiz = 1;
+        } else if (!strcmp(a, "--practice")) {
+            QZ.quiz = QZ.practice = 1;
+        } else if (!strcmp(a, "--exam") || !strcmp(a, "--count") || !strcmp(a, "--minutes") ||
+                   !strcmp(a, "--seed")) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "cnotes: %s needs a value\n", a);
+                free(pos);
+                return 2;
+            }
+            const char *val = argv[++i];
+            char *end = NULL;
+            long n = strtol(val, &end, 10);
+            int num = end && !*end && *val && n >= 0;
+            if (!strcmp(a, "--exam")) {
+                QZ.exam = val;
+            } else if (!num || n > 100000) {
+                fprintf(stderr, "cnotes: %s needs a whole number\n", a);
+                free(pos);
+                return 2;
+            } else if (!strcmp(a, "--count")) {
+                QZ.count = (int)n;
+            } else if (!strcmp(a, "--minutes")) {
+                QZ.minutes = (int)n;
+            } else {
+                QZ.seed = (unsigned long)n;
+            }
         } else if (!strcmp(a, "--restart") || !strcmp(a, "--reset")) {
             restart = 1;
         } else if (!strcmp(a, "--lesson")) {
@@ -3240,7 +3350,9 @@ int main(int argc, char **argv)
     char course_dir[PATH_MAX] = "";
     if (is_course) {
         if (npos != 2) {
-            fprintf(stderr, "usage: cnotes course PATH [--lesson N] [--restart] [--verify]\n");
+            fprintf(stderr, "usage: cnotes course PATH [--lesson N] [--restart] [--verify]\n"
+                    "       cnotes course PATH --quiz|--practice [--exam NAME] [--count N]\n"
+                    "                          [--minutes N] [--seed N]\n");
             free(pos);
             return 2;
         }
@@ -3258,8 +3370,9 @@ int main(int argc, char **argv)
         }
         cmd = -1;
         tut = 2;
-    } else if (verify) {
-        fprintf(stderr, "cnotes: --verify is for cnotes course\n");
+    } else if (verify || QZ.quiz || QZ.exam || QZ.count || QZ.minutes >= 0 || QZ.seed) {
+        fprintf(stderr, "cnotes: --verify, --quiz, --practice, --exam, --count, --minutes and "
+                "--seed are for cnotes course\n");
         free(pos);
         return 2;
     }

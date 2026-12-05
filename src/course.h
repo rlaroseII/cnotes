@@ -43,6 +43,42 @@ typedef struct {
     size_t nsteps;
 } CourseLesson;
 
+/* A quiz's item (in questions/NN.md): a question with options to choose from,
+ * or a task done on the lab and checked there. */
+enum { ITEM_CHOICE, ITEM_TASK };
+#define COURSE_MAX_OPTIONS 8
+#define COURSE_MAX_ITEMS 400
+typedef struct {
+    int kind;               /* ITEM_* */
+    char *text;             /* what it asks: its heading and the Markdown under it */
+    StrVec options;         /* a question's options, in order */
+    unsigned correct;       /* a bit per right option (several: "choose two") */
+    char *explain;          /* the "> " lines: why, or NULL */
+    int local;              /* a task's check runs here */
+    char *host;             /* else on this host */
+    char *check;            /* a task's check */
+    char *solution;         /* how it is done, or NULL */
+    int sol_local;
+    char *sol_host;
+    size_t line;
+} CourseItem;
+
+typedef struct {
+    char *file;             /* "questions/01-management.md" */
+    char *name;             /* exam: */
+    int count;              /* items in one quiz (0: all) */
+    int minutes;            /* 0: no time limit */
+    int pass;               /* percent to pass, or 0 */
+    char *lab;              /* reset before it (tasks), or NULL */
+    char *host;             /* tasks' host unless they say */
+    char *reboot;           /* a host rebooted before the final grading, or NULL */
+    char *intro;            /* the text before the first item */
+    char *setup, *setup_host;
+    CourseItem *items;
+    size_t nitems;
+    size_t ntasks;
+} CourseExam;
+
 typedef struct {
     char *dir;              /* the pack's folder, absolute */
     char *name, *title;
@@ -53,6 +89,8 @@ typedef struct {
     char *start;            /* course.md without its frontmatter */
     CourseLesson *lessons;
     size_t nlessons;
+    CourseExam *exams;      /* questions/NN.md, in name order; may be none */
+    size_t nexams;
 } Course;
 
 /* Loads the pack in `dir`. 0, or -1 with what is wrong and where. */
@@ -132,9 +170,46 @@ void course_run_stop(CourseRun *r);
 /* Runs to the end: its exit status (-2 timed out, -1 could not run). */
 int course_run(char *const argv[], const char *cwd, const char *input, int secs, Buf *out);
 
+/* The exam whose name or file contains `name` (case ignored); -1 if none
+ * or more than one does. */
+int course_find_exam(const Course *c, const char *name);
+
+/* An interactive ssh to `host` (no command): ssh_command's words, -F, the
+ * host. */
+void course_shell_argv(const Course *c, const char *ssh_command, const char *host, StrVec *out);
+
+/* A script on host (or here, local) with check_shell, its output kept:
+ * its exit status (-2 timed out, -1 could not run). */
+int course_run_script(const Course *c, const char *ssh_command, int local, const char *host,
+                      const char *script, int secs, Buf *out);
+/* An exam's reset (lab:) and setup, saying what fails on out: 0 or -1. */
+int course_exam_start(const Course *c, const CourseExam *e, const char *ssh_command,
+                      int local_ok, FILE *out);
+
+/* A quiz (quiz.c). */
+typedef struct {
+    int count;              /* 0: the exam's */
+    int minutes;            /* -1: the exam's; 0: none */
+    int practice;           /* answers and checks shown as you go */
+    unsigned long seed;     /* 0: from the clock */
+    const char *ssh_command;
+    int local_ok, ssh_ok;   /* settings: local_run, ssh in protocols */
+    int interactive;        /* a terminal: s opens a shell */
+    const char *vault;      /* where its record goes (records/), or NULL */
+} QuizOpts;
+/* Runs exam e: reads answers from in, writes to out. Returns the score in
+ * percent (0-100), or -1 if it could not run. */
+int course_quiz(const Course *c, const CourseExam *e, const QuizOpts *o, FILE *in, FILE *out);
+
 /* --verify: lesson -1 for all. Writes the report to out; 0 when every check
  * passed after its solution. */
 int course_verify(const Course *c, const char *ssh_command, int lesson, int local_ok,
                   FILE *out);
+/* --verify --exam: exam e's tasks, each: the check (should fail), its
+ * solution, the check (must pass); its reset and setup first. Lessons
+ * with -1 for e verify every exam with tasks after the lessons. 0 when
+ * every check passed after its solution. */
+int course_verify_exam(const Course *c, const CourseExam *e, const char *ssh_command,
+                       int local_ok, FILE *out);
 
 #endif
