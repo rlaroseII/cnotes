@@ -2822,7 +2822,7 @@ static int course_start(const char *path, int lesson, int restart, int verify,
         fprintf(stderr, "cnotes: %s\n", err);
         return 2;
     }
-    if (lesson > (int)c.nlessons) {
+    if (lesson < 0 || lesson > (int)c.nlessons) {
         fprintf(stderr, "cnotes: --lesson needs a number from 1 to %zu\n", c.nlessons);
         course_free(&c);
         return 2;
@@ -3126,14 +3126,10 @@ int main(int argc, char **argv)
         } else if (!strcmp(a, "--lesson")) {
             char *end = NULL;
             long n = i + 1 < argc ? strtol(argv[i + 1], &end, 10) : 0;
-            if (n < 1 || n > COURSE_MAX_LESSONS || !end || *end) {
-                fprintf(stderr, "cnotes: --lesson needs a number from 1 to %d\n",
-                        tutorial_lessons());
-                free(pos);
-                return 2;
-            }
-            lesson = (int)n;
-            i++;
+            /* (checked once the command is known: the tutorial and each
+             * course have their own number of lessons) */
+            lesson = n < 1 || !end || *end ? -1 : n > 9999 ? 9999 : (int)n;
+            i += i + 1 < argc;
         } else if (!strcmp(a, "--all")) {
             all = 1;
         } else if (!strcmp(a, "--dry-run")) {
@@ -3267,7 +3263,7 @@ int main(int argc, char **argv)
         free(pos);
         return 2;
     }
-    if (lesson > tutorial_lessons() && !is_course) {
+    if ((lesson < 0 || lesson > tutorial_lessons()) && !is_course) {
         fprintf(stderr, "cnotes: --lesson needs a number from 1 to %d\n", tutorial_lessons());
         free(pos);
         return 2;

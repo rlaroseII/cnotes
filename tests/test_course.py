@@ -350,6 +350,13 @@ check("--verify --lesson: a solution that does not pass its check fails",
 r = subprocess.run([cnotes, "course", pack, "--lesson", "9"], env=env, capture_output=True,
                    text=True)
 check("--lesson past the course's end", r.returncode == 2 and "1 to 3" in r.stderr, r.stderr)
+r = subprocess.run([cnotes, "course", pack, "--lesson", "99"], env=env, capture_output=True,
+                   text=True)
+check("--lesson past 64: the course's count, not the tutorial's", r.returncode == 2 and
+      "1 to 3" in r.stderr and "39" not in r.stderr, r.stderr)
+r = subprocess.run([cnotes, "course", pack, "--lesson", "x"], env=env, capture_output=True,
+                   text=True)
+check("--lesson x", r.returncode == 2 and "1 to 3" in r.stderr, r.stderr)
 put("lessons/04-bad.md", "## A\n```check host=nowhere\ntrue\n```\n")
 r = subprocess.run([cnotes, "course", pack, "--verify"], env=env, capture_output=True, text=True)
 check("a pack with a mistake says where", r.returncode == 2 and
