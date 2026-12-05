@@ -34,6 +34,8 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   bundles), and builds their labs, shutting one down if memory is short.
   `--yes` takes the defaults; `--labs`, `--dir`, `--bundles`, `--no-up`,
   `--verify`.
+- In a course, the box says where a step is checked and that `$` opens a
+  shell there.
 
 ### Changed
 - The guide's cheat sheet has a table of the commands for the desk and the

@@ -2025,8 +2025,10 @@ static const char *saying(const App *a, char *buf, size_t n)
     const CourseStep *cs = cstep();
     if (cs && cs->kind != CHECK_NONE && !T.oops[0]) {
         const char *where = cs->kind == CHECK_LOCAL ? "this computer" : cs->host;
-        snprintf(buf, n, "%s (Checked on %s every few seconds%s%s.)", s->say, where,
-                 K.last[0] ? ": " : "", K.last);
+        const char *lab = tut_lab_host();
+        snprintf(buf, n, "%s (Checked on %s every few seconds%s%s.%s%s%s)", s->say, where,
+                 K.last[0] ? ": " : "", K.last, lab ? " `$` opens a shell on " : "",
+                 lab ? lab : "", lab ? "." : "");
         return buf;
     }
     if (T.oops[0]) {

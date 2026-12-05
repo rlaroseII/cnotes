@@ -249,6 +249,7 @@ check("the lesson's note has no checks, solutions or setup", "test -d" not in no
 keys("Enter")
 check("a step with no check waits for Enter", has("The lesson's note has more"), flat())
 keys("Enter")
+check("the box says how to get a shell there", has("opens a shell on server"), flat())
 check("a checked step says where it is checked", has("Checked on server every few seconds"),
       flat())
 check("and, before it is done, not yet", has("not yet", 10), flat())
