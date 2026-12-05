@@ -181,23 +181,23 @@ static void open_shell(const Course *c, const QuizOpts *o, const char *host, FIL
     fprintf(out, "--- back in the quiz ---\n");
 }
 
-/* The exam's reboot before the final grading: 1 when the host is back. */
-static int reboot_host(const Course *c, const CourseExam *e, const QuizOpts *o, FILE *out)
+/* Reboots HOST and waits for it: 1 when it is back. Used by the exam's
+ * reboot before grading and by --verify. */
+int course_reboot_host(const Course *c, const char *host, const char *ssh, FILE *out)
 {
     Buf b = {0};
     char boot[64] = "";
-    if (course_run_script(c, o->ssh_command, 0, e->reboot, COURSE_BOOT_ID, TASK_SECS, &b) == 0 &&
-        b.s)
+    if (course_run_script(c, ssh, 0, host, COURSE_BOOT_ID, TASK_SECS, &b) == 0 && b.s)
         snprintf(boot, sizeof boot, "%.*s", (int)strcspn(b.s, "\r\n"), b.s);
     buf_free(&b);
     char *back = course_rebooted_script(boot, NULL);
     if (!back) {
-        fprintf(out, "Could not read %s's boot id: it is graded as it is now.\n", e->reboot);
+        fprintf(out, "Could not read %s's boot id: it is graded as it is now.\n", host);
         return 0;
     }
-    fprintf(out, "Rebooting %s", e->reboot);
+    fprintf(out, "Rebooting %s", host);
     fflush(out);
-    course_run_script(c, o->ssh_command, 0, e->reboot, "systemctl reboot\n", TASK_SECS, &b);
+    course_run_script(c, ssh, 0, host, "systemctl reboot\n", TASK_SECS, &b);
     buf_free(&b);
     int ok = 0;
     time_t until = time(NULL) + REBOOT_WAIT;
@@ -205,7 +205,7 @@ static int reboot_host(const Course *c, const CourseExam *e, const QuizOpts *o, 
         sleep(5);
         fputc('.', out);
         fflush(out);
-        if (course_run_script(c, o->ssh_command, 0, e->reboot, back, TASK_SECS, &b) == 0) {
+        if (course_run_script(c, ssh, 0, host, back, TASK_SECS, &b) == 0) {
             buf_free(&b);
             ok = 1;
             break;
@@ -513,7 +513,7 @@ int course_quiz(const Course *c, const CourseExam *e, const QuizOpts *o, FILE *i
                     go = 0;
             }
             if (go && o->ssh_ok)
-                reboot_host(c, e, o, out);
+                course_reboot_host(c, e->reboot, o->ssh_command, out);
         }
         fprintf(out, "\nGrading the tasks on the lab...\n");
         fflush(out);

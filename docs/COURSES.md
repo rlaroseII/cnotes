@@ -200,4 +200,14 @@ solution reboots; cnotes waits up to 5 minutes for the host to come back.
 Exit 0 when every check passed after its solution. A check that passed
 before its solution is a warning: it may not be checking anything. Without
 `--lesson`, the exams' tasks are verified too (their reset and setup
-first); `--exam NAME` verifies one exam's tasks only.
+first); `--exam NAME` verifies one exam's tasks only. An exam with
+`reboot:` is verified the way it is graded: every task's check and
+solution, then the reboot, then every check again.
+
+## Installing the two courses
+
+`contrib/course-labs/install-labs.sh` (it also works on its own, outside
+this repository) checks the computer, builds and installs cnotes, gets
+ex200-practice and nginx-practice, from GitHub or from `*.bundle` files in
+~/Downloads, and runs each course's `lab/up`. Run again, it updates the
+courses and starts the machines. `--help` lists its options.

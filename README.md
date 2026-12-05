@@ -113,8 +113,13 @@ The practice vault holds the guide too, a note per chapter: `cnotes guide`.
 
 **Courses.** `cnotes course PATH` runs a course pack: lessons kept in their
 own folder, in the same box, whose steps are checked on real machines over
-ssh. [ex200-practice](https://github.com/rlaroseII/ex200-practice) is one:
-RHCSA practice on two virtual machines. Writing one: [docs/COURSES.md](docs/COURSES.md).
+ssh, with timed practice exams (`--quiz`) whose tasks are graded on the
+machines too. Two exist: [ex200-practice](https://github.com/rlaroseII/ex200-practice)
+(RHCSA, RHEL 10) and [nginx-practice](https://github.com/rlaroseII/nginx-practice)
+(F5 Certified Administrator, NGINX), each with its lab of two virtual
+machines on your own computer. `contrib/course-labs/install-labs.sh` sets
+up cnotes, both courses and their labs in one go, asking at each step.
+Writing one: [docs/COURSES.md](docs/COURSES.md).
 
 ## Install
 

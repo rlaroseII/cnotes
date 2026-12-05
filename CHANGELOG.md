@@ -26,7 +26,14 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   (`count:`), with a clock (`minutes:`), a pass mark (`pass:`), the lab
   reset and set up first, and a reboot before grading (`reboot:`). The
   score and a review of what was missed are kept in the course's notes.
-  `--verify --exam NAME` checks an exam's tasks against their solutions.
+  `--verify --exam NAME` checks an exam's tasks against their solutions;
+  an exam with `reboot:` is verified as it is graded, after the reboot.
+- `contrib/course-labs/install-labs.sh`: a guided installer for the
+  courses: checks the computer, builds and installs cnotes, gets
+  ex200-practice and nginx-practice (from GitHub, or from downloaded git
+  bundles), and builds their labs, shutting one down if memory is short.
+  `--yes` takes the defaults; `--labs`, `--dir`, `--bundles`, `--no-up`,
+  `--verify`.
 
 ### Changed
 - The guide's cheat sheet has a table of the commands for the desk and the

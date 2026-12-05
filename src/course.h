@@ -209,6 +209,9 @@ int course_verify(const Course *c, const char *ssh_command, int lesson, int loca
  * solution, the check (must pass); its reset and setup first. Lessons
  * with -1 for e verify every exam with tasks after the lessons. 0 when
  * every check passed after its solution. */
+/* Reboots HOST (systemctl reboot) and waits up to 5 minutes for it: 1 when
+ * it is back. */
+int course_reboot_host(const Course *c, const char *host, const char *ssh, FILE *out);
 int course_verify_exam(const Course *c, const CourseExam *e, const char *ssh_command,
                        int local_ok, FILE *out);
 

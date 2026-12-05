@@ -693,6 +693,11 @@ static int parse_exam(const Course *c, const char *rel, const char *text, Course
                     }
                     const char *on = fi.host[0] ? fi.host : (cur && cur->host) ? cur->host
                                      : e->host;
+                    if (fi.kind != 3 && !cur) {     /* (refused at the fence's opening) */
+                        free(script);
+                        rc = -1;
+                        break;
+                    }
                     if (fi.kind == 3) {
                         if (e->setup) {
                             fail(err, errlen, "%s:%zu: an exam has one setup", rel, fline);
@@ -1731,6 +1736,21 @@ int course_exam_start(const Course *c, const CourseExam *e, const char *ssh_comm
     return exam_start(c, e, ssh_command, local_ok, out);
 }
 
+static void final_check(const Course *c, const CourseItem *it, const char *ssh,
+                        const char *name, FILE *f, int *bad)
+{
+    Buf o = {0};
+    int st = run_script(c, ssh, it->local, it->host, it->check, CHECK_SECS, &o);
+    if (st == 0) {
+        fprintf(f, "    ok   %s\n", name);
+    } else {
+        fprintf(f, "    FAIL %s: its check exited %d after the solution\n", name, st);
+        show_out(f, &o);
+        (*bad)++;
+    }
+    buf_free(&o);
+}
+
 static void verify_exam(const Course *c, const CourseExam *e, const char *ssh, int local_ok,
                         FILE *f, int *checked, int *bad, int *warned)
 {
@@ -1739,6 +1759,11 @@ static void verify_exam(const Course *c, const CourseExam *e, const char *ssh, i
         (*bad)++;
         return;
     }
+    /* As the exam is graded: every solution first, then (if the exam says
+     * so) the reboot, then the checks. A failed solution's check is not run. */
+    char *done = xmalloc(e->nitems ? e->nitems : 1);
+    memset(done, 0, e->nitems ? e->nitems : 1);
+    int later = e->reboot != NULL;
     for (size_t k = 0; k < e->nitems; k++) {
         const CourseItem *it = &e->items[k];
         if (it->kind != ITEM_TASK)
@@ -1771,16 +1796,21 @@ static void verify_exam(const Course *c, const CourseExam *e, const char *ssh, i
             continue;
         }
         buf_free(&o);
-        st = run_script(c, ssh, it->local, it->host, it->check, CHECK_SECS, &o);
-        if (st == 0) {
-            fprintf(f, "    ok   %s\n", name);
-        } else {
-            fprintf(f, "    FAIL %s: its check exited %d after the solution\n", name, st);
-            show_out(f, &o);
-            (*bad)++;
-        }
-        buf_free(&o);
+        done[k] = 1;
+        if (!later)
+            final_check(c, it, ssh, name, f, bad);
     }
+    if (later) {
+        course_reboot_host(c, e->reboot, ssh, f);
+        for (size_t k = 0; k < e->nitems; k++) {
+            if (!done[k])
+                continue;
+            char name[80];
+            snprintf(name, sizeof name, "%s:%zu", e->file, e->items[k].line);
+            final_check(c, &e->items[k], ssh, name, f, bad);
+        }
+    }
+    free(done);
 }
 
 int course_verify(const Course *c, const char *ssh, int only, int local_ok, FILE *f)
