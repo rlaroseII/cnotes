@@ -1597,6 +1597,14 @@ static void course_help(App *a)
     const CourseStep *cs = cstep();
     if (!cs)
         return;
+    if (K.for_l != T.p.lesson || K.for_s != T.p.step) {    /* (a step just begun: its help) */
+        CourseHistory h;
+        course_history_load(&K.c, &h);
+        char *key = course_lesson_key(&K.c.lessons[T.p.lesson]);
+        K.help = course_step_help(&h, key, cs->heading);
+        free(key);
+        course_history_free(&h);
+    }
     const char *hint = course_step_hint(cs);
     unsigned want = !(K.help & 1u) && hint ? 1u : 3u;
     if (want == 3u && !cs->solution) {
@@ -1755,7 +1763,7 @@ static int course_tick(App *a)
             K.next = now + 5;
         } else {
             char why[200];
-            course_check_reason(o, why, sizeof why);
+            course_check_reason(o, cs->check, why, sizeof why);
             snprintf(K.last, sizeof K.last, "not yet%s%s", why[0] ? ": " : "", why);
             K.up = cs->kind == CHECK_LOCAL ? K.up : 1;
             K.next = now + 3;

@@ -134,6 +134,7 @@ Put the word `hello` in `%(s)s/web/index.html`.
 > echo writes a line.
 
 ```check
+# why: index.html does not say hello
 grep -x hello %(s)s/web/index.html
 ```
 
@@ -272,6 +273,8 @@ check("h, with no hint to give: the solution, in its note, opened",
       "mkdir -p" in open(sols).read() and "Solutions: Files and folders" in flat(), boxed())
 lab_run("mkdir -p %s/web" % labstate)
 check("done on the lab: the step goes on by itself", has("Put the word hello", 10), flat())
+check("a check's why, with the command that failed",
+      has("index.html does not say hello (", 10) and "did not pass)" in boxed(), boxed())
 keys("h")
 check("h: its hint (its reading), the solution not yet",
       has("Hint: echo writes a line.") and has("`h` again: the solution") or

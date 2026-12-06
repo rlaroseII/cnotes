@@ -2989,17 +2989,28 @@ static void test_course(void)
         CHECK(!strncmp(tr, "PS4='+ '\nset -x\n", 16) && strstr(tr, "test -f /x"), "traced");
         free(tr);
         course_check_reason("+ systemctl is-active -q nginx\n+ systemctl is-enabled -q nginx\n",
-                            why, sizeof why);
+                            NULL, why, sizeof why);
         CHECK(!strcmp(why, "`systemctl is-enabled -q nginx` did not pass"), "reason: %s", why);
-        course_check_reason("++ vgs -o x\n+ '[' 16.00m = 32.00m ']'\n", why, sizeof why);
+        course_check_reason("++ vgs -o x\n+ '[' 16.00m = 32.00m ']'\n", NULL, why, sizeof why);
         CHECK(!strcmp(why, "`[ 16.00m = 32.00m ]` did not pass"), "reason, a test: %s", why);
-        course_check_reason("+ curl -s x\ncurl: (7) Failed to connect\n+ exit 1\n", why,
+        course_check_reason("+ curl -s x\ncurl: (7) Failed to connect\n+ exit 1\n",
+                            "# why: lb does not answer\ncurl x\n", why, sizeof why);
+        CHECK(!strcmp(why, "lb does not answer (`curl -s x` did not pass)"),
+              "reason: its why before what it printed: %s", why);
+        course_check_reason("+ curl -s x\ncurl: (7) Failed to connect\n+ exit 1\n", NULL, why,
                             sizeof why);
         CHECK(!strcmp(why, "curl: (7) Failed to connect"), "reason: what it said: %s", why);
-        course_check_reason("+ grep `x` y\n", why, sizeof why);
+        course_check_reason("+ grep `x` y\n", NULL, why, sizeof why);
         CHECK(!strcmp(why, "`grep 'x' y` did not pass"), "reason: no backticks inside: %s", why);
-        course_check_reason("", why, sizeof why);
+        course_check_reason("", NULL, why, sizeof why);
         CHECK(!why[0], "no reason");
+        course_check_reason("+ systemctl is-active -q nginx\n",
+                            "  # why: nginx is not running and enabled\nsystemctl is-active -q nginx\n",
+                            why, sizeof why);
+        CHECK(!strcmp(why, "nginx is not running and enabled (`systemctl is-active -q nginx` did "
+                      "not pass)"), "reason: its why, and the command: %s", why);
+        course_check_reason("", "# why: not done yet\nfalse\n", why, sizeof why);
+        CHECK(!strcmp(why, "not done yet"), "reason: its why alone: %s", why);
         char *un = course_untraced("+ a\nsaid this\n++ b\n+\n");
         CHECK(!strcmp(un, "said this\n"), "untraced: [%s]", un);
         free(un);

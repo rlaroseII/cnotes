@@ -143,10 +143,11 @@ char *course_rebooted_script(const char *boot, const char *check);
 char *course_traced(const char *script);
 /* A traced check's output without its trace. Caller frees. */
 char *course_untraced(const char *out);
-/* Why a traced check did not pass, in a line: the last line it printed
- * itself, else the last command it ran ("`systemctl is-enabled nginx` did
- * not pass"); "" if neither. */
-void course_check_reason(const char *out, char *buf, size_t n);
+/* Why a traced check did not pass, in a line: its "# why: ..." line, if it
+ * has one, with the last command it ran ("nginx is not enabled (`systemctl
+ * is-enabled nginx` did not pass)"); else the last line it printed itself;
+ * else the command alone; "" if none. */
+void course_check_reason(const char *out, const char *check, char *buf, size_t n);
 
 /* The script that prints the boot id. */
 extern const char COURSE_BOOT_ID[];

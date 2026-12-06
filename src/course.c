@@ -1316,7 +1316,28 @@ char *course_untraced(const char *out)
     return r ? r : xstrdup("");
 }
 
-void course_check_reason(const char *out, char *buf, size_t n)
+/* The check's "# why: ..." line, or NULL: what it means when it fails. */
+static const char *why_line(const char *check, size_t *len)
+{
+    for (const char *p = check ? check : ""; *p;) {
+        const char *e = strchr(p, '\n');
+        size_t l = e ? (size_t)(e - p) : strlen(p);
+        const char *q = p;
+        while (q < p + l && (*q == ' ' || *q == '\t'))
+            q++;
+        if ((size_t)(p + l - q) > 7 && !strncmp(q, "# why:", 6)) {
+            q += 6;
+            while (q < p + l && *q == ' ')
+                q++;
+            *len = (size_t)(p + l - q);
+            return *len ? q : NULL;
+        }
+        p = e ? e + 1 : p + l;
+    }
+    return NULL;
+}
+
+void course_check_reason(const char *out, const char *check, char *buf, size_t n)
 {
     const char *own = NULL, *cmd = NULL;
     size_t ownlen = 0, cmdlen = 0;
@@ -1339,13 +1360,20 @@ void course_check_reason(const char *out, char *buf, size_t n)
         }
         p = e ? e + 1 : p + strlen(p);
     }
+    size_t wl = 0;
+    const char *why = why_line(check, &wl);
+    size_t most = why ? 60 : 110;           /* (the command, beside a why: shorter) */
     Buf b = {0};
-    if (own) {
+    if (own && !why) {                      /* (a why says it better than stray output) */
         buf_add(&b, own, ownlen);
     } else if (cmd) {
+        if (why) {
+            buf_add(&b, why, wl);
+            buf_adds(&b, " (");
+        }
         buf_adds(&b, "`");
         size_t shown = 0;
-        for (size_t i = 0; i < cmdlen && shown < 110; shown++) {
+        for (size_t i = 0; i < cmdlen && shown < most; shown++) {
             /* (bash quotes test's brackets in a trace: '[' x = y ']') */
             if (i + 3 <= cmdlen && (!strncmp(cmd + i, "'['", 3) || !strncmp(cmd + i, "']'", 3))) {
                 buf_add(&b, cmd + i + 1, 1);
@@ -1354,10 +1382,12 @@ void course_check_reason(const char *out, char *buf, size_t n)
                 buf_add(&b, cmd[i] == '`' ? "'" : cmd + i, 1);
                 i++;
             }
-            if (shown == 109 && i < cmdlen)
+            if (shown == most - 1 && i < cmdlen)
                 buf_adds(&b, "...");
         }
-        buf_adds(&b, "` did not pass");
+        buf_adds(&b, why ? "` did not pass)" : "` did not pass");
+    } else if (why) {
+        buf_add(&b, why, wl);
     }
     char *r = buf_take(&b);
     snprintf(buf, n, "%s", r ? r : "");

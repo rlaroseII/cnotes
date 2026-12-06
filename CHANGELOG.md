@@ -45,8 +45,9 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
     lines), then its solution, in the lesson's Solutions note. A lesson's
     Solutions note is no longer in the list before it is asked for or the
     lesson is done.
-  - The box says why a check does not pass: the check's own last line, else
-    the command that failed (checks run traced).
+  - The box says why a check does not pass: the check's `# why:` line, in
+    plain words, with the command that failed; else its own last line, else
+    the command alone (checks run traced).
   - The box's foot: `h hint`, and whether the lesson's host answered.
     `Ctrl-T r` says it resets the lab.
   - `--progress`: readiness by section, weakest first, from a history of

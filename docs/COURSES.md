@@ -99,11 +99,19 @@ Reboot server: `systemctl reboot`.
 
 ### Stuck: `h`, and why a check does not pass
 
-While a step is checked, the box says why it is not done yet: the last
-line its check printed, if it prints one (`echo "nginx runs, but is not
-enabled at boot"; exit 1`), else the command in it that did not pass
-(cnotes runs checks with `set -x` to see which). A check that says what is
-wrong in its own words teaches more; the command is the fallback.
+While a step is checked, the box says why it is not done yet. A check
+can say it in plain words, with a comment line anywhere in it:
+
+```check
+# why: nginx is not both running and enabled at boot
+systemctl is-active -q nginx && systemctl is-enabled -q nginx
+```
+
+The box then shows "not yet: nginx is not both running and enabled at boot
+(`systemctl is-enabled -q nginx` did not pass)": the words, and the
+command in it that failed (cnotes runs checks with `set -x` to see which).
+Without a `# why:` line it shows the last line the check printed, if it
+printed one, else the command alone. Quiz tasks take a `# why:` line too.
 
 `h` shows the step's hint, and `h` again its solution, in the lesson's
 `Solutions/` note, which opens beside. Both are kept in the course's

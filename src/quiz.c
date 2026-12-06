@@ -141,7 +141,7 @@ static int run_check(const Course *c, const CourseItem *it, const QuizOpts *o, c
     } else if (st == -2) {
         snprintf(why, whylen, "the check took too long");
     } else {
-        course_check_reason(out.s, why, whylen);    /* (what it said, else what failed) */
+        course_check_reason(out.s, it->check, why, whylen);    /* (what it said, else what failed) */
     }
     buf_free(&out);
     return st == 0;
