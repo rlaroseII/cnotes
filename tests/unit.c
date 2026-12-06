@@ -3269,7 +3269,8 @@ static void test_quiz(void)
              "---\nexam: Second exam\n---\n"
              "## Pick two\n* [x] a\n* [ ] b\n* [X] c\n\n"
              "## Do it\nOn app.\n\n```check host=app\ntest -d /y\n```\n\n```solution host=app\nmkdir /y\n```\n"
-             "## Here\n```check local\ntrue\n```\n");
+             "## Here\n```check local\ntrue\n```\n"
+             "## There\n```check host=app\ntrue\n```\n```solution\ntrue\n```\n");
     Course c;
     char err[400] = "";
     int rc = course_load(pack, &c, err, sizeof err);
@@ -3291,8 +3292,11 @@ static void test_quiz(void)
         CHECK(it->explain && !strcmp(it->explain, "Because it divides.\n\nA second paragraph."),
               "its explanation: [%s]", it->explain ? it->explain : "");
         const CourseExam *e2 = &c.exams[1];
-        CHECK(e2->nitems == 3 && e2->ntasks == 2 && e2->count == 0 && e2->minutes == 0,
-              "second exam: 3 items, 2 tasks");
+        CHECK(e2->nitems == 4 && e2->ntasks == 3 && e2->count == 0 && e2->minutes == 0,
+              "second exam: 4 items, 3 tasks");
+        CHECK(!strcmp(e2->items[3].host, "app") && !strcmp(e2->items[3].sol_host, "lb"),
+              "a solution runs on the exam's host, not its check's: %s",
+              e2->items[3].sol_host ? e2->items[3].sol_host : "(none)");
         CHECK(e2->items[0].correct == 5u, "choose two: a and c (* and X)");
         CHECK(e2->items[1].kind == ITEM_TASK && !strcmp(e2->items[1].host, "app") &&
               !strcmp(e2->items[1].sol_host, "app") && !strcmp(e2->items[1].check, "test -d /y\n"),

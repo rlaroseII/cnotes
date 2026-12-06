@@ -2930,6 +2930,7 @@ static int course_start(const char *path, int lesson, int restart, int verify,
         return 1;
     }
     if (verify) {
+        setvbuf(stdout, NULL, _IOLBF, 0);   /* (each line as it comes, through tee too) */
         int rc;
         int k = QZ.exam ? course_find_exam(&c, QZ.exam) : -1;
         if (!(set->protocols & (1 << PROTO_SSH))) {

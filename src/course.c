@@ -721,8 +721,9 @@ static int parse_exam(const Course *c, const char *rel, const char *text, Course
                         rc = -1;
                         break;
                     }
-                    const char *on = fi.host[0] ? fi.host : (cur && cur->host) ? cur->host
-                                     : e->host;
+                    /* (a check or solution runs on the exam's host unless it names
+                     * one: a solution does not follow its check's host=) */
+                    const char *on = fi.host[0] ? fi.host : e->host;
                     if (fi.kind != 3 && !cur) {     /* (refused at the fence's opening) */
                         free(script);
                         rc = -1;

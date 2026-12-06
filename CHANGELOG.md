@@ -36,6 +36,13 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   `--verify`.
 - In a course, the box says where a step is checked and that `$` opens a
   shell there.
+- Fixed: in a quiz's task, a solution with no `host=` ran on its check's
+  host (`check host=app`) instead of the exam's, so on a real lab the
+  exam's `--verify` ran solutions on the wrong machine. It now runs on the
+  exam's host, like a lesson's.
+- `--verify` prints each line as it goes, through a pipe too (`| tee`).
+- The box's foot names the machine the check runs on when it does not
+  answer, not always the lesson's.
 - Pasting is text, not keys: cnotes turns on bracketed paste, so a paste
   into a prompt (`:`, `/`, a new note's name) is typed there, and a paste
   anywhere else is set aside with a word, instead of its letters running

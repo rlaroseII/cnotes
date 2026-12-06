@@ -1707,6 +1707,7 @@ static int course_tick(App *a)
         K.last[0] = '\0';
         K.for_l = T.p.lesson;
         K.for_s = T.p.step;
+        K.up = -1;                          /* (its check may run elsewhere) */
         CourseHistory h;
         course_history_load(&K.c, &h);
         char *key = course_lesson_key(&K.c.lessons[T.p.lesson]);
@@ -2738,8 +2739,10 @@ void tut_draw(App *a, int *cy, int *cx)
         const char *lab = tut_lab_host();
         const CourseStep *cs = cstep();
         char up[80] = "";
-        if (lab && K.up >= 0)
-            snprintf(up, sizeof up, "%s %s \xC2\xB7 ", lab, K.up ? "up" : "not answering");
+        /* (the machine the check runs on, which may not be the lesson's) */
+        const char *on = cs && cs->kind != CHECK_LOCAL && cs->kind != CHECK_NONE ? cs->host : lab;
+        if (on && K.up >= 0)
+            snprintf(up, sizeof up, "%s %s \xC2\xB7 ", on, K.up ? "up" : "not answering");
         snprintf(footb, sizeof footb, " %s%sCtrl-T lessons ",
                  cs && cs->kind != CHECK_NONE && !K.passed ? "h hint \xC2\xB7 " : "", up);
         foot = footb;
