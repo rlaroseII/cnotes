@@ -41,6 +41,8 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   exam's `--verify` ran solutions on the wrong machine. It now runs on the
   exam's host, like a lesson's.
 - `--verify` prints each line as it goes, through a pipe too (`| tee`).
+- An exam's reboot before grading waits for the boot to finish, not only
+  for ssh: a check right after it could find firewalld still starting.
 - The box's foot names the machine the check runs on when it does not
   answer, not always the lesson's.
 - Pasting is text, not keys: cnotes turns on bracketed paste, so a paste

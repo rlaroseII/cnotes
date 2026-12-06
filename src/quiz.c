@@ -209,6 +209,13 @@ int course_reboot_host(const Course *c, const char *host, const char *ssh, FILE 
         if (course_run_script(c, ssh, 0, host, back, TASK_SECS, &b) == 0) {
             buf_free(&b);
             ok = 1;
+            /* ssh answers before the boot is over: wait for the rest (its
+             * firewall above all), or a check could find a service still
+             * starting ("degraded" is over too) */
+            course_run_script(c, ssh, 0, host,
+                              "timeout 150 systemctl is-system-running --wait >/dev/null 2>&1\n"
+                              "exit 0\n", 160, &b);
+            buf_free(&b);
             break;
         }
         buf_free(&b);
