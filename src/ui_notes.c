@@ -21,9 +21,11 @@ int g_mouse;                     /* the UI asked for the mouse */
 
 void mouse_drags(int on)
 {
-    if (!g_mouse)
-        return;
-    fputs(on ? "\033[?1002h" : "\033[?1002l", stdout);
+    /* (bracketed paste too: a paste is text, not keys that run commands; off
+     * while the terminal is handed to something else) */
+    fputs(on ? "\033[?2004h" : "\033[?2004l", stdout);
+    if (g_mouse)
+        fputs(on ? "\033[?1002h" : "\033[?1002l", stdout);
     fflush(stdout);
 }
 

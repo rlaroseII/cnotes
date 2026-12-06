@@ -259,6 +259,13 @@ check("with why: the command that did not pass", has("did not pass", 10) and
       "test -d" in boxed(), boxed())
 check("the box's foot: h hint, and the host answering", has("h hint") and has("server up"),
       boxed())
+tm("send-keys", "-t", "s:0.0", "-l", "--", "\x1b[200~curl http://lb/ should get the page\x1b[201~")
+check("a paste in the list is not keys: nothing runs, and it says so",
+      has("a paste is not keys here") and not os.path.exists(sols), boxed())
+keys(":")
+tm("send-keys", "-t", "s:0.0", "-l", "--", "\x1b[200~pasted words\x1b[201~")
+check("a paste in a prompt is text", has(":pasted words"), boxed())
+keys("Escape")
 keys("h")
 check("h, with no hint to give: the solution, in its note, opened",
       has("Its solution is in the Solutions note") and os.path.exists(sols) and

@@ -207,7 +207,11 @@ static void screen_start(const App *a)
         g_mouse = 1;
         refresh();
         mouse_drags(1);
+    } else {
+        mouse_drags(1);                     /* (bracketed paste alone) */
     }
+    define_key("\033[200~", KEY_PASTE_BEGIN);
+    define_key("\033[201~", KEY_PASTE_END);
     const char *nc = getenv("NO_COLOR");    /* no-color.org: a choice in the */
     g_theme = set->theme_chosen ? set->theme  /* settings wins over it */
             : nc && *nc ? THEME_MONO : THEME_DEFAULT;
@@ -337,6 +341,35 @@ static int dispatch_key(App *a, int ch)
     return 1;
 }
 
+/* A paste (bracketed: the terminal marks it): into a prompt as text, a
+ * line; anywhere else it is set aside, so pasted words do not run as keys
+ * (a pasted "http://lb/" in the list would be h, t, t, p, :...). */
+static void paste(App *a)
+{
+    char buf[4096];
+    size_t n = 0;
+    timeout(500);
+    for (int ch; (ch = getch()) != ERR && ch != KEY_PASTE_END;)
+        if (n < sizeof buf - 1 && ch >= 0 && ch < 256)
+            buf[n++] = (char)ch;
+    buf[n] = '\0';
+    int prompt = a->mode == MODE_SEARCH || a->mode == MODE_NEW || a->mode == MODE_RENAME ||
+                 a->mode == MODE_GOTO;
+    if (!prompt) {
+        snprintf(a->msg, sizeof a->msg, "a paste is not keys here: `:` or `/` first to paste "
+                 "into a line");
+        return;
+    }
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)buf[i];
+        if (c == '\n' || c == '\r' || c == '\t')
+            c = ' ';
+        if (c < 32 || c == 127)
+            continue;
+        dispatch_key(a, c);
+    }
+}
+
 int tui_run(const char *root, const Settings *set)
 {
     setlocale(LC_ALL, "");
@@ -384,6 +417,12 @@ int tui_run(const char *root, const Settings *set)
         if (ch == ERR && tut_idle(&a))
             dirty = 1;                      /* (a step done in another window) */
         if (ch == KEY_RESIZE || ch == ERR)
+            continue;
+        if (ch == KEY_PASTE_BEGIN) {        /* a paste: text, never keys */
+            paste(&a);
+            continue;
+        }
+        if (ch == KEY_PASTE_END)
             continue;
         if (ch != KEY_MOUSE)                /* letters are not logged: they may be */
             cn_log("key %s", ch >= 32 && ch < 127 ? "(a letter)" : keyname(ch));   /* a search */

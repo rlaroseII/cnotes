@@ -27,6 +27,10 @@
 #include "vault.h"
 
 enum { FOCUS_LIST, FOCUS_PREVIEW, FOCUS_BACK, FOCUS_LINKS, FOCUS_COUNT };
+/* Bracketed paste (the terminal marks a paste: ESC [200~ ... ESC [201~). */
+#define KEY_PASTE_BEGIN (KEY_MAX + 1)
+#define KEY_PASTE_END   (KEY_MAX + 2)
+
 enum { MODE_NORMAL, MODE_SEARCH, MODE_NEW, MODE_RENAME, MODE_PICK, MODE_SWITCH,
        MODE_HELP, MODE_DELETE, MODE_AGENDA, MODE_GOTO, MODE_RUN, MODE_MENU, MODE_RUNBOOK };
 

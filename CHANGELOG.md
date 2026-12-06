@@ -36,6 +36,10 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   `--verify`.
 - In a course, the box says where a step is checked and that `$` opens a
   shell there.
+- Pasting is text, not keys: cnotes turns on bracketed paste, so a paste
+  into a prompt (`:`, `/`, a new note's name) is typed there, and a paste
+  anywhere else is set aside with a word, instead of its letters running
+  as commands.
 - Courses, for certification practice:
   - `h` in a lesson: the step's hint (a ```hint block, else its `> `
     lines), then its solution, in the lesson's Solutions note. A lesson's
