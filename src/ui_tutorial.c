@@ -1209,8 +1209,11 @@ static struct {
     int for_l, for_s;       /* the step the rest is about */
     int passed;
     time_t next;            /* when to check again */
-    char last[200];         /* what the last check said, if it did not pass */
-} K = { .for_l = -1, .run = { .pid = -1, .fd = -1 } };
+    char last[260];         /* what the last check said, if it did not pass */
+    unsigned help;          /* help shown for this step: 1 its hint, 3 its solution too */
+    int up;                 /* its host answered the last check: 1, did not: 0, not known: -1 */
+    int dirty;              /* the course's notes to write again (a lesson done) */
+} K = { .for_l = -1, .up = -1, .run = { .pid = -1, .fd = -1 } };
 
 static const char *own(char *s)
 {
@@ -1573,6 +1576,46 @@ static void course_prepare(App *a, const CourseLesson *cl)
     sv_free(&setup);
 }
 
+/* The course's notes written again (solutions as far as they are shown),
+ * the list reloaded, `sel` (a note's rel, without .md) selected if given. */
+static void course_notes(App *a, const char *sel)
+{
+    course_write_vault(&K.c, a->root, 0);
+    const Note *n = current(a);
+    char keep[600];
+    snprintf(keep, sizeof keep, "%s", n ? n->rel : "");
+    reload(a, keep[0] ? keep : NULL);
+    long idx;
+    if (sel && (idx = vault_find_rel(&a->vault, sel)) >= 0)
+        select_note(a, (size_t)idx);
+}
+
+/* `h`: the step's hint, then its solution, in the lesson's Solutions note
+ * (opened); kept in the history, so the record says it. */
+static void course_help(App *a)
+{
+    const CourseStep *cs = cstep();
+    if (!cs)
+        return;
+    const char *hint = course_step_hint(cs);
+    unsigned want = !(K.help & 1u) && hint ? 1u : 3u;
+    if (want == 3u && !cs->solution) {
+        snprintf(T.oops, sizeof T.oops, "This step has %s.", hint ? "no solution to show: "
+                 "only its hint" : "no hint or solution to show");
+        return;
+    }
+    if ((K.help & want) == want)
+        return;
+    K.help |= want;
+    char *key = course_lesson_key(&K.c.lessons[T.p.lesson]);
+    course_history_add(&K.c, "help", key, cs->heading, want == 3u ? "solution" : "hint");
+    free(key);
+    char *rel = course_note_rel(&K.c, (size_t)T.p.lesson, "Solutions");
+    rel[strlen(rel) - 3] = '\0';
+    course_notes(a, rel);
+    free(rel);
+}
+
 /* What a check printed, kept in the lesson's record. */
 static void course_record(App *a, const CourseStep *cs, const char *out)
 {
@@ -1597,6 +1640,7 @@ static void course_record(App *a, const CourseStep *cs, const char *out)
     buf_adds(&b, when);
     buf_adds(&b, " \xC2\xB7 ");
     buf_adds(&b, cs->heading);
+    buf_adds(&b, (K.help & 2u) ? " (from the solution)" : K.help ? " (with a hint)" : "");
     buf_adds(&b, "\n\n");
     if (out && *out) {
         buf_adds(&b, "```\n");
@@ -1655,6 +1699,12 @@ static int course_tick(App *a)
         K.last[0] = '\0';
         K.for_l = T.p.lesson;
         K.for_s = T.p.step;
+        CourseHistory h;
+        course_history_load(&K.c, &h);
+        char *key = course_lesson_key(&K.c.lessons[T.p.lesson]);
+        K.help = course_step_help(&h, key, cs->heading);
+        free(key);
+        course_history_free(&h);
     }
     if (K.passed)
         return 0;
@@ -1676,25 +1726,38 @@ static int course_tick(App *a)
                 snprintf(K.boot, sizeof K.boot, "%.36s", first);   /* (checked: <= 36) */
                 save();
                 K.next = now;
+                K.up = 1;
             } else {
+                K.up = 0;
                 snprintf(K.last, sizeof K.last, "%s does not answer yet%s%s", cs->host,
                          first[0] ? ": " : "", first);
                 K.next = now + 5;
             }
         } else if (st == 0) {
             K.passed = 1;
-            course_record(a, cs, o);
+            K.up = 1;
+            char *shown = course_untraced(o);
+            course_record(a, cs, shown);
+            free(shown);
+            char *key = course_lesson_key(&K.c.lessons[T.p.lesson]);
+            course_history_add(&K.c, "step", key, cs->heading,
+                               (K.help & 2u) ? "solution" : K.help ? "hint" : "alone");
+            free(key);
             if (cs->kind == CHECK_REBOOTED)
                 K.boot[0] = '\0';
         } else if (st == 255 && cs->kind != CHECK_LOCAL) {
             snprintf(K.last, sizeof K.last, "%s does not answer%s%s", cs->host,
                      first[0] ? ": " : "", first);
+            K.up = 0;
             K.next = now + 5;
         } else if (st == -2) {
             snprintf(K.last, sizeof K.last, "the check took too long");
             K.next = now + 5;
         } else {
-            snprintf(K.last, sizeof K.last, "not yet");
+            char why[200];
+            course_check_reason(o, why, sizeof why);
+            snprintf(K.last, sizeof K.last, "not yet%s%s", why[0] ? ": " : "", why);
+            K.up = cs->kind == CHECK_LOCAL ? K.up : 1;
             K.next = now + 3;
         }
         buf_free(&K.run.out);
@@ -1718,9 +1781,11 @@ static int course_tick(App *a)
         script = xstrdup(COURSE_BOOT_ID);
         K.reading_boot = 1;
     } else if (cs->kind == CHECK_REBOOTED) {
-        script = course_rebooted_script(K.boot, cs->check);
+        char *r = course_rebooted_script(K.boot, cs->check);
+        script = r ? course_traced(r) : NULL;
+        free(r);
     } else {
-        script = xstrdup(cs->check);
+        script = course_traced(cs->check);
     }
     StrVec argv = {0};
     if (local)
@@ -1832,8 +1897,10 @@ static void advance(void)
     if (T.p.step < l->nsteps)
         T.p.step++;
     K.boot[0] = '\0';
-    if (T.p.step >= l->nsteps)
+    if (T.p.step >= l->nsteps) {
         T.p.done |= 1ull << T.p.lesson;
+        K.dirty = K.on;
+    }
     save();
 }
 
@@ -2026,6 +2093,17 @@ static const char *saying(const App *a, char *buf, size_t n)
     if (cs && cs->kind != CHECK_NONE && !T.oops[0]) {
         const char *where = cs->kind == CHECK_LOCAL ? "this computer" : cs->host;
         const char *lab = tut_lab_host();
+        const char *hint = course_step_hint(cs);
+        if (K.help) {
+            char sol[120];
+            snprintf(sol, sizeof sol, "%s", (K.help & 2u) ? "Its solution is in the Solutions "
+                     "note, open beside." : cs->solution ? "`h` again: the solution." : "");
+            snprintf(buf, n, "%s %s%.220s%s %s (On %s%s%s.)", s->say,
+                     (K.help & 2u) || !hint ? "" : "Hint: ", (K.help & 2u) || !hint ? "" : hint,
+                     (K.help & 2u) || !hint ? "" : (strlen(hint) > 220 ? "..." : ""), sol, where,
+                     K.last[0] ? ": " : "", K.last);
+            return buf;
+        }
         snprintf(buf, n, "%s (Checked on %s every few seconds%s%s.%s%s%s)", s->say, where,
                  K.last[0] ? ": " : "", K.last, lab ? " `$` opens a shell on " : "",
                  lab ? lab : "", lab ? "." : "");
@@ -2097,6 +2175,11 @@ static void key_menu_t(App *a, int ch)
         break;
     case 'n':                               /* this step: on to the next */
         T.menu = 0;
+        if (K.on && cstep() && !K.passed) {
+            char *key = course_lesson_key(&K.c.lessons[T.p.lesson]);
+            course_history_add(&K.c, "skip", key, cstep()->heading, NULL);
+            free(key);
+        }
         if (T.p.lesson < NL && T.p.step < LS[T.p.lesson].nsteps)
             advance();
         else
@@ -2168,6 +2251,11 @@ int tut_key(App *a, int ch)
     }
     if (T.missing && ch == 'i' && a->set->install_offers && a->mode == MODE_NORMAL) {
         install_needs();
+        return 1;
+    }
+    if (K.on && ch == 'h' && a->mode == MODE_NORMAL && card() == CARD_NONE && cstep() &&
+        cstep()->kind != CHECK_NONE && !K.passed) {
+        course_help(a);
         return 1;
     }
     if ((ch == '\n' || ch == KEY_ENTER) && a->mode == MODE_NORMAL && waits_for_enter()) {
@@ -2295,8 +2383,13 @@ void tut_after(App *a, int ch)
 int tut_idle(App *a)
 {
     int changed = 0;
+    if (K.on && K.dirty) {                  /* (a lesson done: its solutions, all) */
+        K.dirty = 0;
+        course_notes(a, NULL);
+        changed = 1;
+    }
     if (K.on && T.on && !T.menu && !T.leaving && card() == CARD_NONE)
-        changed = course_tick(a);
+        changed |= course_tick(a);
     const Step *s = step_now();
     if (!s || s->before != 2 || card() != CARD_NONE || T.menu || T.leaving)
         return changed;
@@ -2476,7 +2569,7 @@ static void draw_menu_t(int rows, int cols)
     }
     attron(A_DIM);
     put(y + h - 2, x + 2, w - 4, K.on
-        ? "Enter go \xC2\xB7 n next step \xC2\xB7 s skip \xC2\xB7 r again \xC2\xB7 x close"
+        ? "Enter go \xC2\xB7 n next step \xC2\xB7 s skip \xC2\xB7 r reset the lab, again \xC2\xB7 x close"
         : "Enter go \xC2\xB7 n next step \xC2\xB7 s skip \xC2\xB7 r again \xC2\xB7 "
           "p playground \xC2\xB7 x close");
     attroff(A_DIM);
@@ -2631,7 +2724,18 @@ void tut_draw(App *a, int *cy, int *cx)
         }
         addstr(" ");
     }
+    char footb[120];
     const char *foot = " Ctrl-T lessons ";
+    if (K.on && T.p.lesson < NL) {
+        const char *lab = tut_lab_host();
+        const CourseStep *cs = cstep();
+        char up[80] = "";
+        if (lab && K.up >= 0)
+            snprintf(up, sizeof up, "%s %s \xC2\xB7 ", lab, K.up ? "up" : "not answering");
+        snprintf(footb, sizeof footb, " %s%sCtrl-T lessons ",
+                 cs && cs->kind != CHECK_NONE && !K.passed ? "h hint \xC2\xB7 " : "", up);
+        foot = footb;
+    }
     if ((int)strlen(foot) + 4 < cols) {
         attron(A_DIM);
         mvaddstr(y + h - 1, cols - (int)strlen(foot) - 2, foot);

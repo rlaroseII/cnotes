@@ -36,6 +36,20 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   `--verify`.
 - In a course, the box says where a step is checked and that `$` opens a
   shell there.
+- Courses, for certification practice:
+  - `h` in a lesson: the step's hint (a ```hint block, else its `> `
+    lines), then its solution, in the lesson's Solutions note. A lesson's
+    Solutions note is no longer in the list before it is asked for or the
+    lesson is done.
+  - The box says why a check does not pass: the check's own last line, else
+    the command that failed (checks run traced).
+  - The box's foot: `h hint`, and whether the lesson's host answered.
+    `Ctrl-T r` says it resets the lab.
+  - `--progress`: readiness by section, weakest first, from a history of
+    steps (alone, with a hint, from the solution, skipped) and timed scores.
+  - `--review`: the questions missed, until each is right twice in a row.
+  - Timed exams show the time left at every prompt and warn at 30 and 10
+    minutes left.
 - A course's notes say where the work is done and give the ssh command for
   each machine (Start here, each lesson, hosts/). A lesson or solution note
   you have not edited follows the course when it changes; one you have

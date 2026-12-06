@@ -89,11 +89,48 @@ Reboot server: `systemctl reboot`.
   (or `setup host=NAME`) after the reset, before the lesson starts. It
   puts the machine in the lesson's starting state: a volume to grow, a
   service broken on purpose. It is not shown in the lesson's note.
-- `solution` is how the step is done. It is not shown in the lesson; it is
-  kept in the vault's `Solutions/` folder, and `--verify` runs it.
+- `solution` is how the step is done. It is not shown in the lesson, and
+  `--verify` runs it.
+- `hint` (a block of plain text, no options): a nudge short of the answer.
+  A step without one uses its `> ` lines as its hint.
 - Quoted lines (`> ...`) and other code blocks stay in the lesson's note,
   for reading, and are not said in the box: the background, the man pages
   to look at, what the exam expects.
+
+### Stuck: `h`, and why a check does not pass
+
+While a step is checked, the box says why it is not done yet: the last
+line its check printed, if it prints one (`echo "nginx runs, but is not
+enabled at boot"; exit 1`), else the command in it that did not pass
+(cnotes runs checks with `set -x` to see which). A check that says what is
+wrong in its own words teaches more; the command is the fallback.
+
+`h` shows the step's hint, and `h` again its solution, in the lesson's
+`Solutions/` note, which opens beside. Both are kept in the course's
+history, the step's record says "(with a hint)" or "(from the solution)",
+and `--progress` counts them. A lesson's whole `Solutions/` note appears
+once the lesson is done.
+
+The box's foot says `h hint` while a step is checked, and whether the
+lesson's host answered the last check. `Ctrl-T`, then `r`, resets the lab
+and starts the lesson again.
+
+## Progress and review
+
+`cnotes course PATH --progress` reads the course's history: by section
+(the lessons' `section:`), the weakest first, how many lessons are done
+and how their steps were done (on your own, with a hint, from the
+solution, skipped), and the timed scores of the exam named like the
+section, if there is one; then the other exams, and what to do next.
+
+`cnotes course PATH --review [--exam NAME]` asks again the questions you
+missed, as practice, until each has been right twice in a row. Missed
+tasks are named, to practise with `--practice --exam`.
+
+The history is `$XDG_STATE_HOME/cnotes/courses/NAME/history`, a line per
+step passed, help shown, quiz and question. Lessons are kept by their file
+name without its number, steps and questions by their heading: renumbering
+a course keeps it; renaming a heading starts that step's history again.
 
 ## Quizzes: questions/
 
@@ -165,6 +202,8 @@ dnf -y install httpd             # the starting point for the tasks, as in a les
   machines are in then, after the exam's `reboot:` if it has one. Items
   are drawn at random, so tasks must not depend on each other.
 - In a task `s` opens ssh to its host on this terminal; `exit` comes back.
+- A timed exam shows the time left at every prompt, and says so when 30
+  and 10 minutes are left.
 - The score and what was missed (with the explanations and the tasks'
   solutions) go in the course's vault: `records/Quiz NAME DATE.md`.
 
@@ -174,13 +213,15 @@ The course's vault is `$XDG_STATE_HOME/cnotes/courses/NAME/vault`:
 
 - `Start here.md`: course.md's text.
 - `Lessons/NN Title.md`: each lesson, without its check and solution blocks.
-- `Solutions/NN Title.md`: each step's solution, for when you are stuck.
+- `Solutions/NN Title.md`: the hints and solutions you asked for (`h`),
+  then all of the lesson's once it is done.
 - `hosts/NAME.md`: a session note per host, so `S` and `C` connect to it.
 - `records/NN Title.md`: written as you go: each step done, when, and what
   its check printed. Your own notes of the course.
 
-Your own notes in it are kept; `--restart` writes the course's notes again
-and forgets the progress (records are kept).
+Your own notes in it are kept. A note cnotes wrote follows the course when
+it changes, unless you have edited it; `--restart` writes them all again
+and forgets the progress (records and history are kept).
 
 ## Trust
 

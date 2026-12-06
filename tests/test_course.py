@@ -131,6 +131,7 @@ mkdir -p %(s)s/web
 
 ## A file in it
 Put the word `hello` in `%(s)s/web/index.html`.
+> echo writes a line.
 
 ```check
 grep -x hello %(s)s/web/index.html
@@ -240,9 +241,10 @@ keys("Enter")
 check("the first lesson's card", has("Files and folders") and "Lesson 1 of 2" in flat() and
       "Essentials" in flat(), flat())
 check("its note is the one shown", "Files on server, checked by cnotes" in flat(), flat())
-for rel in ("Start here.md", "Lessons/01 Files and folders.md", "Solutions/01 Files and folders.md",
-            "hosts/server.md", "hosts/infra.md"):
+for rel in ("Start here.md", "Lessons/01 Files and folders.md", "hosts/server.md", "hosts/infra.md"):
     check("the vault has " + rel, os.path.exists(os.path.join(vault, rel)))
+sols = os.path.join(vault, "Solutions/01 Files and folders.md")
+check("no solutions in the list before they are asked for", not os.path.exists(sols))
 note = open(os.path.join(vault, "Lessons/01 Files and folders.md")).read()
 check("the lesson's note has no checks, solutions or setup", "test -d" not in note and
       "mkdir -p" not in note and "made-by-setup" not in note, note)
@@ -253,14 +255,44 @@ check("the box says how to get a shell there", has("opens a shell on server"), f
 check("a checked step says where it is checked", has("Checked on server every few seconds"),
       flat())
 check("and, before it is done, not yet", has("not yet", 10), flat())
+check("with why: the command that did not pass", has("did not pass", 10) and
+      "test -d" in boxed(), boxed())
+check("the box's foot: h hint, and the host answering", has("h hint") and has("server up"),
+      boxed())
+keys("h")
+check("h, with no hint to give: the solution, in its note, opened",
+      has("Its solution is in the Solutions note") and os.path.exists(sols) and
+      "mkdir -p" in open(sols).read() and "Solutions: Files and folders" in flat(), boxed())
 lab_run("mkdir -p %s/web" % labstate)
 check("done on the lab: the step goes on by itself", has("Put the word hello", 10), flat())
+keys("h")
+check("h: its hint (its reading), the solution not yet",
+      has("Hint: echo writes a line.") and has("`h` again: the solution") or
+      has("h again: the solution"), boxed())
+check("the hint is in the Solutions note too, the solution not",
+      "Hint: echo writes a line." in open(sols).read() and
+      "echo hello" not in open(sols).read(), open(sols).read())
 lab_run("echo hello > %s/web/index.html" % labstate)
 check("the last step done: the lesson's end card", has("Lesson done", 10), flat())
 rec = os.path.join(vault, "records/01 Files and folders.md")
 text = open(rec).read() if os.path.exists(rec) else ""
 check("records: each step, when, and what its check printed",
       "## " in text and "A folder" in text and "A file in it" in text and "hello" in text, text)
+check("records say what help was taken", "A folder (from the solution)" in text and
+      "A file in it (with a hint)" in text and "+ " not in text, text)
+hist = os.path.join(state, "cnotes", "courses", "demo", "history")
+h = open(hist).read() if os.path.exists(hist) else ""
+check("the history: help shown, steps passed and how",
+      "\thelp\tfiles.md\tA folder\tsolution" in h and
+      "\tstep\tfiles.md\tA folder\tsolution" in h and
+      "\tstep\tfiles.md\tA file in it\thint" in h, h)
+check("the lesson done: all its solutions in the note",
+      wait_for(lambda: "echo hello" in open(sols).read()) and "Try it first" in open(sols).read(),
+      open(sols).read())
+r = subprocess.run([cnotes, "course", pack, "--progress"], env=env, capture_output=True, text=True)
+check("--progress: by section, help counted", r.returncode == 0 and
+      "Essentials" in r.stdout and "lessons 1 of 1 done" in r.stdout and
+      "0 on your own, 1 with a hint, 1 from the solution" in r.stdout, r.stdout + r.stderr)
 p = open(progress).read() if os.path.exists(progress) else ""
 check("progress kept", p.startswith("lesson 0 step 4 done 1"), p)
 
@@ -314,7 +346,8 @@ check("and says where it stopped", "stopped at lesson 1 of 2" in flat() and
 
 start()
 check("coming back: where it was (mid-lesson: no reset)",
-      has("Checked on server") and open(tmp + "/resets").read().count("reset") == 2, flat())
+      (has("Checked on server") or has("(On server")) and
+      open(tmp + "/resets").read().count("reset") == 2, flat())
 keys("q", "y")
 
 # --restart: progress forgotten, notes written again, records kept

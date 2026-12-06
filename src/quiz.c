@@ -27,7 +27,7 @@ typedef struct {
     int seen;               /* shown */
     unsigned answer;        /* a question's chosen letters (0: none) */
     int passed;             /* graded */
-    char why[160];          /* a task's check, when it did not pass: its first line */
+    char why[200];          /* a task's check, when it did not pass: why */
 } Asked;
 
 /* --- small helpers ----------------------------------------------------------- */
@@ -129,8 +129,9 @@ static int run_check(const Course *c, const CourseItem *it, const QuizOpts *o, c
         return -1;
     }
     Buf out = {0};
-    int st = course_run_script(c, o->ssh_command, it->local, it->host, it->check, TASK_SECS,
-                               &out);
+    char *traced = course_traced(it->check);
+    int st = course_run_script(c, o->ssh_command, it->local, it->host, traced, TASK_SECS, &out);
+    free(traced);
     if (st == 0) {
         why[0] = '\0';
     } else if (st == 255 && !it->local) {
@@ -140,7 +141,7 @@ static int run_check(const Course *c, const CourseItem *it, const QuizOpts *o, c
     } else if (st == -2) {
         snprintf(why, whylen, "the check took too long");
     } else {
-        first_line(out.s, why, whylen);   /* (what the check said, if anything) */
+        course_check_reason(out.s, why, whylen);    /* (what it said, else what failed) */
     }
     buf_free(&out);
     return st == 0;
@@ -305,6 +306,33 @@ static void write_record(const Course *c, const CourseExam *e, const QuizOpts *o
 
 /* --- the quiz ------------------------------------------------------------------- */
 
+/* The clock: when it started, how long it has (0: no limit), the warnings
+ * given (1: 30 minutes left, 2: 10). */
+static time_t q_start;
+static long q_limit;
+static int q_warned;
+
+/* " [12:03 left]", or "" with no limit; the 30- and 10-minute warnings
+ * first, once each. */
+static const char *clock_now(FILE *out)
+{
+    static char buf[40];
+    buf[0] = '\0';
+    if (!q_limit)
+        return buf;
+    long left = q_limit - (long)(time(NULL) - q_start);
+    static const long at[2] = { 30 * 60, 10 * 60 };
+    for (int i = 0; i < 2; i++)
+        if (left <= at[i] && left > 0 && q_limit > at[i] && !(q_warned & (1 << i))) {
+            q_warned |= 1 << i;
+            fprintf(out, "\n*** %ld minutes left ***\n", at[i] / 60);
+        }
+    char t[32];
+    clock_text(left, t, sizeof t);
+    snprintf(buf, sizeof buf, " [%s left]", t);
+    return buf;
+}
+
 static void show_item(FILE *out, const CourseItem *it, size_t i, size_t n, long left,
                       int timed)
 {
@@ -329,7 +357,8 @@ static int ask(const Course *c, const QuizOpts *o, Asked *a, FILE *in, FILE *out
     if (it->kind == ITEM_CHOICE) {
         int many = bits(it->correct) > 1;
         for (;;) {
-            fprintf(out, "\nAnswer%s (Enter skips, q ends): ", many ? " (letters)" : "");
+            const char *t = clock_now(out);
+            fprintf(out, "\nAnswer%s%s (Enter skips, q ends): ", many ? " (letters)" : "", t);
             fflush(out);
             if (!read_line(in, line, sizeof line))
                 return 0;
@@ -358,12 +387,13 @@ static int ask(const Course *c, const QuizOpts *o, Asked *a, FILE *in, FILE *out
     }
     const char *where = it->local ? "this computer" : it->host;
     for (;;) {
+        const char *t = clock_now(out);
         if (o->practice)
             fprintf(out, "\nOn %s. s: a shell there · Enter: check it · n: next · q: end: ",
                     where);
         else
-            fprintf(out, "\nOn %s. s: a shell there · Enter: next (graded at the end) · "
-                    "q: end: ", where);
+            fprintf(out, "\nOn %s%s. s: a shell there · Enter: next (graded at the end) · "
+                    "q: end: ", where, t);
         fflush(out);
         if (!read_line(in, line, sizeof line))
             return 0;
@@ -458,6 +488,9 @@ int course_quiz(const Course *c, const CourseExam *e, const QuizOpts *o, FILE *i
 
     time_t start = time(NULL);
     long limit = (long)minutes * 60;
+    q_start = start;
+    q_limit = limit;
+    q_warned = 0;
     int up = 0;
     for (size_t i = 0; i < want && !up; i++) {
         long left = limit - (long)(time(NULL) - start);
@@ -558,6 +591,20 @@ int course_quiz(const Course *c, const CourseExam *e, const QuizOpts *o, FILE *i
         }
         if (it->explain)
             fprintf(out, "   %s\n", it->explain);
+    }
+    {
+        const CourseItem **its = xmalloc((want ? want : 1) * sizeof *its);
+        int *ok = xmalloc((want ? want : 1) * sizeof *ok);
+        size_t seen = 0;
+        for (size_t i = 0; i < want; i++)
+            if ((a[i].seen && a[i].answer) || a[i].it->kind == ITEM_TASK) { /* (answered) */
+                its[seen] = a[i].it;
+                ok[seen++] = a[i].passed;
+            }
+        course_history_quiz(c, e, o->review ? "review" : o->practice ? "practice" : "exam", pct,
+                            right, want, its, ok, seen);
+        free(its);
+        free(ok);
     }
     char rel[300];
     write_record(c, e, o, a, want, right, pct, used, rel, sizeof rel);

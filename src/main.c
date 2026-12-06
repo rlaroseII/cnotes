@@ -140,6 +140,10 @@ static void usage(FILE *f)
           "  course PATH --quiz|--practice [--exam NAME] [--count N] [--minutes N]\n"
           "                            a course's exam: questions, and tasks checked on\n"
           "                            its lab; scored, with a record in its notes\n"
+          "  course PATH --progress    how ready you are: by section, weakest first\n"
+          "  course PATH --review [--exam NAME]\n"
+          "                            the questions you missed, until each is right\n"
+          "                            twice in a row\n"
           "  guide                     the beginner's guide, a note per chapter\n"
           "  dump                      everything, for debugging\n"
           "\n"
@@ -2818,7 +2822,8 @@ static struct {
     int quiz, practice, count, minutes;
     unsigned long seed;
     const char *exam;
-} QZ = { 0, 0, 0, -1, 0, NULL };
+    int progress, review;
+} QZ = { 0, 0, 0, -1, 0, NULL, 0, 0 };
 
 /* --quiz: picks the exam (by --exam, or the only one, or by asking), and
  * runs it on this terminal. The exit status. */
@@ -2873,9 +2878,11 @@ static int course_quiz_run(const Course *c, const Settings *set)
     char *v = course_state_file(c, "vault");
     if (v)
         course_write_vault(c, v, 0);
-    QuizOpts o = { QZ.count, QZ.minutes, QZ.practice, QZ.seed, set->ssh_command,
-                   set->local_run, (set->protocols & (1 << PROTO_SSH)) != 0,
-                   isatty(0) && isatty(1), v };
+    QuizOpts o = { .count = QZ.count, .minutes = QZ.minutes, .practice = QZ.practice,
+                   .seed = QZ.seed, .ssh_command = set->ssh_command,
+                   .local_ok = set->local_run,
+                   .ssh_ok = (set->protocols & (1 << PROTO_SSH)) != 0,
+                   .interactive = isatty(0) && isatty(1), .vault = v };
     int pct = course_quiz(c, &c->exams[k], &o, stdin, stdout);
     free(v);
     return pct < 0 ? 1 : 0;
@@ -2897,6 +2904,26 @@ static int course_start(const char *path, int lesson, int restart, int verify,
         fprintf(stderr, "cnotes: --lesson needs a number from 1 to %zu\n", c.nlessons);
         course_free(&c);
         return 2;
+    }
+    if (QZ.progress) {                      /* (reads the history: runs nothing) */
+        int rc = course_report(&c, stdout);
+        course_free(&c);
+        return rc ? 1 : 0;
+    }
+    if (QZ.review) {                        /* (questions only: nothing runs on the lab) */
+        int k = QZ.exam ? course_find_exam(&c, QZ.exam) : -1;
+        if (QZ.exam && k < 0) {
+            fprintf(stderr, "cnotes: no single exam matches \"%s\"\n", QZ.exam);
+            course_free(&c);
+            return 2;
+        }
+        char *v = course_state_file(&c, "vault");
+        QuizOpts o = { .seed = QZ.seed, .ssh_command = set->ssh_command,
+                       .interactive = isatty(0) && isatty(1), .vault = v };
+        int rc = course_review(&c, k, &o, stdin, stdout);
+        free(v);
+        course_free(&c);
+        return rc ? 1 : 0;
     }
     if (!course_ask_trust(&c)) {
         course_free(&c);
@@ -3207,6 +3234,10 @@ int main(int argc, char **argv)
             QZ.quiz = 1;
         } else if (!strcmp(a, "--practice")) {
             QZ.quiz = QZ.practice = 1;
+        } else if (!strcmp(a, "--progress")) {
+            QZ.progress = 1;
+        } else if (!strcmp(a, "--review")) {
+            QZ.review = 1;
         } else if (!strcmp(a, "--exam") || !strcmp(a, "--count") || !strcmp(a, "--minutes") ||
                    !strcmp(a, "--seed")) {
             if (i + 1 >= argc) {
@@ -3370,9 +3401,10 @@ int main(int argc, char **argv)
         }
         cmd = -1;
         tut = 2;
-    } else if (verify || QZ.quiz || QZ.exam || QZ.count || QZ.minutes >= 0 || QZ.seed) {
-        fprintf(stderr, "cnotes: --verify, --quiz, --practice, --exam, --count, --minutes and "
-                "--seed are for cnotes course\n");
+    } else if (verify || QZ.quiz || QZ.exam || QZ.count || QZ.minutes >= 0 || QZ.seed ||
+               QZ.progress || QZ.review) {
+        fprintf(stderr, "cnotes: --verify, --quiz, --practice, --progress, --review, --exam, "
+                "--count, --minutes and --seed are for cnotes course\n");
         free(pos);
         return 2;
     }

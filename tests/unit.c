@@ -2878,7 +2878,8 @@ static void test_course(void)
              "# First steps\n\nWhat this is about,\nover two lines.\n\n"
              "## Look around\nRead the note, then `Enter`.\n> More to read,\n> in the note only.\n\n"
              "```sh\nls -l\n```\n\n"
-             "## Make a file\nMake `/tmp/x` on server.\n\n"
+             "## Make a file\nMake `/tmp/x` on server.\n> Any way you like.\n\n"
+             "```hint\nAn empty file will do.\n```\n\n"
              "```check\ntest -f /tmp/x\n```\n\n"
              "```solution\ntouch /tmp/x\n```\n\n"
              "## Here\nA local one.\n\n"
@@ -2940,12 +2941,69 @@ static void test_course(void)
         CHECK(t && strstr(t, "Bring the lab up") && strstr(t, "[[Lessons/01 first steps]]") &&
               strstr(t, "**Local storage**"), "Start here lists the lessons");
         free(t);
+        const CourseStep *mk = &c.lessons[0].steps[1];
+        CHECK(!strcmp(mk->heading, "Make a file") && mk->hint &&
+              !strcmp(mk->hint, "An empty file will do.") && mk->reading &&
+              !strcmp(mk->reading, "Any way you like.") &&
+              !strcmp(c.lessons[0].steps[0].reading, "More to read, in the note only."),
+              "a step's hint block and its reading");
+        CHECK(!strcmp(course_step_hint(mk), "An empty file will do.") &&
+              !strcmp(course_step_hint(&c.lessons[0].steps[0]), "More to read, in the note only.")
+              && !course_step_hint(&c.lessons[1].steps[0]), "the hint: its block, else its reading");
+        CHECK(!strstr(c.lessons[0].note, "An empty file will do"), "the hint is not in the note");
         snprintf(path, sizeof path, "%s/Solutions/01 first steps.md", vault);
-        t = read_file(path);
-        CHECK(t && strstr(t, "touch /tmp/x"), "solutions kept apart");
-        free(t);
-        snprintf(path, sizeof path, "%s/Solutions/02 Logical volumes.md", vault);
         struct stat st;
+        CHECK(stat(path, &st) != 0, "no solutions before the lesson is done or help is asked");
+        char *lk = course_lesson_key(&c.lessons[0]);
+        CHECK(!strcmp(lk, "first-steps.md"), "a lesson's key: %s", lk);
+        course_history_add(&c, "help", lk, "Make a file", "hint");
+        course_write_vault(&c, vault, 0);
+        t = read_file(path);
+        CHECK(t && strstr(t, "Hint: An empty file will do.") && !strstr(t, "touch /tmp/x") &&
+              strstr(t, "`h` again"), "a hint asked for: in the Solutions note, not the solution");
+        free(t);
+        course_history_add(&c, "help", lk, "Make a file", "solution");
+        course_write_vault(&c, vault, 0);
+        t = read_file(path);
+        CHECK(t && strstr(t, "touch /tmp/x"), "the solution asked for: there too");
+        free(t);
+        CourseProgress pg = { 1, 0, 1ull, "" };
+        course_progress_save(&c, &pg);
+        course_write_vault(&c, vault, 0);
+        t = read_file(path);
+        CHECK(t && strstr(t, "touch /tmp/x") && strstr(t, "Try it first"),
+              "a lesson done: all its solutions");
+        free(t);
+        CourseHistory hh;
+        course_history_load(&c, &hh);
+        CHECK(hh.n == 2 && !strcmp(hh.ev[1].kind, "help") && !strcmp(hh.ev[1].v, "solution") &&
+              course_step_help(&hh, lk, "Make a file") == 3u &&
+              course_step_help(&hh, lk, "Look around") == 0, "the history");
+        course_history_free(&hh);
+        free(lk);
+        course_progress_forget(&c);
+
+        /* why a check failed */
+        char why[200];
+        char *tr = course_traced("test -f /x\n");
+        CHECK(!strncmp(tr, "PS4='+ '\nset -x\n", 16) && strstr(tr, "test -f /x"), "traced");
+        free(tr);
+        course_check_reason("+ systemctl is-active -q nginx\n+ systemctl is-enabled -q nginx\n",
+                            why, sizeof why);
+        CHECK(!strcmp(why, "`systemctl is-enabled -q nginx` did not pass"), "reason: %s", why);
+        course_check_reason("++ vgs -o x\n+ '[' 16.00m = 32.00m ']'\n", why, sizeof why);
+        CHECK(!strcmp(why, "`[ 16.00m = 32.00m ]` did not pass"), "reason, a test: %s", why);
+        course_check_reason("+ curl -s x\ncurl: (7) Failed to connect\n+ exit 1\n", why,
+                            sizeof why);
+        CHECK(!strcmp(why, "curl: (7) Failed to connect"), "reason: what it said: %s", why);
+        course_check_reason("+ grep `x` y\n", why, sizeof why);
+        CHECK(!strcmp(why, "`grep 'x' y` did not pass"), "reason: no backticks inside: %s", why);
+        course_check_reason("", why, sizeof why);
+        CHECK(!why[0], "no reason");
+        char *un = course_untraced("+ a\nsaid this\n++ b\n+\n");
+        CHECK(!strcmp(un, "said this\n"), "untraced: [%s]", un);
+        free(un);
+        snprintf(path, sizeof path, "%s/Solutions/02 Logical volumes.md", vault);
         CHECK(stat(path, &st) != 0, "no solutions note when there are none");
         snprintf(path, sizeof path, "%s/hosts/infra.md", vault);
         t = read_file(path);
@@ -3165,7 +3223,8 @@ static int quiz_with(const Course *c, const CourseExam *e, const char *answers, 
 {
     FILE *in = fmemopen((void *)answers, strlen(answers), "r");
     FILE *o = tmpfile();
-    QuizOpts qo = { 0, -1, practice, 1, "ssh", 1, 1, 0, vault };
+    QuizOpts qo = { .count = 0, .minutes = -1, .practice = practice, .seed = 1,
+                    .ssh_command = "ssh", .local_ok = 1, .ssh_ok = 1, .vault = vault };
     int pct = course_quiz(c, e, &qo, in, o);
     rewind(o);
     size_t n = fread(out, 1, outlen - 1, o);
@@ -3182,9 +3241,12 @@ static void test_quiz(void)
         CHECK(0, "mkdtemp");
         return;
     }
-    char pack[600], vault[600], path[900];
+    char pack[600], vault[600], path[900], qstate[600];
     snprintf(pack, sizeof pack, "%s/pack", dir);
     snprintf(vault, sizeof vault, "%s/vault", dir);
+    snprintf(qstate, sizeof qstate, "%s/state", dir);
+    char *keep_state = getenv("XDG_STATE_HOME") ? xstrdup(getenv("XDG_STATE_HOME")) : NULL;
+    setenv("XDG_STATE_HOME", qstate, 1);
     put_file(pack, "course.md", "---\ncourse: q\ntitle: Q course\nhosts: [lb, app]\n---\nHi.\n");
     put_file(pack, "lessons/01.md", "## A\nSay.\n");
     put_file(pack, "questions/01-one.md",
@@ -3256,6 +3318,61 @@ static void test_quiz(void)
         pct = quiz_with(&c, &one, "\nc\n", 1, NULL, out, sizeof out);
         CHECK(pct == 0 && strstr(out, "Not quite: b."), "practice: wrong, said");
 
+        /* the history: --progress and --review */
+        CourseHistory qh;
+        course_history_load(&c, &qh);
+        int quizzes = 0, items = 0;
+        for (size_t i = 0; i < qh.n; i++) {
+            quizzes += !strcmp(qh.ev[i].kind, "quiz");
+            items += !strcmp(qh.ev[i].kind, "item") && !strcmp(qh.ev[i].a, "01-one.md") &&
+                     !strcmp(qh.ev[i].b, "Which is even?");
+        }
+        course_history_free(&qh);
+        CHECK(quizzes == 5 && items == 4, "each quiz, and each answered item, in the history: %d, %d", quizzes,
+              items);
+        FILE *rf = tmpfile();
+        course_report(&c, rf);
+        rewind(rf);
+        size_t rn = fread(out, 1, sizeof out - 1, rf);
+        out[rn] = '\0';
+        fclose(rf);
+        CHECK(strstr(out, "Q course: how ready you are") && strstr(out, "Lessons: 0 of 1 done") &&
+              strstr(out, "First exam: last 0%, best 100% (3 tries), passed") &&
+              strstr(out, "Second exam: not taken yet") && strstr(out, "1 missed question to review"),
+              "--progress: %s", out);
+        QuizOpts ro = { .seed = 1, .ssh_command = "ssh" };
+        FILE *ri = fmemopen((void *)"\nb\n", 3, "r"), *ro2 = tmpfile();
+        CHECK(course_review(&c, -1, &ro, ri, ro2) == 0, "a review runs");
+        rewind(ro2);
+        rn = fread(out, 1, sizeof out - 1, ro2);
+        out[rn] = '\0';
+        fclose(ri);
+        fclose(ro2);
+        CHECK(strstr(out, "Review") && strstr(out, "Which is even?") && strstr(out, "Right."),
+              "--review asks what was missed: %s", out);
+        ri = fmemopen((void *)"\nb\n", 3, "r");
+        ro2 = tmpfile();
+        course_review(&c, 0, &ro, ri, ro2);
+        fclose(ri);
+        fclose(ro2);
+        ri = fmemopen((void *)"\n", 1, "r");
+        ro2 = tmpfile();
+        course_review(&c, -1, &ro, ri, ro2);
+        rewind(ro2);
+        rn = fread(out, 1, sizeof out - 1, ro2);
+        out[rn] = '\0';
+        fclose(ri);
+        fclose(ro2);
+        CHECK(strstr(out, "Nothing to review"), "right twice in a row: reviewed: %s", out);
+        rf = tmpfile();
+        course_report(&c, rf);
+        rewind(rf);
+        rn = fread(out, 1, sizeof out - 1, rf);
+        out[rn] = '\0';
+        fclose(rf);
+        CHECK(strstr(out, "(3 tries)") && !strstr(out, "to review"),
+              "reviews do not count as tries: %s", out);
+
         /* the record */
         snprintf(path, sizeof path, "%s/records", vault);
         DIR *d = opendir(path);
@@ -3294,6 +3411,12 @@ static void test_quiz(void)
         CHECK(pct == 100 && strstr(out, "(This one is done on this computer.)") &&
               strstr(out, "s, Enter, n or q.") && strstr(out, "Done."), "practice: a task checked");
         course_free(&c);
+    }
+    if (keep_state) {
+        setenv("XDG_STATE_HOME", keep_state, 1);
+        free(keep_state);
+    } else {
+        unsetenv("XDG_STATE_HOME");
     }
 
     /* what a question file may not be */

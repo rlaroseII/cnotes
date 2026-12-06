@@ -166,7 +166,7 @@ static void join_prose(Buf *b, const char *s, size_t n)
 /* The words of a fence's info string: kind ("check", "solution"), then
  * "local", "rebooted", "host=NAME". -1 if a word is not one of those. */
 typedef struct {
-    int kind;               /* 0 another block, 1 check, 2 solution, 3 setup */
+    int kind;               /* 0 another block, 1 check, 2 solution, 3 setup, 4 hint */
     int local, rebooted;
     char host[64];
 } Info;
@@ -188,8 +188,12 @@ static int parse_info(const char *s, size_t n, Info *in)
         in->kind = 2;
     else if (!strcmp(w, "setup"))
         in->kind = 3;
+    else if (!strcmp(w, "hint"))
+        in->kind = 4;
     else
         return 0;
+    if (in->kind == 4)
+        return strtok_r(NULL, " \t", &save) ? -1 : 0;     /* (a hint takes no words) */
     while ((w = strtok_r(NULL, " \t", &save)) != NULL) {
         if (!strcmp(w, "local"))
             in->local = 1;
@@ -223,6 +227,8 @@ static void step_free(CourseStep *s)
     free(s->check);
     free(s->solution);
     free(s->sol_host);
+    free(s->hint);
+    free(s->reading);
 }
 
 static void lesson_free(CourseLesson *l)
@@ -346,6 +352,17 @@ static int parse_lesson(const Course *c, const char *rel, const char *text, Cour
                         free(script);
                         rc = -1;
                         break;
+                    } else if (fi.kind == 4) {
+                        if (cur->hint) {
+                            fail(err, errlen, "%s:%zu: a step has one hint", rel, fline);
+                            free(script);
+                            rc = -1;
+                            break;
+                        }
+                        size_t hl = strlen(script);
+                        while (hl && (script[hl - 1] == '\n' || script[hl - 1] == ' '))
+                            script[--hl] = '\0';
+                        cur->hint = script;
                     } else if (fi.kind == 1) {
                         if (cur->kind != CHECK_NONE) {
                             fail(err, errlen, "%s:%zu: a step has one check", rel, fline);
@@ -415,9 +432,9 @@ static int parse_lesson(const Course *c, const char *rel, const char *text, Cour
                 rc = -1;
                 break;
             }
-            if ((fi.kind == 1 || fi.kind == 2) && !cur) {
+            if ((fi.kind == 1 || fi.kind == 2 || fi.kind == 4) && !cur) {
                 fail(err, errlen, "%s:%zu: a %s before the first step (## heading)", rel,
-                     line, fi.kind == 1 ? "check" : "solution");
+                     line, fi.kind == 1 ? "check" : fi.kind == 2 ? "solution" : "hint");
                 rc = -1;
                 break;
             }
@@ -467,7 +484,20 @@ static int parse_lesson(const Course *c, const char *rel, const char *text, Cour
         } else if (n && p[0] == '#' && !cur) {
             /* (the lesson's own heading: not in its card) */
         } else if (n && p[0] == '>') {
-            /* (a quote: more to read, in the lesson's note, not the box) */
+            /* (a quote: more to read, in the lesson's note, not the box; a step's
+             * is also its hint when it has no hint block) */
+            if (cur) {
+                Buf r = {0};
+                if (cur->reading) {
+                    buf_adds(&r, cur->reading);
+                    free(cur->reading);
+                }
+                size_t k = 1;
+                while (k < n && p[k] == ' ')
+                    k++;
+                join_prose(&r, p + k, n - k);
+                cur->reading = buf_take(&r);
+            }
         } else {
             join_prose(cur ? &say : &intro, p, n);
         }
@@ -754,7 +784,7 @@ static int parse_exam(const Course *c, const char *rel, const char *text, Course
         const char *info;
         size_t infolen;
         if (fence_open(p, n, &fch, &flen, &info, &infolen)) {
-            if (parse_info(info, infolen, &fi) < 0 || fi.rebooted) {
+            if (parse_info(info, infolen, &fi) < 0 || fi.rebooted || fi.kind == 4) {
                 fail(err, errlen, "%s:%zu: `%.*s`: a check or a solution takes local or "
                      "host=NAME; a setup host=NAME", rel, line, (int)infolen, info);
                 rc = -1;
@@ -1254,6 +1284,89 @@ void course_progress_forget(const Course *c)
     free(path);
 }
 
+/* --- why a check failed ---------------------------------------------------- */
+
+char *course_traced(const char *script)
+{
+    Buf b = {0};
+    buf_adds(&b, "PS4='+ '\nset -x\n");
+    buf_adds(&b, script ? script : "");
+    return buf_take(&b);
+}
+
+static int trace_line(const char *p, size_t n)
+{
+    return n >= 1 && p[0] == '+' && (n == 1 || p[1] == ' ' || p[1] == '+');
+}
+
+char *course_untraced(const char *out)
+{
+    Buf b = {0};
+    for (const char *p = out ? out : ""; *p;) {
+        const char *e = strchr(p, '\n');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        if (!trace_line(p, n)) {
+            buf_add(&b, p, n);
+            if (e)
+                buf_adds(&b, "\n");
+        }
+        p = e ? e + 1 : p + n;
+    }
+    char *r = buf_take(&b);
+    return r ? r : xstrdup("");
+}
+
+void course_check_reason(const char *out, char *buf, size_t n)
+{
+    const char *own = NULL, *cmd = NULL;
+    size_t ownlen = 0, cmdlen = 0;
+    for (const char *p = out ? out : ""; *p;) {
+        const char *e = strchr(p, '\n');
+        size_t len = e ? (size_t)(e - p) : strlen(p);
+        while (len && (p[len - 1] == '\r' || p[len - 1] == ' '))
+            len--;
+        if (len >= 2 && p[0] == '+' && p[1] == ' ') {    /* (a command the check ran) */
+            const char *c = p + 2;
+            size_t cl = len - 2;
+            if (!(cl >= 4 && !strncmp(c, "exit", 4)) && !(cl >= 6 && !strncmp(c, "return", 6)) &&
+                !(cl == 5 && !strncmp(c, "false", 5)) && !(cl >= 3 && !strncmp(c, "set", 3))) {
+                cmd = c;
+                cmdlen = cl;
+            }
+        } else if (len && !trace_line(p, len)) {
+            own = p;
+            ownlen = len;
+        }
+        p = e ? e + 1 : p + strlen(p);
+    }
+    Buf b = {0};
+    if (own) {
+        buf_add(&b, own, ownlen);
+    } else if (cmd) {
+        buf_adds(&b, "`");
+        size_t shown = 0;
+        for (size_t i = 0; i < cmdlen && shown < 110; shown++) {
+            /* (bash quotes test's brackets in a trace: '[' x = y ']') */
+            if (i + 3 <= cmdlen && (!strncmp(cmd + i, "'['", 3) || !strncmp(cmd + i, "']'", 3))) {
+                buf_add(&b, cmd + i + 1, 1);
+                i += 3;
+            } else {
+                buf_add(&b, cmd[i] == '`' ? "'" : cmd + i, 1);
+                i++;
+            }
+            if (shown == 109 && i < cmdlen)
+                buf_adds(&b, "...");
+        }
+        buf_adds(&b, "` did not pass");
+    }
+    char *r = buf_take(&b);
+    snprintf(buf, n, "%s", r ? r : "");
+    for (char *q = buf; *q; q++)
+        if ((unsigned char)*q < 32)
+            *q = ' ';
+    free(r);
+}
+
 /* --- the vault ------------------------------------------------------------ */
 
 char *course_note_rel(const Course *c, size_t i, const char *kind)
@@ -1312,6 +1425,30 @@ static int put_note(const Course *c, const char *vault, const char *rel, const c
     return rc;
 }
 
+/* A note cnotes wrote that should not be there (yet): removed, unless you
+ * have edited it since cnotes wrote it. */
+static void drop_note(const Course *c, const char *vault, const char *rel)
+{
+    char *path = join2(vault, rel);
+    Buf w = {0};
+    buf_adds(&w, "written/");
+    buf_adds(&w, rel);
+    char *mark = course_state_file(c, w.s);
+    buf_free(&w);
+    char *now = read_file(path);
+    char *was = mark ? read_file(mark) : NULL;
+    if (!now || !was || !strcmp(was, now)) {   /* (yours, edited: left, and its mark) */
+        if (now)
+            unlink(path);
+        if (mark)
+            unlink(mark);
+    }
+    free(now);
+    free(was);
+    free(mark);
+    free(path);
+}
+
 /* `ssh -F CONFIG HOST`, the way to the host from a terminal of your own. */
 static void add_ssh_line(Buf *b, const Course *c, const char *host)
 {
@@ -1352,6 +1489,10 @@ static char *lesson_note(const Course *c, const CourseLesson *l)
 int course_write_vault(const Course *c, const char *vault, int fresh)
 {
     int rc = 0;
+    CourseHistory hist;
+    course_history_load(c, &hist);
+    CourseProgress prog;
+    course_progress_load(c, &prog);
     Buf b = {0};
     buf_adds(&b, c->start);
     if (!strstr(c->start, "[[Lessons/")) {   /* (the lessons, linked, unless it does) */
@@ -1392,29 +1533,16 @@ int course_write_vault(const Course *c, const char *vault, int fresh)
         rc |= put_note(c, vault, rel, note, fresh);
         free(note);
         free(rel);
-        Buf s = {0};
-        for (size_t k = 0; k < l->nsteps; k++) {
-            if (!l->steps[k].solution)
-                continue;
-            if (!s.len) {
-                buf_adds(&s, "# Solutions: ");
-                buf_adds(&s, l->title);
-                buf_adds(&s, "\n\nFor when you are stuck. Try it first: the exam has no "
-                         "solutions.\n");
-            }
-            buf_adds(&s, "\n## ");
-            buf_adds(&s, l->steps[k].heading);
-            buf_adds(&s, l->steps[k].sol_local ? "\n\nOn this computer:\n\n```sh\n"
-                                                : "\n\n```sh\n");
-            buf_adds(&s, l->steps[k].solution);
-            buf_adds(&s, "```\n");
-        }
-        if (s.len) {
-            rel = course_note_rel(c, i, "Solutions");
-            rc |= put_note(c, vault, rel, s.s, fresh);
-            free(rel);
-        }
-        buf_free(&s);
+        /* its solutions: all of them once the lesson is done, else only the
+         * hints and solutions asked for (`h`) */
+        char *srel = course_note_rel(c, i, "Solutions");
+        char *sol = course_solutions_text(c, i, &hist, (int)((prog.done >> i) & 1));
+        if (sol)
+            rc |= put_note(c, vault, srel, sol, fresh);
+        else
+            drop_note(c, vault, srel);
+        free(sol);
+        free(srel);
     }
     for (size_t i = 0; i < c->hosts.len; i++) {
         Buf h = {0}, r = {0};
@@ -1432,6 +1560,7 @@ int course_write_vault(const Course *c, const char *vault, int fresh)
         buf_free(&h);
         buf_free(&r);
     }
+    course_history_free(&hist);
     return rc ? -1 : 0;
 }
 

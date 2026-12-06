@@ -29,6 +29,8 @@ typedef struct {
     char *solution;         /* how it is done, or NULL */
     int sol_local;          /* the solution runs here */
     char *sol_host;         /* else on this host */
+    char *hint;             /* a ```hint block: a nudge, short of the answer; or NULL */
+    char *reading;          /* the step's "> " lines, joined; or NULL */
     size_t line;            /* its heading's line */
 } CourseStep;
 
@@ -137,6 +139,15 @@ void course_local_argv(StrVec *out);
 /* The script for a `check rebooted` step: the boot id differs from `boot`,
  * then the step's own check. NULL if boot is not a boot id. Caller frees. */
 char *course_rebooted_script(const char *boot, const char *check);
+/* A check's script, traced (set -x), so that a failure can say where. */
+char *course_traced(const char *script);
+/* A traced check's output without its trace. Caller frees. */
+char *course_untraced(const char *out);
+/* Why a traced check did not pass, in a line: the last line it printed
+ * itself, else the last command it ran ("`systemctl is-enabled nginx` did
+ * not pass"); "" if neither. */
+void course_check_reason(const char *out, char *buf, size_t n);
+
 /* The script that prints the boot id. */
 extern const char COURSE_BOOT_ID[];
 /* Is s a boot id (hex and dashes, 32 to 36 long)? */
@@ -196,6 +207,7 @@ typedef struct {
     int local_ok, ssh_ok;   /* settings: local_run, ssh in protocols */
     int interactive;        /* a terminal: s opens a shell */
     const char *vault;      /* where its record goes (records/), or NULL */
+    int review;             /* --review: kept in the history as a review, not a score */
 } QuizOpts;
 /* Runs exam e: reads answers from in, writes to out. Returns the score in
  * percent (0-100), or -1 if it could not run. */
@@ -214,5 +226,42 @@ int course_verify(const Course *c, const char *ssh_command, int lesson, int loca
 int course_reboot_host(const Course *c, const char *host, const char *ssh, FILE *out);
 int course_verify_exam(const Course *c, const CourseExam *e, const char *ssh_command,
                        int local_ok, FILE *out);
+
+/* --- the history, and what is made from it (course_report.c) --------------- */
+
+typedef struct {
+    time_t when;
+    char *kind, *a, *b, *v;
+} CourseEvent;
+typedef struct {
+    CourseEvent *ev;
+    size_t n;
+} CourseHistory;
+
+/* A lesson's name in the history: its file without the number. */
+char *course_lesson_key(const CourseLesson *l);
+/* An exam's: its file's name. An item's: its heading. Callers free. */
+char *course_exam_key(const CourseExam *e);
+char *course_item_key(const CourseItem *it);
+void course_history_add(const Course *c, const char *kind, const char *a, const char *b,
+                        const char *v);
+void course_history_load(const Course *c, CourseHistory *h);
+void course_history_free(CourseHistory *h);
+/* The help shown for a step so far: 1 a hint, 3 its solution (and hint). */
+unsigned course_step_help(const CourseHistory *h, const char *lesson, const char *step);
+/* A step's hint: its hint block, else its "> " lines; NULL if none. */
+const char *course_step_hint(const CourseStep *s);
+/* A lesson's Solutions note: every step's (all), or the help shown so far;
+ * NULL when there is nothing to show. Caller frees. */
+char *course_solutions_text(const Course *c, size_t lesson, const CourseHistory *h, int all);
+/* A quiz's results into the history: mode "exam", "practice" or "review". */
+void course_history_quiz(const Course *c, const CourseExam *e, const char *mode, int pct,
+                         int right, size_t asked, const CourseItem *const *items,
+                         const int *passed, size_t n);
+/* --progress: how ready, by section, the weakest first, and what to do next. */
+int course_report(const Course *c, FILE *out);
+/* --review: the questions missed (of exam `only`, or of all with -1) and
+ * not right twice in a row since, as a practice quiz. 0, or -1. */
+int course_review(const Course *c, int only, const QuizOpts *o, FILE *in, FILE *out);
 
 #endif
