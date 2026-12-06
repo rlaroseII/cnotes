@@ -1800,7 +1800,7 @@ static int course_tick(App *a)
     if (local)
         course_local_argv(&argv);
     else
-        course_remote_argv(&K.c, a->set->ssh_command, cs->host, control_dir(), &argv);
+        course_check_argv(&K.c, a->set->ssh_command, cs->host, control_dir(), &argv);
     sv_push(&argv, NULL);
     if (script && course_run_start(&K.run, argv.items, K.c.dir, script, 30) == 0) {
         K.running = 1;
@@ -1813,6 +1813,13 @@ static int course_tick(App *a)
     sv_free(&argv);
     free(script);
     return 0;
+}
+
+/* A course of devices: the line that opens the lesson's device's console. */
+char *tut_lab_console(void)
+{
+    const char *h = tut_lab_host();
+    return h ? course_console_line(&K.c, h) : NULL;
 }
 
 /* The lesson's host, for `$` (a shell there, beside the notes), or NULL. */
@@ -2114,7 +2121,8 @@ static const char *saying(const App *a, char *buf, size_t n)
             return buf;
         }
         snprintf(buf, n, "%s (Checked on %s every few seconds%s%s.%s%s%s)", s->say, where,
-                 K.last[0] ? ": " : "", K.last, lab ? " `$` opens a shell on " : "",
+                 K.last[0] ? ": " : "", K.last,
+                 lab ? (K.c.device ? " `$` opens the console of " : " `$` opens a shell on ") : "",
                  lab ? lab : "", lab ? "." : "");
         return buf;
     }

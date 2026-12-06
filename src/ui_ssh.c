@@ -1158,7 +1158,15 @@ void open_shell(App *a)
     }
     const char *lab = tut_lab_host();       /* a course: a shell on its lesson's host */
     Buf cmd = {0};
-    if (lab) {                              /* (the host: a-z 0-9 . _ -, checked) */
+    char *console = lab ? tut_lab_console() : NULL;
+    int device = console != NULL;
+    if (console) {                          /* a device: its console */
+        buf_adds(&cmd, console);
+        buf_adds(&cmd, "; echo; printf '(the console of ");
+        buf_adds(&cmd, lab);
+        buf_adds(&cmd, " closed) Enter closes this pane. '; read x");
+        free(console);
+    } else if (lab) {                       /* (the host: a-z 0-9 . _ -, checked) */
         buf_adds(&cmd, a->set->ssh_command);
         buf_adds(&cmd, " ");
         buf_adds(&cmd, lab);
@@ -1171,7 +1179,9 @@ void open_shell(App *a)
     char *without[] = { "tmux", "split-window", "-h", "-c", a->root, cmd.s, NULL };
     Buf out = {0};
     if (hosts_run_all(me && *me ? with : without, &out) == 0) {
-        if (lab)
+        if (lab && device)
+            snprintf(a->msg, sizeof a->msg, "the console of %s, beside the lesson: Ctrl-] leaves it", lab);
+        else if (lab)
             snprintf(a->msg, sizeof a->msg, "%s, beside the lesson: exit closes it", lab);
         else
             snprintf(a->msg, sizeof a->msg, "a shell beside cnotes, in the vault's folder: "

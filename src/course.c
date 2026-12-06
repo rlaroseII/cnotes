@@ -976,6 +976,7 @@ void course_free(Course *c)
     free(c->check_shell);
     free(c->ssh_config);
     free(c->reset);
+    free(c->device);
     sv_free(&c->hosts);
     free(c->start);
     for (size_t i = 0; i < c->nlessons; i++)
@@ -1010,6 +1011,7 @@ int course_load(const char *dir, Course *c, char *err, size_t errlen)
     const char *name = prop_text(&pv, "course"), *title = prop_text(&pv, "title");
     const char *shell = prop_text(&pv, "check_shell"), *cfg = prop_text(&pv, "ssh_config");
     const char *reset = prop_text(&pv, "reset");
+    const char *device = prop_text(&pv, "device");
     const Property *hp = props_get(&pv, "hosts");
     int rc = 0;
     if (!name || !plain_name(name, 64) || strchr(name, '.')) {
@@ -1027,6 +1029,12 @@ int course_load(const char *dir, Course *c, char *err, size_t errlen)
     } else if (reset && (!*reset || strpbrk(reset, "\n\r"))) {
         fail(err, errlen, "course.md: reset: is one line");
         rc = -1;
+    } else if (device && !inside_path(device)) {
+        fail(err, errlen, "course.md: device: is a file inside the course's folder");
+        rc = -1;
+    } else if (device && cfg) {
+        fail(err, errlen, "course.md: a course has device: or ssh_config:, not both");
+        rc = -1;
     }
     if (rc == 0) {
         c->name = xstrdup(name);
@@ -1034,6 +1042,7 @@ int course_load(const char *dir, Course *c, char *err, size_t errlen)
         c->check_shell = xstrdup(shell ? shell : "sh -s");
         c->ssh_config = cfg ? join2(real, cfg) : NULL;
         c->reset = dup_or_null(reset);
+        c->device = device ? join2(real, device) : NULL;
         for (size_t i = 0; hp && i < hp->values.len && rc == 0; i++) {
             if (!plain_name(hp->values.items[i], 63)) {
                 fail(err, errlen, "course.md: hosts: \"%s\" is not a host's name",
@@ -1144,14 +1153,26 @@ char *course_trust_text(const Course *c)
     }
     if (!c->hosts.len)
         buf_adds(&b, " (none)");
-    buf_adds(&b, "\nchecks there run: ");
-    buf_adds(&b, c->check_shell);
+    if (!c->device) {
+        buf_adds(&b, "\nchecks there run: ");
+        buf_adds(&b, c->check_shell);
+    }
     buf_adds(&b, "\n");
     if (c->ssh_config) {
         buf_adds(&b, "ssh -F ");
         buf_adds(&b, c->ssh_config);
         buf_adds(&b, ":\n");
         char *t = read_file(c->ssh_config);
+        buf_adds(&b, t ? t : "(not there yet)\n");
+        if (t && *t && t[strlen(t) - 1] != '\n')
+            buf_adds(&b, "\n");
+        free(t);
+    }
+    if (c->device) {
+        buf_adds(&b, "its devices are reached through, on this computer: ");
+        buf_adds(&b, c->device);
+        buf_adds(&b, " console|check|run DEVICE\n");
+        char *t = read_file(c->device);
         buf_adds(&b, t ? t : "(not there yet)\n");
         if (t && *t && t[strlen(t) - 1] != '\n')
             buf_adds(&b, "\n");
@@ -1480,9 +1501,21 @@ static void drop_note(const Course *c, const char *vault, const char *rel)
     free(path);
 }
 
-/* `ssh -F CONFIG HOST`, the way to the host from a terminal of your own. */
+/* `ssh -F CONFIG HOST`, the way to the host from a terminal of your own
+ * (a course of devices: `DEVICE console HOST`, in the course's folder). */
 static void add_ssh_line(Buf *b, const Course *c, const char *host)
 {
+    if (c->device) {
+        const char *rel = c->device + strlen(c->dir);
+        while (*rel == '/')
+            rel++;
+        buf_adds(b, "`");
+        buf_adds(b, rel);
+        buf_adds(b, " console ");
+        buf_adds(b, host);
+        buf_adds(b, "` in the course's folder");
+        return;
+    }
     buf_adds(b, "`ssh ");
     if (c->ssh_config) {
         int plain = !strpbrk(c->ssh_config, " \t'\"$`\\;&|<>()*?[]#~");
@@ -1509,8 +1542,10 @@ static char *lesson_note(const Course *c, const CourseLesson *l)
     buf_add(&b, l->note, (size_t)(body - l->note));
     buf_adds(&b, "> Work on **");
     buf_adds(&b, host);
-    buf_adds(&b, "**, not on this computer: `$` opens a shell there beside these notes; "
-             "from a terminal of your own, ");
+    buf_adds(&b, c->device ? "**: `$` opens its console beside these notes; "
+                             "from a terminal of your own, "
+                           : "**, not on this computer: `$` opens a shell there beside these notes; "
+                             "from a terminal of your own, ");
     add_ssh_line(&b, c, host);
     buf_adds(&b, ".\n\n");
     buf_adds(&b, body);
@@ -1545,8 +1580,10 @@ int course_write_vault(const Course *c, const char *vault, int fresh)
         }
     }
     if (c->hosts.len) {
-        buf_adds(&b, "\n\n## The lab's machines\n\nIn a lesson, `$` opens a shell on its "
-                 "machine beside the notes. From a terminal of your own:\n\n");
+        buf_adds(&b, c->device ? "\n\n## The lab's devices\n\nIn a lesson, `$` opens the console of "
+                                 "its device beside the notes. From a terminal of your own:\n\n"
+                               : "\n\n## The lab's machines\n\nIn a lesson, `$` opens a shell on its "
+                                 "machine beside the notes. From a terminal of your own:\n\n");
         for (size_t i = 0; i < c->hosts.len; i++) {
             buf_adds(&b, "- ");
             buf_adds(&b, c->hosts.items[i]);
@@ -1605,9 +1642,20 @@ static void push_words(StrVec *out, const char *s)
     free(w);
 }
 
+static void device_argv(const Course *c, const char *what, const char *host, StrVec *out)
+{
+    sv_push(out, xstrdup(c->device));
+    sv_push(out, xstrdup(what));
+    sv_push(out, xstrdup(host));
+}
+
 void course_remote_argv(const Course *c, const char *ssh_command, const char *host,
                         const char *control, StrVec *out)
 {
+    if (c->device) {
+        device_argv(c, "run", host, out);
+        return;
+    }
     push_words(out, ssh_command && *ssh_command ? ssh_command : "ssh");
     const char *prog = out->len ? strrchr(out->items[0], '/') : NULL;
     prog = prog ? prog + 1 : out->len ? out->items[0] : "";
@@ -1642,8 +1690,38 @@ void course_remote_argv(const Course *c, const char *ssh_command, const char *ho
     sv_push(out, xstrdup(c->check_shell));
 }
 
+void course_check_argv(const Course *c, const char *ssh_command, const char *host,
+                       const char *control, StrVec *out)
+{
+    if (c->device)
+        device_argv(c, "check", host, out);
+    else
+        course_remote_argv(c, ssh_command, host, control, out);
+}
+
+char *course_console_line(const Course *c, const char *host)
+{
+    if (!c->device)
+        return NULL;
+    Buf b = {0};
+    buf_adds(&b, "'");
+    for (const char *p = c->device; *p; p++) {
+        if (*p == '\'')
+            buf_adds(&b, "'\\''");
+        else
+            buf_add(&b, p, 1);
+    }
+    buf_adds(&b, "' console ");
+    buf_adds(&b, host);         /* (a host's name: a-z 0-9 . _ -) */
+    return buf_take(&b);
+}
+
 void course_shell_argv(const Course *c, const char *ssh_command, const char *host, StrVec *out)
 {
+    if (c->device) {
+        device_argv(c, "console", host, out);
+        return;
+    }
     push_words(out, ssh_command && *ssh_command ? ssh_command : "ssh");
     const char *prog = out->len ? strrchr(out->items[0], '/') : NULL;
     prog = prog ? prog + 1 : out->len ? out->items[0] : "";
@@ -1889,12 +1967,14 @@ int course_run(char *const argv[], const char *cwd, const char *input, int secs,
 #define SOLUTION_SECS 600
 #define REBOOT_WAIT 300
 
-static int run_script(const Course *c, const char *ssh, int local, const char *host,
-                      const char *script, int secs, Buf *out)
+static int run_any(const Course *c, const char *ssh, int local, const char *host,
+                   const char *script, int secs, Buf *out, int check)
 {
     StrVec argv = {0};
     if (local)
         course_local_argv(&argv);
+    else if (check)
+        course_check_argv(c, ssh, host, NULL, &argv);
     else
         course_remote_argv(c, ssh, host, NULL, &argv);
     sv_push(&argv, NULL);
@@ -1902,6 +1982,18 @@ static int run_script(const Course *c, const char *ssh, int local, const char *h
     argv.len--;
     sv_free(&argv);
     return st;
+}
+
+static int run_script(const Course *c, const char *ssh, int local, const char *host,
+                      const char *script, int secs, Buf *out)
+{
+    return run_any(c, ssh, local, host, script, secs, out, 0);
+}
+
+static int run_check(const Course *c, const char *ssh, int local, const char *host,
+                     const char *script, int secs, Buf *out)
+{
+    return run_any(c, ssh, local, host, script, secs, out, 1);
 }
 
 static void show_out(FILE *f, const Buf *b)
@@ -1959,6 +2051,12 @@ static int exam_start(const Course *c, const CourseExam *e, const char *ssh, int
     return 0;
 }
 
+int course_run_check(const Course *c, const char *ssh_command, int local, const char *host,
+                     const char *script, int secs, Buf *out)
+{
+    return run_check(c, ssh_command, local, host, script, secs, out);
+}
+
 int course_run_script(const Course *c, const char *ssh_command, int local, const char *host,
                       const char *script, int secs, Buf *out)
 {
@@ -1975,7 +2073,7 @@ static void final_check(const Course *c, const CourseItem *it, const char *ssh,
                         const char *name, FILE *f, int *bad)
 {
     Buf o = {0};
-    int st = run_script(c, ssh, it->local, it->host, it->check, CHECK_SECS, &o);
+    int st = run_check(c, ssh, it->local, it->host, it->check, CHECK_SECS, &o);
     if (st == 0) {
         fprintf(f, "    ok   %s\n", name);
     } else {
@@ -2017,7 +2115,7 @@ static void verify_exam(const Course *c, const CourseExam *e, const char *ssh, i
             continue;
         }
         Buf o = {0};
-        if (run_script(c, ssh, it->local, it->host, it->check, CHECK_SECS, &o) == 0) {
+        if (run_check(c, ssh, it->local, it->host, it->check, CHECK_SECS, &o) == 0) {
             fprintf(f, "    warn %s: its check passed before the solution\n", name);
             (*warned)++;
         }
@@ -2140,7 +2238,7 @@ int course_verify(const Course *c, const char *ssh, int only, int local_ok, FILE
             }
             int local = s->kind == CHECK_LOCAL;
             Buf o = {0};
-            int before = run_script(c, ssh, local, s->host, script, CHECK_SECS, &o);
+            int before = run_check(c, ssh, local, s->host, script, CHECK_SECS, &o);
             buf_free(&o);
             if (before == 0) {
                 fprintf(f, "    warn %s: its check passed before the solution\n", s->heading);
@@ -2161,7 +2259,7 @@ int course_verify(const Course *c, const char *ssh, int only, int local_ok, FILE
             time_t until = time(NULL) + (s->kind == CHECK_REBOOTED ? REBOOT_WAIT : 0);
             for (;;) {
                 buf_free(&o);
-                after = run_script(c, ssh, local, s->host, script, CHECK_SECS, &o);
+                after = run_check(c, ssh, local, s->host, script, CHECK_SECS, &o);
                 if (after == 0 || time(NULL) >= until)
                     break;
                 sleep(5);

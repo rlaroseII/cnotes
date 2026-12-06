@@ -87,6 +87,7 @@ typedef struct {
     char *check_shell;      /* "sh -s" unless set */
     char *ssh_config;       /* absolute, or NULL */
     char *reset;            /* as written, or NULL */
+    char *device;           /* absolute: devices are reached through it (device:), or NULL */
     StrVec hosts;
     char *start;            /* course.md without its frontmatter */
     CourseLesson *lessons;
@@ -189,6 +190,17 @@ int course_find_exam(const Course *c, const char *name);
 /* An interactive ssh to `host` (no command): ssh_command's words, -F, the
  * host. */
 void course_shell_argv(const Course *c, const char *ssh_command, const char *host, StrVec *out);
+/* A check on `host`: course_remote_argv's, or for a course of devices
+ * (device:), `DEVICE check HOST` (its scripts run here, $CNOTES_HOST set
+ * by DEVICE). */
+void course_check_argv(const Course *c, const char *ssh_command, const char *host,
+                       const char *control, StrVec *out);
+/* course_run_script for a check. */
+int course_run_check(const Course *c, const char *ssh_command, int local, const char *host,
+                     const char *script, int secs, Buf *out);
+/* `DEVICE console HOST`, as one line for a shell (a course of devices), or
+ * NULL. Caller frees. */
+char *course_console_line(const Course *c, const char *host);
 
 /* A script on host (or here, local) with check_shell, its output kept:
  * its exit status (-2 timed out, -1 could not run). */

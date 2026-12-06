@@ -5,6 +5,11 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 ## [Unreleased]
 
 ### Added
+- Courses of devices: `device: lab/device` in course.md, for a lab that is
+  not ssh hosts (simulated routers and switches). cnotes runs the pack's
+  script here: `console HOST` for `$` and a quiz's `s`, `check HOST` for a
+  check, `run HOST` for a solution or setup. Notes and the box name the
+  console instead of ssh.
 - `cnotes course PATH`: course packs, lessons kept outside cnotes as a
   folder of Markdown files (`course.md`, `lessons/*.md`) and run in the
   tutorial's box. Each step's `check` block is a script run on the

@@ -526,6 +526,96 @@ check("a pack with a mistake says where", r.returncode == 2 and
 r = subprocess.run([cnotes, "tutorial", "--verify"], env=env, capture_output=True, text=True)
 check("--verify is the course's", r.returncode == 2 and "for cnotes course" in r.stderr, r.stderr)
 
+# --- a course of devices (device:): its script, not ssh ---------------------------
+dev = os.path.join(tmp, "devpack")
+devstate = os.path.join(tmp, "devstate")
+os.makedirs(dev + "/lab")
+os.makedirs(dev + "/lessons")
+os.makedirs(devstate)
+def dput(rel, text):
+    open(os.path.join(dev, rel), "w").write(text)
+dput("lab/device", """#!/bin/sh
+# a device that keeps what it is told in a file
+echo "$1 $2" >> "%(s)s/calls"
+case "$1" in
+console) echo "console of $2, pretended"; sleep 30 ;;
+check) { echo 'ios() { cat "%(s)s/$CNOTES_HOST" 2>/dev/null; }'; echo "CNOTES_HOST=$2"; cat; } | sh -s ;;
+run) cat >> "%(s)s/$2" ;;
+esac
+""" % {"s": devstate})
+os.chmod(dev + "/lab/device", 0o755)
+dput("course.md", "---\ncourse: devdemo\ntitle: Devices\nhosts: [R1, SW1]\ndevice: lab/device\n---\n"
+     "# Devices\n\nFor the tests.\n")
+dput("lessons/01-names.md", """---
+title: Names
+host: R1
+---
+Name things.
+
+## R1's name
+Name it R1.
+
+```check
+# why: R1 has no name
+ios | grep -qx 'hostname R1'
+```
+
+```solution
+hostname R1
+```
+
+## SW1's name
+Name SW1.
+
+```check host=SW1
+ios | grep -qx 'hostname SW1'
+```
+
+```solution host=SW1
+hostname SW1
+```
+""")
+r = subprocess.run([cnotes, "course", dev, "--verify"], env=env, capture_output=True, text=True)
+check("a course of devices: not agreed to, refused", r.returncode == 1 and
+      "has not been agreed to" in r.stderr, r.stderr)
+tm("kill-server")
+time.sleep(0.2)
+tm("new-session", "-d", "-s", "s", "-x", "110", "-y", "34", cnotes, "course", dev)
+tm("set-option", "-t", "s", "remain-on-exit", "on")
+time.sleep(0.6)
+check("it shows the device script, and no remote shell", has("Run this course? [y/N]") and
+      "reached through" in flat() and "lab/device console|check|run DEVICE" in flat() and
+      "checks there run" not in flat(), flat())
+keys("y", "Enter")
+keys("Enter")
+check("the box: the console, not a shell", has("opens the console of R1") and
+      "Checked on R1" in boxed(), boxed())
+check("a check runs through the script's check", wait_for(
+      lambda: "check R1" in open(devstate + "/calls").read() if os.path.exists(devstate + "/calls") else False),
+      "")
+check("and says why", has("R1 has no name", 10), boxed())
+devvault = os.path.join(state, "cnotes", "courses", "devdemo", "vault")
+note = open(os.path.join(devvault, "Lessons/01 Names.md")).read()
+check("the note: its console, not ssh", "`lab/device console R1` in the course's folder" in note and
+      "ssh" not in note, note)
+start_note = open(os.path.join(devvault, "Start here.md")).read()
+check("Start here: the lab's devices", "## The lab's devices" in start_note and
+      "`lab/device console SW1`" in start_note, start_note)
+keys("$")
+check("$: the device's console in a pane beside, through the script",
+      wait_for(lambda: "console of R1, pretended" in screen("s:0.1")) and
+      "the console of R1, beside the lesson" in flat("s:0.0"), screen("s:0.1") + flat())
+tm("kill-server")
+r = subprocess.run([cnotes, "course", dev, "--verify"], env=env, capture_output=True, text=True)
+check("--verify: solutions go in through the script's run", r.returncode == 0 and
+      "2 checks, 0 failed" in r.stdout and "run R1" in open(devstate + "/calls").read() and
+      "run SW1" in open(devstate + "/calls").read(), r.stdout + r.stderr)
+dput("course.md", "---\ncourse: devdemo\ntitle: Devices\nhosts: [R1]\ndevice: lab/device\n"
+     "ssh_config: lab/ssh_config\n---\n# Devices\n")
+r = subprocess.run([cnotes, "course", dev, "--verify"], env=env, capture_output=True, text=True)
+check("device: and ssh_config: together are refused", r.returncode == 2 and
+      "device: or ssh_config:, not both" in r.stderr, r.stderr)
+
 stop_sshd()
 san = [f for f in os.listdir(tmp) if f.startswith(("asan", "ubsan"))]
 check("no sanitizer reports", not san, san)

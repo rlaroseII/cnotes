@@ -44,6 +44,34 @@ The course's first note: what it is, how to bring the lab up.
 Only `course` and `title` are needed. `check_shell` is `sh -s` unless set.
 Without `ssh_config`, ssh reads your own settings.
 
+### A course of devices: device:
+
+A lab that is not computers to ssh to (simulated routers and switches,
+say) names one script in the pack instead of `ssh_config`:
+
+```markdown
+---
+course: ccna-practice
+title: CCNA practice
+hosts: [R1, SW1, PC1]            # the devices
+device: lab/device               # how they are reached, run here in the pack's folder
+reset: lab/reset
+---
+```
+
+cnotes runs it, here, three ways:
+
+- `lab/device console R1`: the device's console, in a terminal. `$`
+  opens it beside the notes, and `s` in a quiz.
+- `lab/device check R1`: a check on R1, as the script's input. The
+  script decides how (ccna-practice runs it here, with `ios 'show ...'`
+  for R1's show commands).
+- `lab/device run R1`: a solution or a setup on R1, as the script's input
+  (ccna-practice types it into R1's CLI). Exit 0 when it went in.
+
+A course has `device:` or `ssh_config:`, not both. Notes say
+`lab/device console R1` where they would say `ssh R1`.
+
 ### A lesson
 
 ```markdown
@@ -234,7 +262,8 @@ and forgets the progress (records and history are kept).
 ## Trust
 
 A pack runs commands: `reset` and `check local` here, and checks on its
-hosts, which its `ssh_config` names. The first time, and whenever any of
+hosts, which its `ssh_config` names (or, for a course of devices, its
+`device` script, here). The first time, and whenever any of
 those change, cnotes shows them and asks before running anything. What was
 agreed to is kept in the course's state folder. Settings still apply:
 `local_run = off` stops the commands here, and ssh turned off in

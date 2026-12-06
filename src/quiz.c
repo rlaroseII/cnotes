@@ -130,7 +130,7 @@ static int run_check(const Course *c, const CourseItem *it, const QuizOpts *o, c
     }
     Buf out = {0};
     char *traced = course_traced(it->check);
-    int st = course_run_script(c, o->ssh_command, it->local, it->host, traced, TASK_SECS, &out);
+    int st = course_run_check(c, o->ssh_command, it->local, it->host, traced, TASK_SECS, &out);
     free(traced);
     if (st == 0) {
         why[0] = '\0';
