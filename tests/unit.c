@@ -2951,6 +2951,37 @@ static void test_course(void)
         t = read_file(path);
         CHECK(t && strstr(t, "host: infra"), "a session note per host");
         free(t);
+        snprintf(path, sizeof path, "%s/Start here.md", vault);
+        t = read_file(path);
+        CHECK(t && strstr(t, "## The lab's machines") && strstr(t, "- server: `ssh -F ") &&
+              strstr(t, "ssh_config server`"), "Start here: the ssh command for each machine");
+        free(t);
+        snprintf(path, sizeof path, "%s/Lessons/02 Logical volumes.md", vault);
+        t = read_file(path);
+        CHECK(t && !strncmp(t, "---\n", 4) && strstr(t, "---\n> Work on **infra**") &&
+              strstr(t, "ssh_config infra`."), "a lesson's note: where its work is done, after "
+              "its frontmatter");
+        free(t);
+        /* the course changes: a note you have not edited follows it */
+        char *old2 = c.lessons[1].note;
+        c.lessons[1].note = xstrdup("---\ntitle: x\n---\n# Logical volumes, again\n");
+        course_write_vault(&c, vault, 0);
+        t = read_file(path);
+        CHECK(t && strstr(t, "Logical volumes, again"), "an unedited note follows the course");
+        free(t);
+        put_file(vault, "Lessons/02 Logical volumes.md", "my notes\n");
+        free(c.lessons[1].note);
+        c.lessons[1].note = old2;
+        course_write_vault(&c, vault, 0);
+        t = read_file(path);
+        CHECK(t && !strcmp(t, "my notes\n"), "an edited note is left alone");
+        free(t);
+        snprintf(path, sizeof path, "%s/hosts/infra.md", vault);
+        put_file(vault, "hosts/infra.md", "infra notes\n");
+        course_write_vault(&c, vault, 0);
+        t = read_file(path);
+        CHECK(t && !strcmp(t, "infra notes\n"), "a host note is yours once made");
+        free(t);
         snprintf(path, sizeof path, "%s/Lessons/01 first steps.md", vault);
         put_file(vault, "Lessons/01 first steps.md", "mine now\n");
         course_write_vault(&c, vault, 0);

@@ -1276,17 +1276,77 @@ char *course_note_rel(const Course *c, size_t i, const char *kind)
     return buf_take(&b);
 }
 
-static int put_note(const char *vault, const char *rel, const char *text, int fresh)
+/* A note cnotes writes for the course. It is rewritten when the course
+ * changes, unless you have edited it since cnotes last wrote it: what was
+ * written is kept in the course's state folder (written/), and a note that
+ * no longer matches that is yours. fresh: rewritten whatever it holds. */
+static int put_note(const Course *c, const char *vault, const char *rel, const char *text,
+                    int fresh)
 {
     char *path = join2(vault, rel);
-    struct stat st;
-    int rc = 0;
-    if (fresh || stat(path, &st) != 0) {
+    Buf w = {0};
+    buf_adds(&w, "written/");
+    buf_adds(&w, rel);
+    char *mark = c ? course_state_file(c, w.s) : NULL;
+    buf_free(&w);
+    int rc = 0, put = fresh;
+    char *now = put ? NULL : read_file(path);
+    if (!put && !now) {
+        put = 1;                            /* (not there) */
+    } else if (!put && strcmp(now, text)) {
+        char *was = mark ? read_file(mark) : NULL;
+        put = mark && (!was || !strcmp(was, now));  /* (not edited; or from before marks) */
+        free(was);
+    }
+    if (put) {
         cn_mkdir_parents(path);
         rc = write_file_atomic(path, text, strlen(text));
     }
+    if (mark && (put || (now && !strcmp(now, text)))) {
+        cn_mkdir_parents(mark);
+        write_file_atomic(mark, text, strlen(text));
+    }
+    free(now);
+    free(mark);
     free(path);
     return rc;
+}
+
+/* `ssh -F CONFIG HOST`, the way to the host from a terminal of your own. */
+static void add_ssh_line(Buf *b, const Course *c, const char *host)
+{
+    buf_adds(b, "`ssh ");
+    if (c->ssh_config) {
+        int plain = !strpbrk(c->ssh_config, " \t'\"$`\\;&|<>()*?[]#~");
+        buf_adds(b, plain ? "-F " : "-F '");
+        buf_adds(b, c->ssh_config);
+        buf_adds(b, plain ? " " : "' ");
+    }
+    buf_adds(b, host);
+    buf_adds(b, "`");
+}
+
+/* The lesson's note with, after its frontmatter, where its work is done. */
+static char *lesson_note(const Course *c, const CourseLesson *l)
+{
+    const char *host = l->host ? l->host : c->hosts.len ? c->hosts.items[0] : NULL;
+    if (!host)
+        return xstrdup(l->note);
+    const char *body = l->note;
+    if (!strncmp(body, "---\n", 4)) {
+        const char *end = strstr(body + 4, "\n---\n");
+        body = end ? end + 5 : body;
+    }
+    Buf b = {0};
+    buf_add(&b, l->note, (size_t)(body - l->note));
+    buf_adds(&b, "> Work on **");
+    buf_adds(&b, host);
+    buf_adds(&b, "**, not on this computer: `$` opens a shell there beside these notes; "
+             "from a terminal of your own, ");
+    add_ssh_line(&b, c, host);
+    buf_adds(&b, ".\n\n");
+    buf_adds(&b, body);
+    return buf_take(&b);
 }
 
 int course_write_vault(const Course *c, const char *vault, int fresh)
@@ -1312,12 +1372,25 @@ int course_write_vault(const Course *c, const char *vault, int fresh)
             free(rel);
         }
     }
-    rc |= put_note(vault, "Start here.md", b.s, fresh);
+    if (c->hosts.len) {
+        buf_adds(&b, "\n\n## The lab's machines\n\nIn a lesson, `$` opens a shell on its "
+                 "machine beside the notes. From a terminal of your own:\n\n");
+        for (size_t i = 0; i < c->hosts.len; i++) {
+            buf_adds(&b, "- ");
+            buf_adds(&b, c->hosts.items[i]);
+            buf_adds(&b, ": ");
+            add_ssh_line(&b, c, c->hosts.items[i]);
+            buf_adds(&b, "\n");
+        }
+    }
+    rc |= put_note(c, vault, "Start here.md", b.s, fresh);
     buf_free(&b);
     for (size_t i = 0; i < c->nlessons; i++) {
         const CourseLesson *l = &c->lessons[i];
         char *rel = course_note_rel(c, i, "Lessons");
-        rc |= put_note(vault, rel, l->note, fresh);
+        char *note = lesson_note(c, l);
+        rc |= put_note(c, vault, rel, note, fresh);
+        free(note);
         free(rel);
         Buf s = {0};
         for (size_t k = 0; k < l->nsteps; k++) {
@@ -1338,7 +1411,7 @@ int course_write_vault(const Course *c, const char *vault, int fresh)
         }
         if (s.len) {
             rel = course_note_rel(c, i, "Solutions");
-            rc |= put_note(vault, rel, s.s, fresh);
+            rc |= put_note(c, vault, rel, s.s, fresh);
             free(rel);
         }
         buf_free(&s);
@@ -1349,11 +1422,13 @@ int course_write_vault(const Course *c, const char *vault, int fresh)
         buf_adds(&h, c->hosts.items[i]);
         buf_adds(&h, "\ntags: [lab]\n---\n# ");
         buf_adds(&h, c->hosts.items[i]);
-        buf_adds(&h, "\n\nOne of the course's lab computers. `C` connects.\n");
+        buf_adds(&h, "\n\nOne of the course's lab computers. `C` connects. From a terminal: ");
+        add_ssh_line(&h, c, c->hosts.items[i]);
+        buf_adds(&h, "\n");
         buf_adds(&r, "hosts/");
         buf_adds(&r, c->hosts.items[i]);
         buf_adds(&r, ".md");
-        rc |= put_note(vault, r.s, h.s, 0);  /* (yours once made: notes go in it) */
+        rc |= put_note(NULL, vault, r.s, h.s, 0);    /* (yours once made: notes go in it) */
         buf_free(&h);
         buf_free(&r);
     }

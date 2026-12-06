@@ -36,6 +36,10 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   `--verify`.
 - In a course, the box says where a step is checked and that `$` opens a
   shell there.
+- A course's notes say where the work is done and give the ssh command for
+  each machine (Start here, each lesson, hosts/). A lesson or solution note
+  you have not edited follows the course when it changes; one you have
+  edited is left alone.
 
 ### Changed
 - The guide's cheat sheet has a table of the commands for the desk and the
