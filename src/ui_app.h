@@ -274,9 +274,12 @@ static inline int wrap_break(const char *s, const char *p, int c, int col, int w
 /* ui_state.c */
 void layout(int rows, int cols, Layout *l);
 /* The screen's size, less the rows the tutorial's box takes at the bottom
- * (g_tut_rows: it is showing; tut_box_rows: how many it takes of `rows`). */
+ * (g_tut_rows: it is showing; tut_box_rows: how many it takes of `rows`,
+ * enough for what it says now, up to two fifths of them; tut_text_rows:
+ * how many rows what it says takes, `cols` wide). */
 extern int g_tut_rows;
 int tut_box_rows(int rows);
+int tut_text_rows(int cols);
 /* The note fills the window: z, or a window too narrow for the panes
  * (fewer than ZOOM_BELOW columns; a session beside cnotes, say). */
 #define ZOOM_BELOW 50

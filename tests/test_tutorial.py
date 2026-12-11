@@ -124,8 +124,8 @@ step("j", ["j"], "k (or")
 step("k", ["k"], "G jumps")
 step("G", ["G"], "And g")
 step("g", ["g"], "Tab moves")
-step("Tab: the preview", ["Tab"], "Shift-Tab goes")
-step("Shift-Tab: back to the list", ["BTab"], "? shows every key")
+step("Tab: the preview", ["Tab"], "through the panes the other way")
+step("Shift-Tab: back to the list", ["BTab"], "shows them all on one page")
 step("?: the keys", ["?"], "q (or Esc) closes")
 step("q closes them (and does not quit)", ["q"], "Lesson done")
 check("  the end of a lesson: a card with what it practised, its chapter, what is next",
@@ -136,40 +136,40 @@ check("  and it is kept: lesson 1 done", wait_for(lambda: "done 1" in (open(prog
 
 # --- lesson 2: reading a note ---------------------------------------------
 step("Enter: lesson 2", ["Enter"], "Lesson 2/39: Reading a note")
-step("Enter starts it", ["Enter"], "Put the bar on Reading practice")
+step("Enter starts it", ["Enter"], "Move the bar to Reading practice")
 check("  where to go lights up: the pane, and the note, with a ▶",
       "▶ Notes" in screen() and "▶ Reading practice" in screen(), screen())
 keys("o"); type_in("reading practice"); keys("Enter")   # (o: as good as j and k)
-step("→ into Reading practice", ["Right"], "move a cursor line")
-step("↓", ["Down"], "v starts selecting")
+step("→ into Reading practice", ["Right"], "move the cursor line")
+step("↓", ["Down"], "starts a selection")
 step("v and ↓↓", ["v", "Down", "Down"], "y copies")
-step("y", ["y"], "z fills the window")
-step("z", ["z"], "z again puts it back")
+step("y", ["y"], "fills the window with the note")
+step("z", ["z"], "again puts the panes back")
 step("z again", ["z"], "leaves the note")
 step("←", ["Left"], "Lesson done")
 
 # --- lesson 3: your first note ----------------------------------------------
 step("lesson 3", ["Enter"], "Lesson 3/39: Your first note")
-step("Enter", ["Enter"], "Press n, type My first note")
+step("Enter", ["Enter"], "type the name My first note")
 step("n My first note: made, and the editor ran", ["n", ("My first note",), "Enter"],
      "e opens the note")
 check("  in the vault, with the editor's line", "a line from the editor" in
       (read("My first note.md") or ""), read("My first note.md"))
-step("e", ["e"], "R renames it")
+step("e", ["e"], "renames a note")
 check("  e ran the editor again", (read("My first note.md") or "").count("a line") == 2)
 keys("R")
 keys("C-u")                                 # (clear the box's text)
-step("R My notes", [("My notes",), "Enter"], "D deletes it")
+step("R My notes", [("My notes",), "Enter"], "deletes the note the bar is on")
 check("  renamed", read("My notes.md") is not None and read("My first note.md") is None)
-step("D y", ["D", "y"], "u brings")
+step("D y", ["D", "y"], "undoes the last delete")
 check("  deleted", read("My notes.md") is None)
 step("u", ["u"], "Lesson done")
 check("  back", read("My notes.md") is not None)
 
 # --- lesson 4: links ----------------------------------------------------------
 step("lesson 4", ["Enter"], "Lesson 4/39: Links")
-step("Enter", ["Enter"], "Select Links practice")
-step("o to Links practice", ["o", ("links practice",), "Enter"], "Shift-Tab goes to the Links")
+step("Enter", ["Enter"], "Move the bar to Links practice")
+step("o to Links practice", ["o", ("links practice",), "Enter"], "To follow a link")
 step("Shift-Tab: the Links pane", ["BTab"], "Put the bar on Groceries")
 links = screen().split("\n")
 step("Enter on Groceries follows it", ["Enter"], "Backspace (or [) goes back")
@@ -187,11 +187,11 @@ step("Y", ["Y"], "Lesson done")
 step("lesson 5", ["Enter"], "Lesson 5/39: Finding things")
 step("Enter", ["Enter"], "o (or Ctrl-P) jumps")
 step("o soup", ["o", ("soup",), "Enter"], "/ searches the text")
-step("/ garlic", ["/", ("garlic",), "Enter"], "Esc clears the search")
+step("/ garlic", ["/", ("garlic",), "Enter"], "The search stays until you clear it")
 left = "\n".join(l[:36] for l in screen().split("\n"))
 check("  only the notes with garlic", "Groceries" in left and "Pancakes" not in left, left)
-step("Esc", ["Escape"], "A #tag finds")
-step("/#recipe", ["/", ("#recipe",), "Enter"], "Esc clears it")
+step("Esc", ["Escape"], "A tag like #recipe")
+step("/#recipe", ["/", ("#recipe",), "Enter"], "Those are the notes tagged #recipe")
 step("Esc", ["Escape"], "t lists every tag")
 step("t", ["t"], "Enter on a tag")
 step("Esc", ["Escape"], "Lesson done")
@@ -200,9 +200,9 @@ step("Esc", ["Escape"], "Lesson done")
 step("lesson 6", ["Enter"], "Lesson 6/39: Tags and properties")
 step("Enter", ["Enter"], "Go to Groceries")
 step("o groceries", ["o", ("groceries",), "Enter"], "p lists every property")
-step("p", ["p"], "Esc goes back")
-step("Esc", ["Escape"], "Tags in the properties")
-step("/#errands", ["/", ("#errands",), "Enter"], "Esc clears it")
+step("p", ["p"], "close the list of properties")
+step("Esc", ["Escape"], "A tag written in the properties")
+step("/#errands", ["/", ("#errands",), "Enter"], "Press Esc to clear the search.")
 step("Esc", ["Escape"], "Lesson done")
 
 # --- lesson 7: a web of notes ---------------------------------------------------------
@@ -211,7 +211,7 @@ step("Enter", ["Enter"], "Go to Kitchen remodel")
 step("o kitchen", ["o", ("kitchen",), "Enter"], "Paint#Colours")
 step("Shift-Tab, j, Enter: a link to a heading", ["BTab", "j", "Enter"], "Shift-Tab again")
 check("  on Paint", "Paint" in screen() and "## Colours" in screen() or "Colours" in screen())
-step("Shift-Tab: Paint's backlinks", ["BTab"], "Backspace goes back")
+step("Shift-Tab: Paint's backlinks", ["BTab"], "to go back to Kitchen remodel")
 step("Backspace", ["BSpace"], "Go to Marta")
 step("o marta", ["o", ("marta",), "Enter"], "Press Tab until Backlinks")
 check("  her backlinks, and unlinked mentions", "+ 4 unlinked" in screen(), screen()[-900:])
@@ -221,7 +221,7 @@ for _ in range(4):                          # Tab: list, the note's text, Backli
     keys("Tab")
 keys("Tab", "j", "j")
 check("  the bar on the unlinked mention", "L link it" in screen(), screen()[-700:])
-step("L: the mention is linked", ["L"], "A link can come before its note")
+step("L: the mention is linked", ["L"], "written before its note exists")
 check("  [[Marta]] in Bedroom refresh",
       "[[Marta]]" in (read("Kitchen and bedroom/Bedroom refresh.md") or ""))
 keys("o"); type_in("kitchen"); keys("Enter")
@@ -241,12 +241,12 @@ check("  three project notes", "Notes (3)" in screen(), screen()[:300])
 step("/#project [status:active]", ["Escape", "/", ("#project [status:active]",), "Enter"],
      "task-todo:")
 check("  only the active one", "Notes (1)" in screen() and "Kitchen remodel" in screen())
-step("/#project task-todo:", ["Escape", "/", ("#project task-todo:",), "Enter"], "Esc clears it")
+step("/#project task-todo:", ["Escape", "/", ("#project task-todo:",), "Enter"], "Press Esc to clear the search.")
 check("  the two with tasks", "Notes (2)" in screen(), screen()[:300])
 step("Esc", ["Escape"], "lists every tag")
-step("t", ["t"], "goes back to the notes")
+step("t", ["t"], "on a tag lists its notes")
 check("  nested tags counted", "#project/kitchen (2)" in screen(), screen()[:600])
-step("Esc", ["Escape"], "one search uses all three")
+step("Esc", ["Escape"], "one search can ask about all three")
 step("Enter", ["Enter"], "Lesson done")
 
 # --- lesson 9: daily notes ---------------------------------------------------------
@@ -261,14 +261,14 @@ step("Enter", ["Enter"], "Lesson done")
 step("lesson 10", ["Enter"], "Lesson 10/39: Tasks")
 step("Enter", ["Enter"], "a lists every open task")
 step("a", ["a"], "Put the bar on garlic")
-step("j, x ticks garlic (the second task now)", ["j", "x"], "Esc (or q) closes")
+step("j, x ticks garlic (the second task now)", ["j", "x"], "(or q) to close the list")
 check("  ticked in Groceries", "- [x] garlic" in (read("Groceries.md") or ""), read("Groceries.md"))
 step("Esc", ["Escape"], "Lesson done")
 
 # --- lesson 11: templates ------------------------------------------------------------
 step("lesson 11", ["Enter"], "Lesson 11/39: Templates")
-step("Enter", ["Enter"], "N makes a note from a template")
-step("N: the templates", ["N"], "Meeting is chosen")
+step("Enter", ["Enter"], "(capital) makes a note from a template")
+step("N: the templates", ["N"], "with Meeting chosen")
 step("Meeting, Today's plan", ["Enter", ("Today's plan",), "Enter"], "Lesson done")
 check("  made from the template", "from the Meeting template" in (read("Today's plan.md") or ""),
       read("Today's plan.md"))
@@ -277,23 +277,23 @@ check("  made from the template", "from the Meeting template" in (read("Today's 
 step("lesson 12", ["Enter"], "Lesson 12/39: Folders and the trash")
 step("Enter", ["Enter"], "type Inbox/Idea")
 step("n Inbox/Idea", ["n", ("Inbox/Idea",), "Enter"], "With Idea selected")
-step("D y", ["D", "y"], "T shows the trash")
-step("T", ["T"], "Put the bar on Idea")
-step("Enter Enter: restored", ["Enter", "Enter"], "Esc leaves the trash")
+step("D y", ["D", "y"], "opens the trash")
+step("T", ["T"], "put the bar on Idea")
+step("Enter Enter: restored", ["Enter", "Enter"], "to leave the trash")
 check("  back in Inbox", read("Inbox/Idea.md") is not None)
 step("Esc", ["Escape"], "Lesson done")
 
 # --- lesson 13: settings -----------------------------------------------------------------
 step("lesson 13", ["Enter"], "Lesson 13/39: Settings")
 step("Enter", ["Enter"], "# turns line numbers")
-step("#", ["#"], "And # again")
+step("#", ["#"], "again to turn them off")
 step("# again", ["#"], "Keys can be changed")
 step("Enter", ["Enter"], "Lesson done")
 
 # --- lesson 14: a terminal beside (inside this tmux: a pane beside) --------------------------
 step("lesson 14", ["Enter"], "Lesson 14/39: A terminal beside")
 step("Enter", ["Enter"], "$ opens a shell")
-step("$: a shell beside", ["$"], "Ctrl-b then")
+step("$: a shell beside", ["$"], "The window is split")
 check("  two panes", len(tm("list-panes", "-t", "s:0").strip().split("\n")) == 2,
       tm("list-panes", "-t", "s:0"))
 type_in("exit", target="s:0.1")
@@ -304,8 +304,8 @@ step("Enter", ["Enter"], "Lesson done")
 
 # --- lesson 15: scripts and Obsidian ------------------------------------------------------------
 step("lesson 15", ["Enter"], "Lesson 15/39: Scripts and Obsidian")
-step("Enter", ["Enter"], "And : runs them in here")
-step(":tasks", [":", ("tasks",), "Enter"], "What it printed")
+step("Enter", ["Enter"], "run inside cnotes too")
+step(":tasks", [":", ("tasks",), "Enter"], "What the command printed")
 check("  its output, in a box", ":tasks" in screen(), screen()[-500:])
 step("q closes it", ["q"], "network tools too")
 step(":subnet", [":", ("subnet 192.168.1.0/24",), "Enter"], "cnotes subnet")
@@ -347,26 +347,26 @@ check("  the end of the basics: the next lesson starts a new section",
 # --- lesson 18: every kind of session ---------------------------------------------------------------
 step("lesson 18", ["Enter"], "Lesson 18/39: Every kind of session")
 check("  its card names its section", "Sessions and protocols" in box(), box())
-step("Enter", ["Enter"], "S lists the sessions")
-step("S", ["S"], "n adds one")
-step("n ann@mail01:2222", ["n", ("ann@mail01:2222",), "Enter"], "Telnet, for an old switch")
+step("Enter", ["Enter"], "lists the saved sessions")
+step("S", ["S"], "n adds a session")
+step("n ann@mail01:2222", ["n", ("ann@mail01:2222",), "Enter"], "telnet:// is for an old switch")
 m = read("hosts/mail01.md") or ""
 check("  ssh, as ann, on port 2222", "ann" in m and "2222" in m, m)
-step("n telnet://switch1", ["n", ("telnet://switch1",), "Enter"], "A serial console")
+step("n telnet://switch1", ["n", ("telnet://switch1",), "Enter"], "serial: is a console cable")
 check("  telnet", "telnet" in (read("hosts/switch1.md") or ""), read("hosts/switch1.md"))
 step("n serial:/dev/ttyUSB0@9600", ["n", ("serial:/dev/ttyUSB0@9600",), "Enter"],
-     "A Windows desktop")
+     "rdp:// is a Windows desktop")
 check("  serial, at 9600", "9600" in (read("hosts/ttyUSB0.md") or ""), read("hosts/ttyUSB0.md"))
 step("n rdp://desk01, n vnc://kiosk01", ["n", ("rdp://desk01",), "Enter", "n",
-     ("vnc://kiosk01",), "Enter"], ":connect --dry-run shows")
+     ("vnc://kiosk01",), "Enter"], "--dry-run shows the command")
 step(":connect --dry-run switch1", [":", ("connect --dry-run switch1",), "Enter"],
      "The program and its arguments")
 check("  what it would run, and nothing ran", "telnet" in screen() and "switch1" in screen(),
       screen()[-600:])
-step("q", ["q"], "And RDP")
-step(":connect --dry-run desk01", [":", ("connect --dry-run desk01",), "Enter"], "q closes it")
+step("q", ["q"], "The same for the Windows desktop")
+step(":connect --dry-run desk01", [":", ("connect --dry-run desk01",), "Enter"], "Press q to close it.")
 check("  an RDP client and desk01", "desk01" in screen(), screen()[-600:])
-step("q", ["q"], "Each is a note in hosts/")
+step("q", ["q"], "Each session is a note in hosts/")
 step("Enter", ["Enter"], "Lesson done")
 
 # --- lesson 19: inside a session ----------------------------------------------------------------------
@@ -377,7 +377,7 @@ step("Enter", ["Enter"], "put the bar on practice")
 keys("S", "/")
 type_in("practice")
 keys("Enter")
-step("C: connected", ["C"], "the screen goes into practice's note")
+step("C: connected", ["C"], "screen shows goes into its note")
 def practice_panes():
     """The session's window: (its pane, the notes pane beside it), or None."""
     for w in tm("list-windows", "-t", "s", "-F", "#{window_index}").split():
@@ -421,7 +421,7 @@ def bang_on(words):
         keys("Down")
     return False
 bang_on("Step one")
-check("! on the first block: what will run, and where", "The box shows" in box() and
+check("! on the first block: what will run, and where", "Nothing has run yet" in box() and
       "this computer" in screen(), screen()[-800:])
 keys("y")
 check("y: it runs, here", wait_for(lambda: "Enter: back to cnotes" in screen(), 8), screen()[-500:])
@@ -454,11 +454,11 @@ step("o practice runbook, :runbook", ["o", ("practice runbook",), "Enter", ":", 
      "Enter"], "Step 1 of 3")
 keys("y")
 wait_for(lambda: "Enter: back to cnotes" in screen(), 8)
-step("y, Enter", ["Enter"], "s skips it")
-step("s", ["s"], "y runs the last one")
+step("y, Enter", ["Enter"], "to skip it")
+step("s", ["s"], "Step 3 is the last")
 keys("y")
 wait_for(lambda: "Enter: back to cnotes" in screen(), 8)
-step("y, Enter: the run ends", ["Enter"], "At the end of the note")
+step("y, Enter: the run ends", ["Enter"], "Look at the end of the note")
 rb = read("Practice runbook.md") or ""
 check("  the run, in the note: two done, one skipped", "## Run " in rb and "2 of 3 done" in rb and
       "skipped" in rb, rb[-600:])
@@ -469,16 +469,16 @@ step("lesson 22", ["Enter"], "Lesson 22/39: Your inventory")
 check("  (no lab yet)", read("hosts/lab/r1.md") is None)
 step("Enter", ["Enter"], "import csv files/devices.csv")
 step(":import csv", [":", ("import csv files/devices.csv --folder lab",), "Enter"],
-     "A note for each")
+     "A note is made for each row")
 check("  a note for each device, its columns as properties",
       "model: ISR 4331" in (read("hosts/lab/r2.md") or ""), read("hosts/lab/r2.md"))
 step("q", ["q"], "Press S")
-step("S: lab among the sessions", ["S"], ":inventory lists them")
+step("S: lab among the sessions", ["S"], "inventory lists every host")
 check("  r1 and web01 in it", "r1" in screen() and "web01" in screen(), screen())
-step(":inventory", [":", ("inventory",), "Enter"], "q closes it")
+step(":inventory", [":", ("inventory",), "Enter"], "Press q to close it.")
 check("  every detail", "FTX2024C3D4" in screen() or "ISR 4331" in screen(), screen()[-800:])
 step("q", ["q"], "warranty ends soon")
-step("Esc, a: the tasks", ["Escape", "a"], "Esc closes the list")
+step("Esc, a: the tasks", ["Escape", "a"], "There it is, due before")
 check("  r2's warranty task", "Renew or replace r2" in screen(), screen())
 step("Esc", ["Escape"], "Lesson done")
 
@@ -491,10 +491,10 @@ check("  three answer, ghost does not", "3 of 4 ran cleanly" in screen() and
 check("  and each answer is in its note", "load average" in (read("hosts/lab/r1.md") or ""),
       read("hosts/lab/r1.md"))
 step("q", ["q"], "backup lab")
-step(":backup lab", [":", ("backup lab",), "Enter"], "Kept.")
+step(":backup lab", [":", ("backup lab",), "Enter"], "Their configurations are kept")
 step("q, :backup lab again", ["q", ":", ("backup lab",), "Enter"], "backup-diff lab/r1")
 step("q, :backup-diff lab/r1", ["q", ":", ("backup-diff lab/r1",), "Enter"],
-     "Lines that change every time")
+     "change on every fetch")
 check("  the ntp line changed; the community string never kept",
       "ntp server" in screen() and "s3cret" not in screen(), screen()[-800:])
 kept = "".join(open(os.path.join(dp, f)).read() for dp, _, fs in
@@ -508,13 +508,13 @@ step("Enter", ["Enter"], "snapshot lab")
 step(":snapshot lab", [":", ("snapshot lab",), "Enter"], "web01's disk has filled")
 step("q, again", ["q", ":", ("snapshot lab",), "Enter"], "snapshot-diff lab/web01 disk")
 step("q, :snapshot-diff", ["q", ":", ("snapshot-diff lab/web01 disk",), "Enter"],
-     "From cron every night")
+     "Run from cron every night")
 step("q", ["q"], "Lesson done")
 
 # --- lesson 25: subnets and sweeps --------------------------------------------------------------------------
 step("lesson 25", ["Enter"], "Lesson 25/39: Subnets and sweeps")
 step("Enter", ["Enter"], "subnet 10.20.0.0/22")
-step(":subnet --split", [":", ("subnet 10.20.0.0/22 --split 24",), "Enter"], "four /24s")
+step(":subnet --split", [":", ("subnet 10.20.0.0/22 --split 24",), "Enter"], "four /24 networks")
 step("q", ["q"], "scan 127.0.0.0/30")
 step(":scan: the practice listener answers", [":", ("scan 127.0.0.0/30 --ports 5905,5906",),
      "Enter"], "127.0.0.1 has 5905 open")
@@ -540,7 +540,7 @@ if shutil.which("openssl"):
     step("Enter", ["Enter"], "certs tls-practice")
     step(":certs", [":", ("certs tls-practice",), "Enter"], "added a task to renew it")
     check("  soon, in 19 or 20 days", "soon" in screen() and "days)" in screen(), screen()[-600:])
-    step("q, a", ["q", "a"], "Esc closes the list")
+    step("q, a", ["q", "a"], "Press Esc to close the list.")
     check("  the renewal task", "Renew the certificate" in screen(), screen())
     step("Esc", ["Escape"], "cert: 443")
     step("Enter", ["Enter"], "Lesson done")
@@ -556,24 +556,24 @@ step("Enter", ["Enter"], "log called Ann")
 step(":log", [":", ("log called Ann: printer offline",), "Enter"], "Now a ticket")
 check("  in today's note", any("called Ann" in open(os.path.join(vault, "daily", f)).read()
       for f in os.listdir(os.path.join(vault, "daily"))))
-step(":ticket", [":", ("ticket 4521 Printer in B12",), "Enter"], "this is its summary")
-step("q", ["q"], "Go to it")
+step(":ticket", [":", ("ticket 4521 Printer in B12",), "Enter"], "the box shows its summary")
+step("q", ["q"], "Go to the ticket's note")
 step("o 4521", ["o", ("4521",), "Enter"], "log --spent 20m")
 step(":log --spent", [":", ("log --spent 20m replaced the toner",), "Enter"], "ticket 4521 --copy")
 check("  in the ticket's note", "replaced the toner" in (read("tickets/4521.md") or ""),
       read("tickets/4521.md"))
 step(":ticket --copy", [":", ("ticket 4521 --copy",), "Enter"], "log --close")
 step(":log --close", [":", ("log --close Ann says it prints",), "Enter"], "tickets --all")
-step(":tickets --all", [":", ("tickets --all",), "Enter"], "q closes it")
+step(":tickets --all", [":", ("tickets --all",), "Enter"], "Press q to close it.")
 check("  closed, 20 min", "closed" in screen() and "20 min" in screen(), screen()[-600:])
 step("q", ["q"], "Lesson done")
 
 # --- lesson 28: snippets ---------------------------------------------------------------------------------------------
 step("lesson 28", ["Enter"], "Lesson 28/39: Snippets")
-step("Enter", ["Enter"], "every snippet, and its blanks")
+step("Enter", ["Enter"], "the blanks each one has")
 step(":snip", [":", ("snip",), "Enter"], "snip password reset user=ann")
 step("q, :snip password reset", ["q", ":", ("snip password reset user=ann ticket=4521",), "Enter"],
-     "Filled in and on the clipboard")
+     "Filled in, today")
 step("Enter", ["Enter"], "Lesson done")
 
 # --- lesson 29: on a schedule ------------------------------------------------------------------------------------------
@@ -593,12 +593,12 @@ check("  in the vault's folder", os.path.exists(os.path.join(vault, "lab.xlsx"))
 step("q, :tasks --xlsx", ["q", ":", ("tasks --xlsx tasks.xlsx",), "Enter"], "blank sheet")
 step("q, :inventory --template", ["q", ":", ("inventory --template blank.xlsx",), "Enter"],
      "drop-down")
-step("q", ["q"], "Open them")
+step("q", ["q"], "open them with Excel")
 step("Enter", ["Enter"], "Lesson done")
 step("lesson 31", ["Enter"], "Lesson 31/39: From Excel back to notes")
 step("Enter", ["Enter"], "--replace --dry-run")
 step(":import --dry-run", [":", ("import csv files/devices-from-excel.csv --folder lab "
-     "--replace --dry-run",), "Enter"], "--update adds only")
+     "--replace --dry-run",), "Enter"], "--update would only fill")
 check("  each change named, nothing changed yet", "model: ISR 4331 -> ISR 4451" in screen() and
       "ISR 4331" in (read("hosts/lab/r2.md") or ""), screen()[-900:])
 step("q, :import --replace", ["q", ":", ("import csv files/devices-from-excel.csv --folder lab "
@@ -612,10 +612,10 @@ step("Enter", ["Enter"], "Lesson done")
 step("lesson 32", ["Enter"], "Lesson 32/39: Tables, reports, timesheets")
 step("Enter", ["Enter"], "table hosts/lab")
 step(":table hosts/lab", [":", ("table hosts/lab",), "Enter"], "Every property")
-step("q, o vlan", ["q", "o", ("vlan",), "Enter"], "with no name")
-step(":table: this note's tables", [":", ("table",), "Enter"], "each table as a sheet")
+step("q, o vlan", ["q", "o", ("vlan",), "Enter"], "with no folder shows")
+step(":table: this note's tables", [":", ("table",), "Enter"], "each of the note's tables a sheet")
 check("  both tables", "management" in screen() and "Gi1/0/24" in screen(), screen()[-900:])
-step(":table --xlsx", ["q", ":", ('table "VLAN plan" --xlsx vlans.xlsx',), "Enter"], "the lot")
+step(":table --xlsx", ["q", ":", ('table "VLAN plan" --xlsx vlans.xlsx',), "Enter"], "everything at once")
 step(":report --xlsx", ["q", ":", ("report --xlsx report.xlsx",), "Enter"], "Summary, Inventory")
 step("q", ["q"], "timesheet")
 step(":timesheet", [":", ("timesheet",), "Enter"], "every Monday")
@@ -694,7 +694,7 @@ step("Enter", ["Enter"], "type handoff")
 step(":handoff", [":", ("handoff",), "Enter"], "log something")
 check("  ghost does not resolve; r2's warranty", "ghost" in screen() and "r2" in screen(),
       screen()[-900:])
-step(":log", ["q", ":", ("log --spent 15m checked the lab",), "Enter"], "keep it")
+step(":log", ["q", ":", ("log --spent 15m checked the lab",), "Enter"], "keep the handoff")
 step(":handoff --save", [":", ("handoff --save",), "Enter"], "at the end of each shift")
 day = [f for f in os.listdir(os.path.join(vault, "daily"))] if os.path.isdir(
     os.path.join(vault, "daily")) else []
@@ -702,7 +702,7 @@ check("  in today's note", day and "## Handoff" in read("daily/" + day[0]), day)
 step("Enter", ["Enter"], "Lesson done")
 step("lesson 38", ["Enter"], "Lesson 38/39: A change, recorded")
 step("Enter", ["Enter"], "change CHG1 r1")
-step(":change", [":", ('change CHG1 r1 --title "New NTP server"',), "Enter"], "go to it")
+step(":change", [":", ('change CHG1 r1 --title "New NTP server"',), "Enter"], "go to the change")
 step("o CHG1", ["q", "o", ("CHG1",), "Enter"], "change --close")
 step(":change --close", [":", ("change --close",), "Enter"], "What changed")
 t = read("changes/CHG1.md") or ""
@@ -714,11 +714,11 @@ step(":publish", [":", ('publish "Kitchen and bedroom" --to site --title "Home p
      "Enter"], "go to Budget")
 check("  the site, in the vault", os.path.exists(os.path.join(vault, "site", "index.html")) and
       os.path.exists(os.path.join(vault, "site", "Budget.html")))
-step("o budget", ["q", "o", ("budget",), "Enter"], "publish: false keeps a note out")
+step("o budget", ["q", "o", ("budget",), "Enter"], "is kept out")
 bp = os.path.join(vault, "Kitchen and bedroom", "Budget.md")
 open(bp, "w").write("---\npublish: false\n---\n" + open(bp).read())   # (as the editor would)
 step(":publish again", [":", ('publish "Kitchen and bedroom" --to site',), "Enter"],
-     "Its page is gone")
+     "Budget's page is gone")
 check("  Budget's page removed", not os.path.exists(os.path.join(vault, "site", "Budget.html")))
 step("q, Enter", ["q", "Enter"], "That is the tutorial")
 if shutil.which("sqlite3") and shutil.which("pass"):
@@ -841,7 +841,7 @@ tm("new-session", "-d", "-s", "s", "-x", "110", "-y", "34", "-c", home, "env", "
 wait_for(lambda: box(), 8)
 keys("Enter", "$")
 check("outside tmux, $: cnotes moves into its tmux session, the lesson goes on there",
-      wait_for(lambda: "Ctrl-b then" in box("cnotes:0.0"), 8), box("cnotes:0.0"))
+      wait_for(lambda: "The window is split" in box("cnotes:0.0"), 8), box("cnotes:0.0"))
 tm("kill-session", "-t", "cnotes")
 
 # --- cnotes guide; the pretend computer -------------------------------------------------------------------

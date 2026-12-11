@@ -4,6 +4,16 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Changed
+- The tutorial teaches instead of only directing: each of its 235 steps
+  says what the key or command is for, exactly what to type, and what to
+  look for once it is done (where it was a bare "Press `k`."). The
+  lessons' opening cards say what the lesson covers and why.
+- The tutorial's and a course's box grows to fit what it says, up to two
+  fifths of the window (it was three rows of text however long the step,
+  so a course step and its "Checked on" line could be cut off); a hint
+  can be up to 500 characters (220).
+
 ## [1.2.0] - 2026-12-10
 
 Course packs, and the same notes everywhere: `cnotes course` runs

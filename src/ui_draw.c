@@ -1358,7 +1358,14 @@ int g_tut_rows;
 
 int tut_box_rows(int rows)
 {
-    return !g_tut_rows ? 0 : rows >= 18 ? 5 : 3;
+    if (!g_tut_rows)
+        return 0;
+    if (rows < 18)
+        return 3;
+    int h = tut_text_rows(COLS) + 2, most = rows * 2 / 5;   /* (the text, and its borders) */
+    if (h > most)
+        h = most;
+    return h < 5 ? 5 : h;
 }
 
 void screen_size(int *rows, int *cols)

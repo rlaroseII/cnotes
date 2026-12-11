@@ -309,251 +309,389 @@ KEY_STEP(d_reimport, file_has(a, "databases/shop-db/customers.md", "| phone |"))
 #define MOVE "j k \xE2\x86\x93 \xE2\x86\x91 g G"
 
 static const Step L1[] = {
-    { "This box is your guide. Each step says what to press, lights up where, and moves "
-      "on by itself once you have. `Ctrl-T` opens the lesson menu: skip, jump, or leave.",
+    { "This box is your guide. Each step explains one thing, tells you exactly what to "
+      "press, and lights up where to look: the pane gets a \xE2\x96\xB6 and the key is lit "
+      "in the bar at the bottom. Once you have done it, the step is ticked and the next "
+      "one comes by itself. Stuck? `Ctrl-T` opens the lesson menu, to go on, skip, start "
+      "again or leave. This lesson: moving around the screen.",
       NULL, 0, NULL, 0, NULL },
-    { "On the left: the notes. Press `j` (or `\xE2\x86\x93`) to move down the list.", k_down, 1,
+    { "The left pane is the notes list: every note in the vault, one per line. The "
+      "highlighted line is the bar; whatever note it is on shows on the right. Press `j` "
+      "(or `\xE2\x86\x93`) to move the bar down one note, and watch the preview change.", k_down, 1,
       NULL, PL, "j \xE2\x86\x93" },
-    { "`k` (or `\xE2\x86\x91`) moves up. Press `k`.", k_up, 1, NULL, PL, "k \xE2\x86\x91" },
-    { "`G` jumps to the last note. Press `G`.", k_end, 1, NULL, PL, "G End" },
-    { "And `g` to the first. Press `g`.", k_home, 1, NULL, PL, "g Home" },
-    { "`Tab` moves between the panes: the list, the preview (right), Backlinks and Links "
-      "(bottom right). Press `Tab`.", f_preview, 0, NULL, PP, "Tab" },
-    { "`Shift-Tab` goes the other way. Press `Shift-Tab` to come back to the list.", f_list, 0,
+    { "`k` (or `\xE2\x86\x91`) moves the bar up one note. These are Vim's keys, so your "
+      "hand never leaves the home row; the arrows work just as well. Press `k`.",
+      k_up, 1, NULL, PL, "k \xE2\x86\x91" },
+    { "In a long list, stepping one note at a time is slow. `G` jumps the bar straight to "
+      "the last note. Press `G`.", k_end, 1, NULL, PL, "G End" },
+    { "And `g` jumps back to the first note (`Home` and `End` do the same). Press `g`.",
+      k_home, 1, NULL, PL, "g Home" },
+    { "The screen is split into panes: the list on the left, the preview on the right, and "
+      "Backlinks and Links at the bottom right. The keys act on the pane that has the bar, "
+      "the one whose title is lit. `Tab` moves the bar to the next pane. Press `Tab` to "
+      "move into the preview.", f_preview, 0, NULL, PP, "Tab" },
+    { "`Shift-Tab` moves through the panes the other way. Press `Shift-Tab` to bring the "
+      "bar back to the notes list.", f_list, 0,
       NULL, PL, "Shift-Tab Tab" },
-    { "`?` shows every key, in one list. Press `?`.", m_help, 0, NULL, 0, "?" },
-    { "`j` and `k` scroll it. `q` (or `Esc`) closes it: press `q`.", m_normal, 0, NULL, 0,
+    { "You do not have to remember every key: `?` shows them all on one page, grouped by "
+      "what they do. Press `?`.", m_help, 0, NULL, 0, "?" },
+    { "That is every key. `j` and `k` scroll the page; `q` (or `Esc`) closes it and brings "
+      "you back where you were. Have a look, then press `q`.", m_normal, 0, NULL, 0,
       "q Esc" },
 };
 
 static const Step L2[] = {
-    { "You can read and copy a note without opening an editor: a cursor line, a selection, "
-      "and the clipboard.", NULL, 0, NULL, 0, NULL },
-    { "Put the bar on Reading practice (`j` and `k`) and press `\xE2\x86\x92` (or `l`) to go "
-      "into the note.", in_reading, 0, "Reading practice", PL, MOVE " o \xE2\x86\x92 l" },
-    { "Now `\xE2\x86\x93` and `\xE2\x86\x91` move a cursor line through the text. Press "
-      "`\xE2\x86\x93`.", r_down, 1, NULL, PP, "\xE2\x86\x93 j" },
-    { "`v` starts selecting lines. Press `v`, then `\xE2\x86\x93` twice.", r_select, 0, NULL, PP,
+    { "Most of the time you only want to read a note, or copy a few lines out of it into a "
+      "ticket, a chat or a terminal. You can do that without opening an editor: go into "
+      "the note, move a cursor line through it, select lines and copy them. This lesson "
+      "shows how.", NULL, 0, NULL, 0, NULL },
+    { "First, the note. Move the bar to Reading practice in the list (`j` and `k`; it has "
+      "a \xE2\x96\xB6), then press `\xE2\x86\x92` (or `l`) to go into it. The bar moves "
+      "into the preview, onto the note's first line.", in_reading, 0, "Reading practice",
+      PL, MOVE " o \xE2\x86\x92 l" },
+    { "You are inside the note now. `\xE2\x86\x93` and `\xE2\x86\x91` (or `j` and `k`) "
+      "move the cursor line through its text, one line at a time. Press `\xE2\x86\x93`.",
+      r_down, 1, NULL, PP, "\xE2\x86\x93 j" },
+    { "To copy, first select. `v` starts a selection at the cursor line; then each "
+      "`\xE2\x86\x93` stretches it one line further, and the selected lines are lit. Press "
+      "`v`, then `\xE2\x86\x93` twice.", r_select, 0, NULL, PP,
       "v \xE2\x86\x93 j" },
-    { "`y` copies what is selected (to the clipboard, when there is one). Press `y`.",
+    { "`y` copies the selected lines to the clipboard (when this computer has one: "
+      "wl-clipboard on Wayland, xclip on X11), ready to paste anywhere. The bottom line "
+      "says how much was copied. Press `y`.",
       r_copy, 1, NULL, PP, "y" },
-    { "`z` fills the window with the note. Press `z`.", r_zoom, 0, NULL, PP, "z" },
-    { "`z` again puts it back. Press `z`.", r_unzoom, 0, NULL, PP, "z" },
-    { "`\xE2\x86\x90` (or `h`, or `Esc`) leaves the note for the list. Press `\xE2\x86\x90`.",
+    { "A long note is easier to read with the whole window. `z` hides the other panes and "
+      "fills the window with the note. Press `z`.", r_zoom, 0, NULL, PP, "z" },
+    { "`z` again puts the panes back as they were. Press `z`.", r_unzoom, 0, NULL, PP, "z" },
+    { "`\xE2\x86\x90` (or `h`, or `Esc`) leaves the note and puts the bar back on the "
+      "notes list. Press `\xE2\x86\x90`.",
       f_list, 0, NULL, PL, "\xE2\x86\x90 h Esc" },
 };
 
 static const char *const R3[] = { "My first note.md", "My notes.md", NULL };
 static const Step L3[] = {
-    { "Notes are Markdown files: `n` makes one, `e` edits it, `R` renames it, `D` deletes it, "
-      "and `u` undoes that. Your editor opens for writing.", NULL, 0, NULL, 0, NULL },
-    { "Press `n`, type `My first note` and press `Enter`. In the editor write a line, then save "
-      "and quit (Vim: `Esc`, then `:wq` `Enter`; nano: `Ctrl-O`, `Enter`, `Ctrl-X`).", n_made, 0,
+    { "Every note is a Markdown file in the vault's folder: plain text, readable by "
+      "anything. cnotes does not write the text for you: it opens the note in your own "
+      "editor (Vim, nano, whatever you chose at setup), and when you save and quit you are "
+      "back in cnotes. This lesson: make a note, edit it, rename it, delete it, and bring "
+      "it back.", NULL, 0, NULL, 0, NULL },
+    { "`n` makes a new note. Press `n`, type the name `My first note` and press `Enter`. "
+      "Your editor opens on the new file: write any line, then save and quit (Vim: `Esc`, "
+      "then `:wq` and `Enter`; nano: `Ctrl-O`, `Enter`, then `Ctrl-X`). You come back here "
+      "with the note in the list.", n_made, 0,
       NULL, PL, "n" },
-    { "`e` opens the note in your editor again. With My first note selected, press `e`, add a "
-      "line, save and quit.", n_edit, 1, "My first note", PL, MOVE " e" },
-    { "`R` renames it, and the links to it follow. Press `R`, make the name `My notes`, press "
-      "`Enter`.", n_renamed, 0, "My first note", PL, MOVE " R" },
-    { "`D` deletes it, after asking. Press `D`, then `y`.", n_deleted, 0, "My notes", PL,
+    { "`e` opens the note the bar is on in your editor again, to change it. With My first "
+      "note selected (it has a \xE2\x96\xB6), press `e`, add a second line, then save and "
+      "quit as before. The preview shows both lines.", n_edit, 1, "My first note", PL, MOVE " e" },
+    { "`R` renames a note. The file is renamed, and every link to it in other notes is "
+      "changed to match, so nothing breaks. Press `R`, change the name to `My notes` (the "
+      "cursor keys and `Backspace` edit it), and press `Enter`.", n_renamed, 0, "My first note",
+      PL, MOVE " R" },
+    { "`D` deletes the note the bar is on. It asks first, so a stray key cannot lose "
+      "anything: press `D`, read the question at the bottom, then press `y` for yes.",
+      n_deleted, 0, "My notes",
+      PL,
       MOVE " D" },
-    { "Deleted notes go to the trash, and `u` brings the last one back. Press `u`.", n_back, 0,
+    { "Deleted notes are not gone: they go to the vault's trash. `u` undoes the last "
+      "delete and puts the note back where it was. Press `u`, and My notes is in the list "
+      "again.", n_back, 0,
       NULL, PL, "u" },
 };
 
 static const Step L4[] = {
-    { "[[Double brackets]] link one note to another. Links (bottom right) lists where a "
-      "note points; Backlinks, what points to it.", NULL, 0, NULL, 0, NULL },
-    { "Select Links practice in the list (`j` and `k`).", l_on, 0, "Links practice", PL,
+    { "Notes connect through links. Writing [[Groceries]] in a note links it to the note "
+      "called Groceries. Each note shows both directions: Links (bottom right) lists the "
+      "notes it points to, and Backlinks lists the notes that point to it, with no work on "
+      "your part. This lesson: follow links, go back and forward, and copy a link.",
+      NULL, 0, NULL, 0, NULL },
+    { "Move the bar to Links practice in the list (`j` and `k`, or `o` and its name). Look "
+      "at its preview: the words in [[double brackets]] are its links, and the Links pane "
+      "(bottom right) lists them.", l_on, 0, "Links practice", PL,
       MOVE " o" },
-    { "`Shift-Tab` goes to the Links pane. Press `Shift-Tab`.", l_pane, 0, NULL, PK,
+    { "To follow a link, the bar goes to the Links pane. `Shift-Tab` moves it there from "
+      "the list. Press `Shift-Tab`.", l_pane, 0, NULL, PK,
       "Shift-Tab Tab" },
-    { "Put the bar on Groceries and press `Enter`: you follow the link.", l_follow, 0,
+    { "The Links pane lists every note Links practice points to. Put the bar on Groceries "
+      "(`j` and `k`) and press `Enter`: cnotes follows the link and opens Groceries, as a "
+      "browser follows a link to a page.", l_follow, 0,
       "Groceries", PK, MOVE " Enter" },
-    { "`Backspace` (or `[`) goes back to where you were. Press `Backspace`.", l_back, 0, NULL,
+    { "Like a browser, cnotes remembers where you have been. `Backspace` (or `[`) goes "
+      "back to the note you came from. Press `Backspace`, and you are on Links practice "
+      "again.", l_back, 0, NULL,
       0, "Backspace [" },
-    { "`]` goes forward again. Press `]`.", l_follow, 0, NULL, 0, "]" },
-    { "Press `Tab` until the Backlinks pane has the bar: the notes that link to Groceries.",
+    { "And `]` goes forward again, to the note you just came back from. Press `]`, and you "
+      "are on Groceries again.", l_follow, 0, NULL, 0, "]" },
+    { "Now the other direction: which notes link to Groceries? Press `Tab` until the "
+      "Backlinks pane has the bar (its title is lit). It lists them, and Links practice is "
+      "among them, though nobody wrote that down in Groceries.",
       l_backs, 0, NULL, PB, "Tab Shift-Tab" },
-    { "`Y` copies a link to the note you are on, ready to paste into another. Press `Y`.",
+    { "To link to this note from another one, you need its link. `Y` copies [[Groceries]] "
+      "to the clipboard, ready to paste into any note. Press `Y`.",
       l_copy, 1, NULL, 0, "Y" },
 };
 
 static const Step L5[] = {
-    { "Three ways to find things: by name, by the words inside, by tag.", NULL, 0, NULL, 0,
+    { "Three ways to find a note: by its name, when you know roughly what it is called; by "
+      "the words inside it, when you only remember what it said; and by tag, for every "
+      "note of one kind. This lesson tries each.", NULL, 0, NULL, 0,
       NULL },
-    { "`o` (or `Ctrl-P`) jumps to a note by its name. Press `o`, type `soup`, press `Enter`.",
+    { "`o` (or `Ctrl-P`) jumps to a note by its name. You need not type all of it: a few "
+      "letters from anywhere in the name will do, and the closest matches are listed as "
+      "you type. Press `o`, type `soup`, and press `Enter` to go to the first match.",
       s_soup, 0, NULL, 0, "o Ctrl-P" },
-    { "`/` searches the text of every note. Press `/`, type `garlic`, press `Enter`.", s_garlic,
+    { "`/` searches the text inside every note, not just the names. Press `/`, type "
+      "`garlic`, and press `Enter`.", s_garlic,
       0, NULL, PL, "/" },
-    { "The list shows only the notes with garlic in them. `Esc` clears the search.", s_clear,
+    { "The list now holds only the notes with garlic in them. The search stays until you "
+      "clear it: `Esc` clears it and brings back every note. Press `Esc`.", s_clear,
       0, NULL, PL, "Esc " MOVE },
-    { "A #tag finds the notes with that tag. Press `/`, type `#recipe`, press `Enter`.", s_tag,
+    { "A tag like #recipe marks a note as one of a kind. The same `/` finds every note "
+      "with a tag: press `/`, type `#recipe` (with the #), and press `Enter`.", s_tag,
       0, NULL, PL, "/" },
-    { "`Esc` clears it.", s_clear, 0, NULL, PL, "Esc " MOVE },
-    { "`t` lists every tag, with how many notes have it. Press `t`.", s_tags, 0, NULL, PL,
+    { "Those are the notes tagged #recipe. Press `Esc` to clear the search and see every "
+      "note again.", s_clear, 0, NULL, PL, "Esc " MOVE },
+    { "To see what tags the vault uses at all, `t` lists every tag with how many notes "
+      "have it. Press `t`.", s_tags, 0, NULL, PL,
       "t" },
-    { "`Enter` on a tag shows its notes; `Esc` goes back to all of them. Press `Esc`.",
+    { "`Enter` on a tag would list its notes, as the search did. For now, press `Esc` to "
+      "go back to all the notes.",
       s_untags, 0, NULL, PL, "Esc Enter " MOVE },
 };
 
 static const Step L6[] = {
-    { "Tags (#errands) and properties (the --- block at a note's top) say what a note is "
-      "about.", NULL, 0, NULL, 0, NULL },
-    { "Go to Groceries (`o`, `groceries`, `Enter`). Its properties show as a table at the top.",
+    { "Two ways to say what a note is: tags (#errands), written anywhere in it, and "
+      "properties, a block at the very top of the note between two --- lines, with a name "
+      "and a value on each line (status: active). Properties are what Obsidian uses too. "
+      "This lesson looks at both.", NULL, 0, NULL, 0, NULL },
+    { "Go to Groceries: press `o`, type `groceries`, press `Enter`. At the top of its "
+      "preview, its properties are shown as a small table, one row for each.",
       p_groc, 0, "Groceries", PL, MOVE " o Ctrl-P" },
-    { "`p` lists every property in the vault, and what kind each is. Press `p`.", p_props, 0,
+    { "`p` lists every property used anywhere in the vault, with the kind of value each "
+      "holds (text, a date, a list). It is the quickest way to see what you can search and "
+      "sort by. Press `p`.", p_props, 0,
       NULL, 0, "p" },
-    { "`Esc` goes back to the notes.", p_unprops, 0, NULL, PL, "Esc " MOVE },
-    { "Tags in the properties count too. Press `/`, type `#errands`, press `Enter`.",
+    { "Press `Esc` to close the list of properties and go back to the notes.", p_unprops, 0, NULL, PL, "Esc " MOVE },
+    { "A tag written in the properties (tags: [errands]) counts just like one written in "
+      "the text. Press `/`, type `#errands`, press `Enter`: Groceries is found by the tag "
+      "in its properties.",
       p_errands, 0, NULL, PL, "/" },
-    { "`Esc` clears it.", s_clear, 0, NULL, PL, "Esc " MOVE },
+    { "Press `Esc` to clear the search.", s_clear, 0, NULL, PL, "Esc " MOVE },
 };
 
 static const char *const RW[] = { KB "Bedroom refresh.md", "Tile shop.md", KB "Tile shop.md",
                                    NULL };
 static const Step LW[] = {
-    { "Six notes about two home projects, in Kitchen and bedroom. A link is written in one "
-      "note only; the note it points to lists it under Backlinks by itself.", NULL, 0, NULL, 0,
+    { "Six notes about two home projects, in the folder Kitchen and bedroom. They show "
+      "what links are really for: a link is written in one note only, and the note it "
+      "points to lists it under Backlinks by itself. A link can point to a whole note, a "
+      "heading in it, or one line of it. This lesson follows each kind.", NULL, 0, NULL, 0,
       NULL },
-    { "Go to Kitchen remodel (`o`, `kitchen`, `Enter`). Links (bottom right) lists what it "
-      "points to: a person, two headings in other notes, a shop.", w_kitchen, 0,
+    { "Go to Kitchen remodel: press `o`, type `kitchen`, press `Enter`. Its Links pane "
+      "(bottom right) lists what it points to: a person, two headings in other notes, and "
+      "a shop that has no note yet.", w_kitchen, 0,
       "Kitchen remodel", PL, MOVE " o Ctrl-P" },
-    { "`Shift-Tab` to Links, put the bar on Paint#Colours and press `Enter`: Paint opens at "
-      "its Colours heading.", w_paint, 0, "Paint#Colours", PK, MOVE " Enter Shift-Tab Tab" },
-    { "`Shift-Tab` again, to Backlinks: both projects link here. Bedroom refresh points at "
-      "one line, with [[Paint#^sage]] (the ^sage at the end of that line).", w_pbacks, 0, NULL,
+    { "A link can point to a heading inside a note: [[Paint#Colours]]. `Shift-Tab` to the "
+      "Links pane, put the bar on Paint#Colours (it has a \xE2\x96\xB6) and press `Enter`: "
+      "Paint opens with its Colours heading at the top, not at the start of the note.",
+      w_paint, 0, "Paint#Colours",
+      PK, MOVE " Enter Shift-Tab Tab" },
+    { "`Shift-Tab` again, to Backlinks: both projects link to Paint. Bedroom refresh "
+      "points at one line of it with [[Paint#^sage]]: the ^sage at the end of a line in "
+      "Paint names that line, so a link can reach it. Have a look, then go on.", w_pbacks, 0, NULL,
       PB, "Shift-Tab Tab" },
-    { "`Backspace` goes back to Kitchen remodel.", w_kitchen, 0, NULL, 0, "Backspace [" },
-    { "Go to Marta (`o`, `marta`, `Enter`). Backlinks: the notes that link to her. "
-      "+ unlinked: notes that say Marta without a link.", w_marta, 0, "Marta", PL,
+    { "Press `Backspace` to go back to Kitchen remodel, where you came from.",
+      w_kitchen, 0, NULL, 0, "Backspace [" },
+    { "Go to Marta: press `o`, type `marta`, press `Enter`. Her Backlinks lists the notes "
+      "that link to her. Below them, + unlinked lists the notes that mention Marta by name "
+      "but have no link to her yet.", w_marta, 0, "Marta", PL,
       MOVE " o Ctrl-P" },
-    { "Press `Tab` until Backlinks has the bar, put it on Bedroom refresh (it says Marta, "
-      "unlinked) and press `L`: it becomes [[Marta]] there.", w_linked, 0, "Bedroom refresh", PB,
+    { "An unlinked mention is a link waiting to be made. Press `Tab` until Backlinks has "
+      "the bar, put it on Bedroom refresh (it says Marta, without a link) and press `L`: "
+      "the word becomes [[Marta]] in that note, and it moves up into her backlinks.",
+      w_linked, 0, "Bedroom refresh",
+      PB,
       MOVE " L Tab Shift-Tab" },
-    { "A link can come before its note. Go to Kitchen remodel, follow Tile shop in Links: "
-      "the note is made and opens in your editor. Write a line, save and quit.", w_tile, 2,
+    { "A link can be written before its note exists. Go to Kitchen remodel (`o`, "
+      "`kitchen`, `Enter`), `Shift-Tab` to Links, and follow Tile shop with `Enter`: there "
+      "is no such note, so cnotes makes it and opens it in your editor. Write a line, then "
+      "save and quit.", w_tile, 2,
       NULL, 0, NULL },
-    { "Write a link once and both ends know it, wherever the notes are. Press `Enter`.", NULL,
+    { "So: write a link once, in either note, and both ends know it, whatever folders the "
+      "notes are in; rename a note and its links follow. Press `Enter` to finish.", NULL,
       0, NULL, 0, NULL },
 };
 
 static const Step LG[] = {
-    { "Tags gather notes from anywhere; a / nests them: #project/kitchen and "
-      "#project/bedroom are both #project.", NULL, 0, NULL, 0, NULL },
-    { "Press `/`, type `#project`, press `Enter`: every project note, Paint too (it has "
-      "both tags).", g_proj, 0, NULL, PL, "/" },
-    { "Searches combine tags, properties and tasks. `Esc`, then `/`, type "
-      "`#project [status:active]`, `Enter`: the projects under way, not the someday ones.",
+    { "Tags gather notes from anywhere in the vault, whatever folder they are in. A / in a "
+      "tag nests it: #project/kitchen and #project/bedroom are both also #project. A "
+      "search can combine tags with properties and tasks, to ask questions like: which "
+      "projects are active and still have work to do?", NULL, 0, NULL, 0, NULL },
+    { "Press `/`, type `#project`, press `Enter`. Every project note is listed, both "
+      "kinds, and Paint too: it has both tags, so it belongs to both projects.",
+      g_proj, 0, NULL, PL, "/" },
+    { "A property in [square brackets] narrows the search to the notes where it has that "
+      "value. Press `Esc`, then `/`, type `#project [status:active]` and press `Enter`: "
+      "only the projects under way, not the someday ones.",
       g_active, 0, NULL, PL, "/ Esc" },
-    { "`Esc`, then `/`, type `#project task-todo:`, `Enter`: the project notes with a task "
-      "left to do.", g_todo, 0, NULL, PL, "/ Esc" },
-    { "`Esc` clears it.", s_clear, 0, NULL, PL, "Esc " MOVE },
-    { "`t` lists every tag with its count: #project/kitchen, #project/bedroom. `Enter` on "
-      "one would list its notes. Press `t`.", s_tags, 0, NULL, PL, "t" },
-    { "`Esc` goes back to the notes.", s_untags, 0, NULL, PL, "Esc Enter " MOVE },
-    { "Links say how notes connect, tags what they are, properties where they stand; one "
-      "search uses all three. Press `Enter`.", NULL, 0, NULL, 0, NULL },
+    { "task-todo: finds notes with an open task in them. Press `Esc`, then `/`, type "
+      "`#project task-todo:` and press `Enter`: the project notes that still have "
+      "something to do.", g_todo, 0, NULL, PL, "/ Esc" },
+    { "Press `Esc` to clear the search.", s_clear, 0, NULL, PL, "Esc " MOVE },
+    { "`t` lists every tag with its count; nested tags are listed under their parent: "
+      "#project, then #project/kitchen and #project/bedroom. Press `t`.",
+      s_tags, 0, NULL, PL, "t" },
+    { "`Enter` on a tag lists its notes. Press `Esc` to go back to the notes.",
+      s_untags, 0, NULL, PL, "Esc Enter " MOVE },
+    { "Links say how notes connect, tags what they are, properties where they stand; and "
+      "one search can ask about all three at once. Press `Enter` to finish.",
+      NULL, 0, NULL, 0, NULL },
 };
 
 static const Step L7[] = {
-    { "A daily note is a page for today, in the daily folder: a diary, a log, a scratch pad.",
+    { "A daily note is a page for one day, named by its date (2026-12-02) and kept in the "
+      "daily folder: somewhere to put a diary, a work log, or the scratch notes of the "
+      "day. One key makes today's, or opens it if it is already there.",
       NULL, 0, NULL, 0, NULL },
-    { "Press `d`: today's note opens in your editor. Write a line about today, save and "
-      "quit.", d_daily, 1, NULL, 0, "d" },
-    { "Every day gets its own, and links like [[2026-12-02]] point at days. The Daily "
-      "notes chapter shows how to give them a template. Press `Enter`.", NULL, 0, NULL, 0,
+    { "Press `d`: today's note opens in your editor (made first, if there is none yet). "
+      "Write a line about today, then save and quit.", d_daily, 1, NULL, 0, "d" },
+    { "Every day gets its own note, and since a note's name is its date, a link like "
+      "[[2026-12-02]] points at that day. The Daily notes chapter of the guide shows how "
+      "to start each one from a template. Press `Enter` to finish.", NULL, 0, NULL, 0,
       NULL },
 };
 
 static const char *const R8[] = { "Groceries.md", NULL };
 static const Step L8[] = {
-    { "A line like - [ ] garlic is a task. Add a date (\xF0\x9F\x93\x85 2026-12-24) and "
-      "it is due then.", NULL, 0, NULL, 0, NULL },
-    { "`a` lists every open task in the vault. Press `a`.", t_agenda, 0, NULL, 0, "a" },
-    { "Put the bar on garlic (from Groceries) and press `x`: it is ticked off there.", t_ticked, 0, NULL,
+    { "A task is any line written as - [ ] followed by what to do: - [ ] buy garlic. It "
+      "can be in any note. Add a date after it (\xF0\x9F\x93\x85 2026-12-24) and it is due "
+      "that day: cnotes lists it with the others and can remind you. This lesson lists the "
+      "tasks and ticks one off.", NULL, 0, NULL, 0, NULL },
+    { "`a` lists every open task in the vault in one place, from every note, sorted by due "
+      "date. Press `a`.", t_agenda, 0, NULL, 0, "a" },
+    { "Each line is a task and the note it is in. Put the bar on garlic (it is from "
+      "Groceries) and press `x`: it is ticked, the line in Groceries becomes - [x], and it "
+      "drops off the list of open ones.", t_ticked, 0, NULL,
       0, NULL },
-    { "`Esc` (or `q`) closes the list.", m_normal, 0, NULL, 0, NULL },
+    { "Press `Esc` (or `q`) to close the list.", m_normal, 0, NULL, 0, NULL },
 };
 
 static const char *const R9[] = { "Today's plan.md", "templates/Today's plan.md",
                                    "templates/Meeting.md", NULL };
 static const Step L9[] = {
-    { "A template is a note that new notes start from: the notes in the templates "
-      "folder.", NULL, 0, NULL, 0, NULL },
-    { "`N` makes a note from a template. Press `N`.", tp_pick, 0, NULL, 0, "N" },
-    { "In the Template box, Meeting is chosen: press `Enter`, type `Today's plan`, press `Enter`. "
-      "Save and quit the editor when it opens. (Not the Meeting note in the list: that is the "
-      "template itself. Box gone? `N` again.)", tp_made, 2, NULL, 0, NULL },
+    { "A template is a note that new notes start from: a meeting's headings, a ticket's "
+      "sections, anything you write the same way again and again. Every note in the "
+      "templates folder is one. Its {{date}} and {{title}} are filled in when a note is "
+      "made from it.", NULL, 0, NULL, 0, NULL },
+    { "`N` (capital) makes a note from a template; `n` makes a blank one. Press `N`.",
+      tp_pick, 0, NULL, 0, "N" },
+    { "The Template box lists the templates, with Meeting chosen. Press `Enter` to take "
+      "it, type the name `Today's plan`, and press `Enter`. The new note opens in your "
+      "editor with the Meeting template's headings in it: save and quit. (Box gone? Press "
+      "`N` again. Do not pick the Meeting note in the list itself: that is the template.)",
+      tp_made, 2, NULL, 0, NULL },
 };
 
 static const char *const R10[] = { "Inbox/Idea.md", NULL };
 static const Step L10[] = {
-    { "Folders are part of a note's name: Inbox/Idea is Idea, in Inbox.", NULL, 0, NULL, 0,
+    { "Folders are part of a note's name: Inbox/Idea is the note Idea in the folder Inbox, "
+      "and making it makes the folder too. Deleted notes go to the vault's trash, where "
+      "they wait until you empty it, so a mistake can always be undone.", NULL, 0, NULL, 0,
       NULL },
-    { "Press `n`, type `Inbox/Idea`, press `Enter`; then save and quit the editor.", f_made, 0,
+    { "Press `n`, type `Inbox/Idea` (with the /) and press `Enter`; when your editor "
+      "opens, save and quit. The list shows Idea, in Inbox.", f_made, 0,
       NULL, PL, "n" },
-    { "With Idea selected, press `D`, then `y`.", f_gone, 0, "Inbox/Idea", PL, MOVE " D" },
-    { "`T` shows the trash: every deleted note, newest first. Press `T`.", f_trash, 0, NULL, 0,
+    { "Now delete it. With Idea selected (it has a \xE2\x96\xB6), press `D`, then `y` to "
+      "say yes.", f_gone, 0, "Inbox/Idea", PL, MOVE " D" },
+    { "`T` opens the trash: every deleted note, newest first, with when it was deleted. "
+      "Press `T`.", f_trash, 0, NULL, 0,
       "T" },
-    { "Put the bar on Idea and press `Enter`, then `Enter` again to put it back where it was.",
+    { "To bring a note back: put the bar on Idea and press `Enter`, then `Enter` again to "
+      "put it back in its folder, as it was.",
       f_restored, 0, "Inbox/Idea", PL, MOVE " Enter" },
-    { "`Esc` leaves the trash.", f_untrash, 0, NULL, PL, "Esc" },
+    { "Press `Esc` to leave the trash. Idea is back in Inbox.", f_untrash, 0, NULL, PL, "Esc" },
 };
 
 static const Step L11[] = {
-    { "Settings are a text file, ~/.config/cnotes/config. cnotes config lists them all and "
-      "where each came from; cnotes setup asks the questions again.", NULL, 0, NULL, 0, NULL },
-    { "Some keys change settings for now: `#` turns line numbers on and off. Press `#`.",
+    { "Your settings are a plain text file, ~/.config/cnotes/config, one setting = value "
+      "per line. `cnotes config` lists every setting, its value, and where the value came "
+      "from; `cnotes setup` asks the first-run questions again. This lesson changes one "
+      "for now, with a key.", NULL, 0, NULL, 0, NULL },
+    { "Some settings have a key, to change them for now without the file. `#` turns line "
+      "numbers on and off in the preview. Press `#`, and numbers appear down the note's "
+      "left side.",
       c_numbers, 1, NULL, PP, "#" },
-    { "And `#` again.", c_numbers, 1, NULL, PP, "#" },
-    { "Keys can be changed too: key = FROM TO in the config file. Press `Enter`.", NULL, 0,
+    { "Press `#` again to turn them off.", c_numbers, 1, NULL, PP, "#" },
+    { "Keys can be changed too: a line key = FROM TO in the config file makes one key do "
+      "another's job, for instance to fit another keyboard. The guide's Settings chapter "
+      "lists them all. Press `Enter` to finish.", NULL, 0,
       NULL, 0, NULL },
 };
 
 static const Step L12[] = {
-    { "With tmux, cnotes keeps a terminal beside your notes: for git, a build, anything.",
+    { "With tmux installed, cnotes can keep a terminal open beside your notes, for git, a "
+      "build, or anything else you want to run while you read. tmux is what splits the "
+      "window into two sides.",
       NULL, 0, NULL, 0, NULL },
-    { "`$` opens a shell to the right; cnotes moves into tmux to make room. Press `$`.",
+    { "`$` opens a shell on the right side of the window. If cnotes is not already inside "
+      "tmux it moves into tmux first, to make room; your notes stay where they were. Press "
+      "`$`.",
       x_shell, 1, NULL, 0, "$" },
-    { "`Ctrl-b` then `\xE2\x86\x90` or `\xE2\x86\x92` moves between the two sides; `exit` closes "
-      "the shell. Come back to this side and press `Enter`.", NULL, 0, NULL, 0, NULL },
+    { "The window is split: notes on the left, a shell on the right. `Ctrl-b`, then "
+      "`\xE2\x86\x90` or `\xE2\x86\x92`, moves between the sides (press `Ctrl-b`, let go, "
+      "then the arrow). Typing `exit` in the shell closes it. Come back to the notes side "
+      "and press `Enter`.", NULL, 0, NULL, 0, NULL },
 };
 
 static const Step L13[] = {
-    { "Everything here is a command too: cnotes list, cnotes search garlic, cnotes new, "
-      "cnotes tasks; --json for scripts.", NULL, 0, NULL, 0, NULL },
-    { "And `:` runs them in here. Press `:`, type `tasks`, press `Enter` (`Tab` completes the "
-      "name).", o_output, 0, NULL, 0, ":" },
-    { "What it printed, in a box: `j` and `k` scroll it, `q` closes it.", m_normal, 0, NULL,
+    { "Everything cnotes does can also be typed as a command in a terminal: cnotes list, "
+      "cnotes search garlic, cnotes new, cnotes tasks. That is how scripts and cron use "
+      "it; add --json to any of them for output a program can read.", NULL, 0, NULL, 0, NULL },
+    { "The same commands run inside cnotes too, after `:`. Press `:`, type `tasks`, and "
+      "press `Enter`. (`Tab` completes a command's name when you have typed a few letters.)",
+      o_output, 0, NULL, 0, ":" },
+    { "What the command printed opens in a box. `j` and `k` scroll it; `q` closes it. Read "
+      "it, then press `q`.", m_normal, 0, NULL,
       0, NULL },
-    { "There are network tools too. Press `:`, type `subnet 192.168.1.0/24`, press `Enter`: "
-      "the network's mask, broadcast and host range.", o_output, 0, NULL, 0, ":" },
-    { "On the command line it is cnotes subnet (--split 26 cuts it in four). `q` closes it.",
+    { "There are network tools too. The subnet calculator: press `:`, type `subnet "
+      "192.168.1.0/24` and press `Enter`. It shows the network's mask, its broadcast "
+      "address and the range of addresses its hosts can use.", o_output, 0, NULL, 0, ":" },
+    { "In a terminal the same is cnotes subnet 192.168.1.0/24, and --split 26 would cut "
+      "the network into four smaller ones. Press `q` to close the box.",
       m_normal, 0, NULL, 0, NULL },
-    { "Your vault is a folder of Markdown files, so Obsidian can open the same one; cnotes "
-      "reads Obsidian's settings for it. Press `Enter`.", NULL, 0, NULL, 0, NULL },
-    { "Every key is on one page: go to Guide/17 Cheat sheet (`o`, `cheat`, `Enter`). Its "
-      "tables are drawn as tables.", o_cheat, 0, NULL, 0, "o Ctrl-P " MOVE },
+    { "Your vault is a folder of Markdown files, so Obsidian can open the same folder and "
+      "you can use both; cnotes reads Obsidian's own settings for it, such as where new "
+      "notes go. Press `Enter`.", NULL, 0, NULL, 0, NULL },
+    { "Every key is on one page in the guide. Go to it: press `o`, type `cheat`, press "
+      "`Enter` to open Guide/17 Cheat sheet. Its tables are drawn as tables.",
+      o_cheat, 0, NULL, 0, "o Ctrl-P " MOVE },
 };
 
 static const char *const R14[] = { "hosts/practice.md", NULL };
 static const Step L14[] = {
-    { "cnotes keeps a note for each computer you connect to, and writes each visit into "
-      "it. This lesson uses a pretend computer, practice: nothing leaves this one.", NULL, 0,
+    { "cnotes keeps a note for each computer you connect to (a session), opens the "
+      "connection beside the note, and writes each visit into it: when, how long, and what "
+      "you captured. This lesson uses a pretend computer called practice, running on this "
+      "one: nothing leaves this computer.", NULL, 0,
       NULL, 0, NULL },
-    { "`S` lists your saved sessions. Press `S`.", h_sess, 0, NULL, 0, "S" },
-    { "`n` adds one: press `n`, type `practice`, press `Enter`.", h_made, 0, NULL, PL, "n" },
-    { "With practice selected, press `C`: it opens beside your notes.", h_connect, 1,
+    { "`S` lists your saved sessions, the computers cnotes knows how to reach. Press `S`.",
+      h_sess, 0, NULL, 0, "S" },
+    { "`n` adds one: press `n`, type `practice` (a name is all ssh needs), and press "
+      "`Enter`. A session note is made for it, in hosts/.", h_made, 0, NULL, PL, "n" },
+    { "To connect, put the bar on practice (it has a \xE2\x96\xB6) and press `C`. Its "
+      "terminal opens beside your notes, in tmux.", h_connect, 1,
       "practice", PL, MOVE " C Enter" },
-    { "In practice's window, type `hostname`, then `exit`: you come back here (else `Ctrl-b` "
-      "`0`). Then press `Enter`. The visit is written in practice's note.", NULL, 0, NULL, 0,
+    { "You are connected. In practice's window, type `hostname` and `Enter`, then `exit` "
+      "to end the session: you come back here (if not, `Ctrl-b` then `0`). Then press "
+      "`Enter`. The visit is now written at the end of practice's note.", NULL, 0, NULL, 0,
       NULL },
 };
 
 static const Step L15[] = {
-    { "That is the tour. Every chapter of the guide is a note in this vault: cnotes guide "
-      "opens it any time.", NULL, 0, NULL, 0, NULL },
-    { "Go to Start here (`o`, `start`, `Enter`): the guide's table of contents.", g_start, 0,
+    { "That is the tour of the basics. The guide covers all of it again in more depth, and "
+      "it is here as notes: one per chapter. `cnotes guide` opens it any time, outside the "
+      "tutorial too.", NULL, 0, NULL, 0, NULL },
+    { "Go to Start here: press `o`, type `start`, press `Enter`. It is the guide's table "
+      "of contents: follow any chapter's link with `Shift-Tab` and `Enter`.", g_start, 0,
       "Start here", PL, MOVE " o Ctrl-P" },
 };
 
@@ -566,306 +704,397 @@ static const Step L15[] = {
 static const char *const R16[] = { "hosts/mail01.md", "hosts/switch1.md", "hosts/ttyUSB0.md",
                                    "hosts/desk01.md", "hosts/kiosk01.md", NULL };
 static const Step L16[] = {
-    { "A session note says how to reach a computer: ssh, telnet, a serial console, RDP or VNC. "
-      "This lesson makes one of each and shows what cnotes would run; nothing connects.",
+    { "A session note says how to reach a computer: over ssh, telnet, a serial console "
+      "cable, RDP (Windows desktops) or VNC (remote screens). How you write the name when "
+      "you add it tells cnotes which. This lesson adds one of each and shows what cnotes "
+      "would run; nothing actually connects.",
       NULL, 0, NULL, 0, NULL },
-    { "`S` lists the sessions. Press `S`.", h_sess, 0, NULL, 0, "S" },
-    { "`n` adds one, and how you write it says what kind. Press `n`, type `ann@mail01:2222` "
-      "(ssh, as ann, port 2222), press `Enter`.", s_mail, 0, NULL, PL, "n " MOVE },
-    { "Telnet, for an old switch or a console server: `n`, then `telnet://switch1`, "
-      "`Enter`.", s_switch, 0, NULL, PL, "n " MOVE },
-    { "A serial console cable: `n`, then `serial:/dev/ttyUSB0@9600`, `Enter`.", s_tty, 0,
+    { "`S` lists the saved sessions. Press `S`.", h_sess, 0, NULL, 0, "S" },
+    { "`n` adds a session, and the way you write it says what kind it is. A plain name, or "
+      "user@host, is ssh: press `n`, type `ann@mail01:2222` (ssh to mail01, as ann, on "
+      "port 2222) and press `Enter`.", s_mail, 0, NULL, PL, "n " MOVE },
+    { "telnet:// is for an old switch or a console server that only speaks telnet: press "
+      "`n`, type `telnet://switch1`, press `Enter`.", s_switch, 0, NULL, PL, "n " MOVE },
+    { "serial: is a console cable plugged into this computer: the device, then @ and its "
+      "speed. Press `n`, type `serial:/dev/ttyUSB0@9600`, press `Enter`.", s_tty, 0,
       NULL, PL, "n " MOVE },
-    { "A Windows desktop and a VNC screen: `n` `rdp://desk01` `Enter`, then `n` "
-      "`vnc://kiosk01` `Enter`.", s_desk, 0, NULL, PL, "n " MOVE },
-    { "`:connect --dry-run` shows what `C` would run, and runs nothing. Press `:`, type "
-      "`connect --dry-run switch1`, press `Enter`.", o_output, 0, NULL, 0, ":" },
-    { "The program and its arguments, from the note. `q` closes it.", m_normal, 0, NULL, 0,
+    { "rdp:// is a Windows desktop and vnc:// a VNC screen; both open in a window of their "
+      "own. Press `n`, type `rdp://desk01`, `Enter`; then `n`, type `vnc://kiosk01`, "
+      "`Enter`.", s_desk, 0, NULL, PL, "n " MOVE },
+    { "Before connecting for real, you can see exactly what cnotes would run: --dry-run "
+      "shows the command and runs nothing. Press `:`, type `connect --dry-run switch1` and "
+      "press `Enter`.", o_output, 0, NULL, 0, ":" },
+    { "The program and its arguments, built from switch1's note: what `C` would run. Press "
+      "`q` to close it.", m_normal, 0, NULL, 0,
       NULL },
-    { "And RDP: `:connect --dry-run desk01` (it opens in a window of its own).", o_output, 0,
+    { "The same for the Windows desktop: press `:`, type `connect --dry-run desk01` and "
+      "press `Enter`. RDP opens in a window of its own, not beside the notes.", o_output, 0,
       NULL, 0, ":" },
-    { "`q` closes it.", m_normal, 0, NULL, 0, NULL },
-    { "Each is a note in hosts/; its properties say how to connect, and `Enter` edits them. "
-      "`C` connects for real once the program is installed (ssh, telnet, picocom, xfreerdp, "
-      "a VNC viewer); `F` opens sftp beside an ssh session. Press `Enter`.", NULL, 0, NULL,
+    { "Press `q` to close it.", m_normal, 0, NULL, 0, NULL },
+    { "Each session is a note in hosts/, and its properties say how to connect: `Enter` on "
+      "one in `S` edits them. `C` connects for real once the program is installed (ssh, "
+      "telnet, picocom, xfreerdp, a VNC viewer), and `F` opens sftp beside an ssh session, "
+      "to copy files. Press `Enter` to finish.", NULL, 0, NULL,
       0, NULL },
 };
 
 static const char *const R17[] = { "hosts/practice.md", NULL };
 static const Step L17[] = {
-    { "With a session open beside its note, `c` captures its screen into the note, and `!` "
-      "sends the note's commands to it. This uses the pretend computer, practice.", NULL, 0,
+    { "With a session open beside its note, the two work together: `c` captures the "
+      "session's screen into the note, so what you saw is kept; and `!` sends a command "
+      "written in the note to the session, so you need not retype it. This lesson uses the "
+      "pretend computer, practice.", NULL, 0,
       NULL, 0, NULL },
-    { "`S`, put the bar on practice, and press `C`.", h_connect, 1, "practice", PL,
+    { "Open practice: press `S`, put the bar on practice and press `C`. Its window opens "
+      "beside your notes.", h_connect, 1, "practice", PL,
       "S C Enter " MOVE },
-    { "In practice's window type `uptime` and `Enter`. Then `Ctrl-b` `\xE2\x86\x90` to the notes "
-      "beside it and press `c`: the screen goes into practice's note. Then come back here "
-      "(`Ctrl-b` `0`).", x_captured, 2, NULL, 0, NULL },
-    { "Captured. Over there, the note has a ```sh block: put the bar on it (`\xE2\x86\x92`, "
-      "`\xE2\x86\x93`), press `!` and `y`, and watch it run in the session. Then come back "
-      "and press `Enter`.", NULL, 0, NULL, 0, NULL },
-    { "`exit` in practice's window ends the session, and its visit is written in the note. "
-      "Then press `Enter` here.", NULL, 0, NULL, 0, NULL },
+    { "In practice's window, type `uptime` and press `Enter`. Then press `Ctrl-b` and "
+      "`\xE2\x86\x90` to move to the notes beside it, and press `c`: what practice's "
+      "screen shows goes into its note. Then come back to this window with `Ctrl-b` then "
+      "`0`.", x_captured, 2, NULL, 0, NULL },
+    { "Captured. Over there, practice's note has a ```sh block, a command written down in "
+      "it. Put the bar on it (`\xE2\x86\x92` into the note, then `\xE2\x86\x93`), press "
+      "`!` and then `y`: the command is typed into the session, and you watch it run. Then "
+      "come back here and press `Enter`.", NULL, 0, NULL, 0, NULL },
+    { "To finish, type `exit` in practice's window: the session ends and its visit is "
+      "written in the note. Then press `Enter` here.", NULL, 0, NULL, 0, NULL },
 };
 
 static const char *const R18[] = { "Practice runbook.md", NULL };
 static const Step L18[] = {
-    { "With no session open, `!` runs a note's commands on this computer, with the terminal: "
-      "you see them run, `Ctrl-C` stops one, and what they print goes into the note.", NULL,
+    { "A note can hold commands, in ```sh blocks: the steps of a fix, written down once. "
+      "With no session open, `!` runs a block on this computer in the terminal: you watch "
+      "it run, `Ctrl-C` stops it, and what it prints is added to the note, as a record of "
+      "what was done.", NULL,
       0, NULL, 0, NULL },
-    { "Go to Practice runbook (`o`, `runbook`, `Enter`) and press `\xE2\x86\x92` to go into its "
-      "text.", c_in_runbook, 0, "Practice runbook", PL, MOVE " o Ctrl-P \xE2\x86\x92 l" },
-    { "Put the bar on the first ```sh block (`\xE2\x86\x93`) and press `!`.", c_box, 0, NULL, PP,
+    { "Go to Practice runbook: press `o`, type `runbook`, press `Enter`. Then press "
+      "`\xE2\x86\x92` to go into its text.", c_in_runbook, 0, "Practice runbook",
+      PL, MOVE " o Ctrl-P \xE2\x86\x92 l" },
+    { "Put the bar on the first ```sh block (`\xE2\x86\x93` until it is lit) and press `!`.",
+      c_box, 0, NULL, PP,
       "\xE2\x86\x93 \xE2\x86\x91 j k ! g G PgDn PgUp" },
-    { "The box shows what will run, and where. `y` runs it; when it is done, `Enter` comes "
-      "back.", c_ran, 0, NULL, 0, NULL },
-    { "Its output is at the end of the note. Now the second block: bar on it, `!`, `y`; it "
-      "waits 30 seconds, so `Ctrl-C` stops it; then `Enter`.", c_stopped, 0, NULL, PP,
+    { "Nothing has run yet: the box shows the commands that will run, and where (this "
+      "computer). Press `y` to run them; when they are done, press `Enter` to come back.",
+      c_ran, 0, NULL, 0, NULL },
+    { "What it printed is at the end of the note now. Now the second block: put the bar on "
+      "it, press `!`, then `y`. It waits 30 seconds, so press `Ctrl-C` to stop it, then "
+      "`Enter` to come back.", c_stopped, 0, NULL, PP,
       "\xE2\x86\x93 \xE2\x86\x91 j k ! y g G PgDn PgUp" },
-    { "The rest of that block did not run, and the note says it was stopped. "
-      "`local_run = off` in the settings turns this off. Press `Enter`.", NULL, 0, NULL, 0,
+    { "The rest of that block did not run, and the note says it was stopped. On a computer "
+      "where you would rather notes never run anything, local_run = off in the settings "
+      "turns this off. Press `Enter` to finish.", NULL, 0, NULL, 0,
       NULL },
 };
 
 static const Step L19[] = {
-    { "`:runbook` goes through a note's ```sh blocks one at a time: run one, skip one, stop; "
-      "and the run is written down in the note.", NULL, 0, NULL, 0, NULL },
-    { "Go to Practice runbook (`o`, `runbook`, `Enter`), then press `:`, type `runbook`, "
-      "press `Enter`.", b_on, 0, "Practice runbook", PL, MOVE " o Ctrl-P :" },
-    { "Step 1 of 3: `y` runs it (then `Enter` to come back).", b_ran1, 0, NULL, 0, NULL },
-    { "Step 2 waits 30 seconds: `s` skips it.", b_skipped, 0, NULL, 0, NULL },
-    { "`y` runs the last one, and the run ends.", b_done, 0, NULL, 0, NULL },
-    { "At the end of the note: when it ran, where, and each step ticked with its time, or "
-      "not. Press `Enter`.", NULL, 0, NULL, 0, NULL },
+    { "A runbook is a note of steps for a job, each a ```sh block. `:runbook` goes through "
+      "them one at a time: you read each, then run it, skip it, or stop there. Each run is "
+      "written at the end of the note: when, where, and which steps ran.", NULL, 0, NULL, 0, NULL },
+    { "Go to Practice runbook (`o`, `runbook`, `Enter`). Then press `:`, type `runbook` "
+      "and press `Enter`.", b_on, 0, "Practice runbook", PL, MOVE " o Ctrl-P :" },
+    { "Step 1 of 3 is shown, with the commands it will run. Press `y` to run it; when it "
+      "is done, press `Enter` to come back for the next.", b_ran1, 0, NULL, 0, NULL },
+    { "Step 2 waits 30 seconds, nothing you need now: press `s` to skip it.",
+      b_skipped, 0, NULL, 0, NULL },
+    { "Step 3 is the last. Press `y` to run it; the run ends after it.", b_done, 0, NULL, 0, NULL },
+    { "Look at the end of the note: when the run was, where, and each step, ticked with "
+      "the time it ran, or marked as skipped. Next time, you know what was done. Press "
+      "`Enter` to finish.", NULL, 0, NULL, 0, NULL },
 };
 
 static const char *const R20[] = { "hosts/lab/", NULL };
 static const Step L20[] = {
-    { "Host notes in bulk: from a CSV asset list, ~/.ssh/config, an Ansible inventory or an "
-      "nmap scan. The practice vault has a CSV of four devices: files/devices.csv.", NULL, 0,
+    { "Making host notes one by one is slow when you look after many. cnotes can make them "
+      "in bulk from a CSV asset list, your ~/.ssh/config, an Ansible inventory or an nmap "
+      "scan. The practice vault has a CSV of four devices: files/devices.csv.", NULL, 0,
       NULL, 0, NULL },
-    { "Press `:`, type `import csv files/devices.csv --folder lab`, press `Enter`.", f_imported,
+    { "Press `:`, type `import csv files/devices.csv --folder lab` and press `Enter`. "
+      "--folder puts the new notes in hosts/lab/.", f_imported,
       2, NULL, 0, ":" },
-    { "A note for each, its columns as properties. `q` closes it.", m_normal, 0, NULL, 0,
+    { "A note is made for each row, its columns as the note's properties: address, model, "
+      "serial, OS, site, rack, warranty. The box says what was made. Press `q` to close it.",
+      m_normal, 0, NULL, 0,
       NULL },
-    { "`S`: the sessions, lab/ among them. Each shows \xE2\x96\xB2 up, \xE2\x96\xBC DOWN or ? no "
-      "such name (checked every minute), with its model and site. Press `S`.", h_sess, 0, NULL,
+    { "Press `S`: the sessions, the lab/ ones among them. Each shows \xE2\x96\xB2 up, "
+      "\xE2\x96\xBC DOWN, or ? if its name does not resolve, checked every minute, with "
+      "its model and site.", h_sess, 0, NULL,
       0, "S" },
-    { "`:inventory` lists them with every detail (`--csv` gives a sheet back). Press `:`, type "
-      "`inventory`, press `Enter`.", o_output, 0, NULL, 0, ":" },
-    { "`q` closes it.", m_normal, 0, NULL, 0, NULL },
-    { "r2's warranty ends soon, so the import added a task. `Esc` back to the notes, then `a` "
-      "lists the tasks.", t_agenda, 0, NULL, 0, "a Esc" },
-    { "`Esc` closes the list.", m_normal, 0, NULL, 0, NULL },
+    { "`:inventory` lists every host with every detail (and --csv makes a sheet of it "
+      "again). Press `:`, type `inventory` and press `Enter`.", o_output, 0, NULL, 0, ":" },
+    { "Press `q` to close it.", m_normal, 0, NULL, 0, NULL },
+    { "r2's warranty ends soon, so the import added a task to renew it. Press `Esc` to go "
+      "back to the notes, then `a` to list the tasks.", t_agenda, 0, NULL, 0, "a Esc" },
+    { "There it is, due before the warranty ends. Press `Esc` to close the list.",
+      m_normal, 0, NULL, 0, NULL },
 };
 
 static const char *const R21[] = { "hosts/configs/", NULL };
 static const Step L21[] = {
-    { "`fanout` runs a command on every host of a folder or #tag at once, each answer into "
-      "its note. `backup` keeps a device's configuration, when it changed. The lab's hosts "
-      "answer from the pretend computer.", NULL, 0, NULL, 0, NULL },
-    { "Press `:`, type `fanout lab -- uptime`, press `Enter`.", o_ran, 0, NULL, 0, ":" },
-    { "Each host's answer, and it is in each one's note too. `q` closes it.", m_normal, 0,
+    { "`fanout` runs one command on every host in a folder or with a #tag, all at once, "
+      "and writes each host's answer into its own note. `backup` keeps a copy of a "
+      "device's configuration, but only when it has changed, so you can see what changed "
+      "and when. The lab's hosts are played by the pretend computer.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `fanout lab -- uptime` and press `Enter`. Everything after -- is "
+      "the command each host runs.", o_ran, 0, NULL, 0, ":" },
+    { "Each host's answer, one after the other; each is in that host's note too. Press `q` "
+      "to close it.", m_normal, 0,
       NULL, 0, NULL },
-    { "r1 and r2 say backup: ios. Press `:`, type `backup lab`, press `Enter`.", o_first, 0,
+    { "r1 and r2 are routers, and their notes say backup: ios, which tells cnotes how to "
+      "fetch their configurations. Press `:`, type `backup lab` and press `Enter`.", o_first, 0,
       NULL, 0, ":" },
-    { "Kept. `q`, then `:backup lab` again: the routers' configurations have changed since.",
+    { "Their configurations are kept. Press `q`, then run `:backup lab` again: the "
+      "routers' configurations have changed since, so new copies are kept.",
       o_changed, 0, NULL, 0, ":" },
-    { "`q`, then `:backup-diff lab/r1`: what changed.", o_ntp, 0, NULL, 0, ":" },
-    { "Lines that change every time are left out, and the SNMP community was hidden before it "
-      "was kept. `q` closes it.", m_normal, 0, NULL, 0, NULL },
+    { "Press `q`, then `:backup-diff lab/r1` (`:`, type it, `Enter`): what changed in r1's "
+      "configuration between the two copies.", o_ntp, 0, NULL, 0, ":" },
+    { "The lines that change on every fetch (a clock, a counter) are left out, so the diff "
+      "shows real changes only; and the SNMP community was hidden before the copy was "
+      "kept. Press `q` to close it.", m_normal, 0, NULL, 0, NULL },
 };
 
 static const char *const R22[] = { "hosts/snapshots/", NULL };
 static const Step L22[] = {
-    { "A snapshot keeps any command's output when it changes: disk space, routes, what "
-      "listens. web01's note says snapshot: disk, routes.", NULL, 0, NULL, 0, NULL },
-    { "Press `:`, type `snapshot lab`, press `Enter`.", o_kept, 0, NULL, 0, ":" },
-    { "`q`, then `:snapshot lab` again: web01's disk has filled up since.", o_disk, 0, NULL,
+    { "A snapshot keeps any command's output, but only when it has changed: disk space, "
+      "routes, what is listening. Over weeks, that tells you what changed and when. "
+      "web01's note says snapshot: disk, routes: the two it keeps.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `snapshot lab` and press `Enter`: each host's snapshots are taken.",
+      o_kept, 0, NULL, 0, ":" },
+    { "Press `q`, then run `:snapshot lab` again: web01's disk has filled up since, so a "
+      "new disk snapshot is kept.", o_disk, 0, NULL,
       0, ":" },
-    { "`q`, then `:snapshot-diff lab/web01 disk`.", o_vda, 0, NULL, 0, ":" },
-    { "From cron every night, this shows what changed, and when. `q` closes it.", m_normal, 0,
+    { "Press `q`, then `:snapshot-diff lab/web01 disk`: the difference between the last "
+      "two.", o_vda, 0, NULL, 0, ":" },
+    { "Run from cron every night, this tells you what changed and when, before anyone "
+      "asks. Press `q` to close it.", m_normal, 0,
       NULL, 0, NULL },
 };
 
 static const char *const R23[] = { "hosts/found/", NULL };
 static const Step L23[] = {
-    { "The subnet calculator, and a sweep: who answers on a network, on which ports. A "
-      "practice listener answers on this computer (127.0.0.1, port 5905, as VNC would).",
+    { "Two network tools: the subnet calculator, and a sweep, which asks every address of "
+      "a network which ports answer. A practice listener is running on this computer "
+      "(127.0.0.1, port 5905, as a VNC server would) for the sweep to find.",
       NULL, 0, NULL, 0, NULL },
-    { "Press `:`, type `subnet 10.20.0.0/22 --split 24`, press `Enter`.", o_split, 0, NULL, 0,
+    { "Press `:`, type `subnet 10.20.0.0/22 --split 24` and press `Enter`. --split 24 also "
+      "cuts the /22 into /24s.", o_split, 0, NULL, 0,
       ":" },
-    { "Its mask, broadcast and hosts, and its four /24s. `q` closes it.", m_normal, 0, NULL,
+    { "The network's mask, broadcast and host range, then the four /24 networks it holds. "
+      "Press `q` to close it.", m_normal, 0, NULL,
       0, NULL },
-    { "Press `:`, type `scan 127.0.0.0/30 --ports 5905,5906`, press `Enter`.", o_vnc, 0, NULL,
+    { "Now the sweep: press `:`, type `scan 127.0.0.0/30 --ports 5905,5906` and press "
+      "`Enter`. It tries both ports on each address of that small network.", o_vnc, 0, NULL,
       0, ":" },
-    { "127.0.0.1 has 5905 open. `q`, then `:scan 127.0.0.1/32 --ports 5905 --add --folder "
-      "found`: a host note for it.", f_found, 2, NULL, 0, ":" },
-    { "Its session is VNC on port 5905, from the port it answered on. `q` closes it.",
+    { "127.0.0.1 has 5905 open. --add makes a host note for each one found: press `q`, "
+      "then `:scan 127.0.0.1/32 --ports 5905 --add --folder found`.", f_found, 2, NULL, 0, ":" },
+    { "Its session is VNC on port 5905, worked out from the port it answered on. Press `q` "
+      "to close it.",
       m_normal, 0, NULL, 0, NULL },
-    { "Sweep only networks you look after: to whoever watches, a sweep looks like an attack. "
-      "Press `Enter`.", NULL, 0, NULL, 0, NULL },
+    { "Sweep only networks you look after: to whoever watches a network, a sweep looks "
+      "like the start of an attack. Press `Enter` to finish.", NULL, 0, NULL, 0, NULL },
 };
 
 static const char *const R24[] = { "hosts/tls-practice.md", NULL };
 static const Step L24[] = {
-    { "`certs` asks each TLS port for its certificate and says when it ends. A practice "
-      "server runs on this computer with one that ends in 20 days.", NULL, 0, NULL, 0, NULL },
-    { "Press `:`, type `certs tls-practice`, press `Enter`.", o_soon, 0, NULL, 0, ":" },
-    { "soon: it ends within 30 days. It also added a task to renew it, due a month before. "
-      "`q`, then `a`.", t_agenda, 0, NULL, 0, "a q" },
-    { "`Esc` closes the list.", m_normal, 0, NULL, 0, NULL },
-    { "cert: 443 in a host's note is all it takes, and cnotes certs all from cron tells you "
-      "in time. Press `Enter`.", NULL, 0, NULL, 0, NULL },
+    { "An expired TLS certificate takes a site down without warning. `certs` asks each "
+      "host's TLS ports for its certificate and says when it ends. A practice server is "
+      "running on this computer, with one that ends in 20 days.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `certs tls-practice` and press `Enter`.", o_soon, 0, NULL, 0, ":" },
+    { "It says soon: it ends within 30 days. It also added a task to renew it, due a month "
+      "before it ends. Press `q`, then `a` to see the task.", t_agenda, 0, NULL, 0, "a q" },
+    { "Press `Esc` to close the list.", m_normal, 0, NULL, 0, NULL },
+    { "A line cert: 443 in a host's note is all it takes, and `cnotes certs all` run from "
+      "cron warns you in time. Press `Enter` to finish.", NULL, 0, NULL, 0, NULL },
 };
 
 static const char *const R25[] = { "tickets/", NULL };
 static const Step L25[] = {
-    { "A work log: a line with the time in today's note for everything you do, and a note "
-      "per ticket with its own log and the time it took.", NULL, 0, NULL, 0, NULL },
-    { "Press `:`, type `log called Ann: printer offline`, press `Enter`.", w_logged, 0, NULL, 0,
+    { "A work log is a line with the time in today's note for each thing you do, so at the "
+      "end of the day you know where it went. A ticket gets a note of its own, with its "
+      "own log and the time spent on it.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `log called Ann: printer offline` and press `Enter`. The line goes "
+      "into today's note, with the time.", w_logged, 0, NULL, 0,
       ":" },
-    { "In today's note. Now a ticket: `:ticket 4521 Printer in B12`.", o_ticket, 0, NULL, 0,
+    { "Now a ticket: press `:`, type `ticket 4521 Printer in B12` and press `Enter`.",
+      o_ticket, 0, NULL, 0,
       ":" },
-    { "Its note is made, and this is its summary. `q` closes it.", m_normal, 0, NULL, 0, NULL },
-    { "Go to it: `o`, `4521`, `Enter`.", w_on_ticket, 0, NULL, 0, "o Ctrl-P " MOVE },
-    { "In a ticket's note, `:log` goes to the ticket (and to today's note): `:log --spent 20m "
-      "replaced the toner`.", w_ticket_logged, 0, NULL, 0, ":" },
-    { "`:ticket 4521 --copy` puts its summary on the clipboard, to paste into the ticketing "
-      "system.", w_copied, 0, NULL, 0, ":" },
-    { "Done with it: `:log --close Ann says it prints`.", w_closed, 2, NULL, 0, ":" },
-    { "`:tickets` lists the open ones; `:tickets --all` the closed too. Try `:tickets --all`.",
+    { "Its note is made, and the box shows its summary. Press `q` to close it.",
+      m_normal, 0, NULL, 0, NULL },
+    { "Go to the ticket's note: press `o`, type `4521`, press `Enter`.",
+      w_on_ticket, 0, NULL, 0, "o Ctrl-P " MOVE },
+    { "On a ticket's note, `:log` writes to the ticket (and to today's note too). --spent "
+      "records the time: press `:`, type `log --spent 20m replaced the toner`, press "
+      "`Enter`.", w_ticket_logged, 0, NULL, 0, ":" },
+    { "To paste the ticket's summary into the ticketing system: press `:`, type `ticket "
+      "4521 --copy`, press `Enter`. It goes on the clipboard.", w_copied, 0, NULL, 0, ":" },
+    { "When the work is done, close the ticket with a last line: press `:`, type `log "
+      "--close Ann says it prints`, press `Enter`.", w_closed, 2, NULL, 0, ":" },
+    { "`:tickets` lists the open tickets; --all lists the closed ones too. Press `:`, type "
+      "`tickets --all`, press `Enter`.",
       o_closed, 0, NULL, 0, ":" },
-    { "`q` closes it.", m_normal, 0, NULL, 0, NULL },
+    { "Press `q` to close it.", m_normal, 0, NULL, 0, NULL },
 };
 
 static const Step L26[] = {
-    { "A snippet is a reply you send again and again, with {{blanks}} for what changes: a "
-      "note in snippets/.", NULL, 0, NULL, 0, NULL },
-    { "Press `:`, type `snip`, press `Enter`: every snippet, and its blanks.", o_snips, 0,
+    { "A snippet is a reply you send again and again (how to reset a password, where the "
+      "VPN guide is) with {{blanks}} for what changes each time. Each is a note in "
+      "snippets/.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `snip` and press `Enter`: every snippet, and the blanks each one "
+      "has.", o_snips, 0,
       NULL, 0, ":" },
-    { "`q`, then `:snip password reset user=ann ticket=4521`.", w_copied, 0, NULL, 0, ":" },
-    { "Filled in and on the clipboard, the date too. From the shell, cnotes snip asks for a "
-      "blank you leave out. Press `Enter`.", NULL, 0, NULL, 0, NULL },
+    { "Press `q`. Then fill one in, giving each blank as name=value: press `:`, type `snip "
+      "password reset user=ann ticket=4521`, press `Enter`.", w_copied, 0, NULL, 0, ":" },
+    { "Filled in, today's date too, and put on the clipboard to paste. In a terminal, "
+      "cnotes snip asks for any blank you leave out. Press `Enter` to finish.",
+      NULL, 0, NULL, 0, NULL },
 };
 
 static const Step L27[] = {
-    { "Backups, snapshots and certificate checks are best run every night, and cron does "
-      "that. These steps only show the lines.", NULL, 0, NULL, 0, NULL },
-    { "`crontab -e` opens your schedule. `0 2 * * * cnotes backup all` backs up every device "
-      "at 2:00 each night. Press `Enter`.", NULL, 0, NULL, 0, NULL },
-    { "Add `cnotes snapshot all` and `cnotes certs all` the same way: certs exits 1 when one "
-      "needs you, and cron mails what failed. Press `Enter`.", NULL, 0, NULL, 0, NULL },
-    { "`*/15 * * * * cnotes status all` checks every 15 minutes that every host answers. "
+    { "Backups, snapshots and certificate checks are only useful if they run every day, "
+      "and cron, the system's scheduler, does that for you. These steps show the lines to "
+      "add; nothing is changed here.", NULL, 0, NULL, 0, NULL },
+    { "`crontab -e` (in a terminal) opens your schedule in your editor. A line 0 2 * * * "
+      "cnotes backup all backs up every device at 2:00 each night: minute 0, hour 2, every "
+      "day. Press `Enter`.", NULL, 0, NULL, 0, NULL },
+    { "Add cnotes snapshot all and cnotes certs all the same way. certs exits with 1 when "
+      "a certificate needs you, and cron mails you what a job printed when it failed. "
       "Press `Enter`.", NULL, 0, NULL, 0, NULL },
+    { "*/15 * * * * cnotes status all checks every 15 minutes that every host answers. "
+      "Press `Enter` to finish.", NULL, 0, NULL, 0, NULL },
 };
 
 static const char *const R28[] = { "lab.xlsx", "blank.xlsx", "tasks.xlsx", NULL };
 static const Step L28[] = {
-    { "Any list cnotes makes can be an Excel workbook: --xlsx FILE. A bold header that stays "
-      "in view, a filter on every column, dates as dates, what needs you in red or amber. "
-      "The files go in the vault's folder.", NULL, 0, NULL, 0, NULL },
-    { "Press `:`, type `inventory --xlsx lab.xlsx`, press `Enter`.", x_lab, 2, NULL, 0, ":" },
-    { "One sheet, a row per host, each name a link to its note (in Obsidian). r2's warranty "
-      "is amber: it ends soon. `q` closes it.", m_normal, 0, NULL, 0, NULL },
-    { "The same works for tasks, tickets, status, certs, scan, backups, search: `:tasks "
-      "--xlsx tasks.xlsx`.", x_tasks, 2, NULL, 0, ":" },
-    { "`q`, then a blank sheet for someone to fill in: `:inventory --template blank.xlsx`.",
+    { "Any list cnotes makes can also be an Excel workbook, with --xlsx FILE: a bold "
+      "header that stays in view, a filter on every column, dates as dates, and what needs "
+      "attention in red or amber. The file goes in the vault's folder, to open in Excel or "
+      "LibreOffice.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `inventory --xlsx lab.xlsx` and press `Enter`.", x_lab, 2, NULL, 0, ":" },
+    { "One sheet, a row per host, each name a link back to its note (in Obsidian). r2's "
+      "warranty is amber because it ends soon. Press `q` to close it.",
+      m_normal, 0, NULL, 0, NULL },
+    { "The same works for tasks, tickets, status, certs, scan, backups and search. Press "
+      "`:`, type `tasks --xlsx tasks.xlsx`, press `Enter`.", x_tasks, 2, NULL, 0, ":" },
+    { "Press `q`. Now a blank sheet for someone else to fill in with their devices: press "
+      "`:`, type `inventory --template blank.xlsx`, press `Enter`.",
       x_blank, 2, NULL, 0, ":" },
-    { "The columns import reads, drop-down lists for protocol and backup, and a second sheet "
-      "saying what goes in each. `q` closes it.", m_normal, 0, NULL, 0, NULL },
-    { "Open them with Excel or LibreOffice, from the vault's folder. Press `Enter`.", NULL, 0,
+    { "It has the columns import reads, drop-down lists for protocol and backup, and a "
+      "second sheet saying what goes in each column. Press `q` to close it.",
+      m_normal, 0, NULL, 0, NULL },
+    { "The files are in the vault's folder: open them with Excel or LibreOffice. Press "
+      "`Enter` to finish.", NULL, 0,
       NULL, 0, NULL },
 };
 
 static const char *const R29[] = { "hosts/lab/", NULL };
 static const Step L29[] = {
-    { "The sheet comes back edited: r2 has a new model and its warranty was renewed, and a "
-      "switch, core-sw1, was added. files/devices-from-excel.csv is it as Excel saves it "
-      "(semicolons, dates its way).", NULL, 0, NULL, 0, NULL },
-    { "First, what it would do: `:import csv files/devices-from-excel.csv --folder lab "
-      "--replace --dry-run`.", o_would, 0, NULL, 0, ":" },
-    { "--update adds only what a note lacks; --replace changes what differs too. Each "
-      "change is named. `q`, then the same without --dry-run.", f_replaced, 2, NULL, 0, ":" },
-    { "r2 is an ISR 4451 now, its warranty task moved to the new date, and core-sw1 has a "
-      "note. `q` closes it.", m_normal, 0, NULL, 0, NULL },
-    { "So the round trip: :inventory --xlsx, edit it, File, Save As, CSV, then import csv "
-      "--replace. Press `Enter`.", NULL, 0, NULL, 0, NULL },
+    { "The inventory sheet has come back edited: r2 has a new model and a renewed "
+      "warranty, and a switch, core-sw1, was added. files/devices-from-excel.csv is that "
+      "sheet as Excel saves it, with semicolons and its own way of writing dates; cnotes "
+      "reads either.", NULL, 0, NULL, 0, NULL },
+    { "First see what an import would change, without changing anything: press `:`, type "
+      "`import csv files/devices-from-excel.csv --folder lab --replace --dry-run`, press "
+      "`Enter`.", o_would, 0, NULL, 0, ":" },
+    { "Each change is named. --update would only fill in what a note lacks; --replace also "
+      "changes what differs. Press `q`, then run the same command again without --dry-run.",
+      f_replaced, 2, NULL, 0, ":" },
+    { "r2 is an ISR 4451 now, its warranty task has moved to the new date, and core-sw1 "
+      "has a note. Press `q` to close it.", m_normal, 0, NULL, 0, NULL },
+    { "So the round trip is: :inventory --xlsx, edit the sheet, save it as CSV (File, Save "
+      "As), then import csv --replace. Press `Enter` to finish.", NULL, 0, NULL, 0, NULL },
 };
 
 static const char *const R30[] = { "vlans.xlsx", "report.xlsx", NULL };
 static const Step L30[] = {
-    { "`table` makes a table of any folder (a row per note, a column per property) or of "
-      "the tables in a note; `report` puts the fleet and the help desk in one workbook.",
+    { "`table` makes a table of any folder, a row per note and a column per property, or "
+      "of the Markdown tables in a note. `report` puts the fleet and the help desk in one "
+      "workbook, a sheet for each.",
       NULL, 0, NULL, 0, NULL },
-    { "Press `:`, type `table hosts/lab`, press `Enter`.", o_folder, 0, NULL, 0, ":" },
-    { "Every property there is, as a column: it works for any folder, recipes as well as "
-      "hosts. `q`, then go to VLAN plan (`o`, `vlan`, `Enter`).", w_on_vlan, 0, "VLAN plan", PL,
+    { "Press `:`, type `table hosts/lab` and press `Enter`.", o_folder, 0, NULL, 0, ":" },
+    { "Every property the notes have becomes a column. It works for any folder, recipes as "
+      "well as hosts. Press `q`, then go to VLAN plan: `o`, type `vlan`, `Enter`.",
+      w_on_vlan, 0, "VLAN plan",
+      PL,
       "q o Ctrl-P " MOVE },
-    { "`:table` with no name: this note's tables. Press `:`, type `table`, `Enter`.", o_vlans,
+    { "`:table` with no folder shows the tables written in the note you are on. Press `:`, "
+      "type `table`, press `Enter`.", o_vlans,
       0, NULL, 0, ":" },
-    { "`q`, then each table as a sheet: `:table \"VLAN plan\" --xlsx vlans.xlsx`.", x_vlans, 2,
+    { "Press `q`. To make each of the note's tables a sheet: press `:`, type `table \"VLAN "
+      "plan\" --xlsx vlans.xlsx`, press `Enter`.", x_vlans, 2,
       NULL, 0, ":" },
-    { "`q`, then the lot: `:report --xlsx report.xlsx`.", x_report, 2, NULL, 0, ":" },
-    { "Summary, Inventory, Warranty, Status, Backups, Tickets and the week's Timesheet, each "
-      "a sheet. `q` closes it.", m_normal, 0, NULL, 0, NULL },
-    { "`:timesheet` is this week's work log by day and ticket (--from, --to for others; "
-      "--xlsx with totals that add up in Excel). Try it.", o_timesheet, 0, NULL, 0, ":" },
-    { "`q`, then press `Enter`: cron can send it every Monday, `0 7 * * 1 cnotes report "
-      "--xlsx ~/reports/week.xlsx`.", NULL, 0, NULL, 0, NULL },
+    { "Press `q`, then everything at once: press `:`, type `report --xlsx report.xlsx`, "
+      "press `Enter`.", x_report, 2, NULL, 0, ":" },
+    { "Summary, Inventory, Warranty, Status, Backups, Tickets and this week's Timesheet, "
+      "each on its own sheet. Press `q` to close it.", m_normal, 0, NULL, 0, NULL },
+    { "`:timesheet` is this week's work log, added up by day and by ticket (--from and "
+      "--to for other weeks; --xlsx with totals that add up in Excel). Press `:`, type "
+      "`timesheet`, press `Enter`.", o_timesheet, 0, NULL, 0, ":" },
+    { "Press `q`, then `Enter` to finish. From cron, 0 7 * * 1 cnotes report --xlsx "
+      "~/reports/week.xlsx makes it every Monday at 7:00.", NULL, 0, NULL, 0, NULL },
 };
 
 static const char *const R31[] = { "hosts/shop-db.md", "hosts/shop-db-admin.md",
                                    "files/shop.db", NULL };
 static const Step L31[] = {
-    { "A database has a host note too: protocol: postgres, mysql, mssql, mongo, redis or "
-      "sqlite, its host, port and database. The password stays where its client keeps it "
-      "(~/.pgpass, ~/.my.cnf), never in a note. This lesson's is a SQLite file.", NULL, 0,
+    { "A database gets a host note too, with protocol: postgres, mysql, mssql, mongo, "
+      "redis or sqlite, and its host, port and database. The password stays where the "
+      "database's own client keeps it (~/.pgpass, ~/.my.cnf), never in a note. This "
+      "lesson's database is a SQLite file.", NULL, 0,
       NULL, 0, NULL },
-    { "Go to shop-db (`o`, `shop-db`, `Enter`): protocol: sqlite, file: files/shop.db.",
+    { "Go to shop-db: press `o`, type `shop-db`, press `Enter`. Its properties say "
+      "protocol: sqlite and file: files/shop.db.",
       d_on_shop, 0, "shop-db", PL, MOVE " o Ctrl-P" },
-    { "`C` would open sqlite3 beside it, as ssh opens, and `!` would send its ```sql blocks "
-      "there. For one query, `:sql`: press `:`, type `sql shop-db -- select name, city from "
-      "customers`, `Enter`.", d_rows, 0, NULL, 0, ":" },
-    { "The rows. `q`, then keep a result in the note: `:sql shop-db --save -- select status, "
-      "count(*) from orders group by status`.", d_saved, 2, NULL, 0, ":" },
-    { "The query and its rows are at the end of shop-db's note, with the time. `q`, then "
-      "try to change something: `:sql shop-db -- delete from orders`.", d_refused, 2, NULL, 0,
+    { "`C` would open sqlite3 beside the note, as it opens ssh, and `!` would send the "
+      "note's ```sql blocks there. For one query, use `:sql`: press `:`, type `sql shop-db "
+      "-- select name, city from customers`, press `Enter`.", d_rows, 0, NULL, 0, ":" },
+    { "The rows the query returned. Press `q`. To keep a result in the note, add --save: "
+      "press `:`, type `sql shop-db --save -- select status, count(*) from orders group by "
+      "status`, press `Enter`.", d_saved, 2, NULL, 0, ":" },
+    { "The query and its rows are at the end of shop-db's note, with the time. Press `q`, "
+      "then try to change something: press `:`, type `sql shop-db -- delete from orders`, "
+      "press `Enter`.", d_refused, 2, NULL, 0,
       ":" },
-    { "Refused: a database's note is read-only unless it says readonly: off, and the client "
-      "is told so too. shop-db-admin is the same file with readonly: off, and even there a "
-      "change needs --write. Press `Enter`.", NULL, 0, NULL, 0, NULL },
+    { "Refused. A database's note is read-only unless it says readonly: off, and the "
+      "database client is told to be read-only too. shop-db-admin is the same file with "
+      "readonly: off, and even there a change needs --write. Press `Enter` to finish.",
+      NULL, 0, NULL, 0, NULL },
 };
 
 static const char *const R32[] = { "databases/", NULL };
 static const Step L32[] = {
-    { "import schema makes a note per table: its columns, and each foreign key a link, so a "
-      "table's backlinks are the tables that point to it.", NULL, 0, NULL, 0, NULL },
-    { "Press `:`, type `import schema shop-db`, press `Enter`.", d_tables, 2, NULL, 0, ":" },
-    { "Four tables, in databases/shop-db/. `q`, then go to customers (`o`, `customers`, "
-      "`Enter`).", d_on_cust, 0, "customers", PL, "q o Ctrl-P " MOVE },
-    { "Its columns. `Tab` until the Backlinks pane has the bar.", d_backs, 0, NULL, PB,
+    { "`import schema` makes a note for each table of a database: its columns, and each "
+      "foreign key as a link to the table it points to. So a table's Backlinks are the "
+      "tables that point to it.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `import schema shop-db` and press `Enter`.", d_tables, 2, NULL, 0, ":" },
+    { "Four tables, now notes in databases/shop-db/. Press `q`, then go to customers: `o`, "
+      "type `customers`, `Enter`.", d_on_cust, 0, "customers", PL, "q o Ctrl-P " MOVE },
+    { "The note lists the table's columns. Press `Tab` until the Backlinks pane has the "
+      "bar.", d_backs, 0, NULL, PB,
       "Tab Shift-Tab" },
-    { "orders points to customers (customer_id). Write your own notes under ## Notes: an "
-      "import again rewrites only what is between its marks. Press `Enter`.", NULL, 0, NULL,
+    { "orders points to customers, through its customer_id column. Write your own notes "
+      "under ## Notes: importing again rewrites only what is between the import's marks, "
+      "never yours. Press `Enter` to finish.", NULL, 0, NULL,
       0, NULL },
 };
 
 static const char *const R33[] = { "files/shop.db", "hosts/snapshots/shop-db/", NULL };
 static const Step L33[] = {
-    { "A schema snapshot keeps the schema whenever it changes: what a migration did, and "
-      "when; and --with compares production's with staging's. shop-db's note says snapshot: "
-      "schema.", NULL, 0, NULL, 0, NULL },
-    { "Press `:`, type `snapshot shop-db`, press `Enter`.", o_kept, 0, NULL, 0, ":" },
-    { "Kept. `q`, then a migration, on the admin note: `:sql shop-db-admin --write -- alter "
-      "table customers add column phone text`.", d_altered, 2, NULL, 0, ":" },
-    { "Done (no rows: it changed the schema). Now `:snapshot shop-db` again.", d_changed, 0,
+    { "A schema snapshot keeps a database's schema whenever it changes, so you know what a "
+      "migration did and when; --with compares two databases' schemas, production's with "
+      "staging's. shop-db's note says snapshot: schema.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `snapshot shop-db` and press `Enter`.", o_kept, 0, NULL, 0, ":" },
+    { "Kept. Press `q`, then make a migration, through the admin note: press `:`, type "
+      "`sql shop-db-admin --write -- alter table customers add column phone text`, press "
+      "`Enter`.", d_altered, 2, NULL, 0, ":" },
+    { "Done (no rows: it changed the schema, not the data). Now press `:`, type `snapshot "
+      "shop-db` again, press `Enter`.", d_changed, 0,
       NULL, 0, ":" },
-    { "`q`, then what changed: `:snapshot-diff shop-db schema`.", d_phone, 0, NULL, 0, ":" },
-    { "The new column. `q`, then `:import schema shop-db`: the customers note gets it, your "
-      "notes in it stay.", d_reimport, 2, NULL, 0, ":" },
-    { "From cron, cnotes snapshot all each night tells you when a schema changed. `q`, then "
-      "press `Enter`.", NULL, 0, NULL, 0, NULL },
+    { "Press `q`, then see what changed: press `:`, type `snapshot-diff shop-db schema`, "
+      "press `Enter`.", d_phone, 0, NULL, 0, ":" },
+    { "The new column. Press `q`, then press `:`, type `import schema shop-db`, `Enter`: "
+      "the customers note gets the column, and your own notes in it stay.",
+      d_reimport, 2, NULL, 0, ":" },
+    { "From cron, cnotes snapshot all each night tells you whenever a schema changed. "
+      "Press `q`, then `Enter` to finish.", NULL, 0, NULL, 0, NULL },
 };
 
 /* 36-39: shift tools */
@@ -882,61 +1111,77 @@ KEY_STEP(u_gone,     out_has(a, "removed") && !has_file(a, "site/Budget.html"))
 
 static const char *const R36[] = { "hosts/locked.md", NULL };
 static const Step L36[] = {
-    { "A host note can say where its password is kept, never the password: secret: "
-      "pass:practice/locked. For this lesson cnotes made a practice store with pass, one "
-      "password in it.", NULL, 0, NULL, 0, NULL },
-    { "Go to locked (`o`, `locked`, `Enter`): its secret: line names the place.", p_on_locked,
+    { "A host note can say where its password is kept, but never the password itself: "
+      "secret: pass:practice/locked means \"ask pass for practice/locked\". For this "
+      "lesson, cnotes has made a practice password store with pass, with one password in "
+      "it.", NULL, 0, NULL, 0, NULL },
+    { "Go to locked: press `o`, type `locked`, press `Enter`. Its secret: line names the "
+      "place, not the password.", p_on_locked,
       0, "locked", PL, MOVE " o Ctrl-P" },
-    { "Ask pass, copying nothing: press `:`, type `secret --check locked`, press `Enter`.",
+    { "Check that pass has it, copying nothing: press `:`, type `secret --check locked`, "
+      "press `Enter`.",
       p_checked, 0, NULL, 0, ":" },
-    { "pass has it. With a real host, `C` now logs in by itself: ssh asks cnotes, cnotes asks "
-      "pass, and the password goes to ssh alone, never through tmux. `:secret locked` puts "
-      "it on the clipboard for 30 seconds. `q`, then `Enter`.", NULL, 0, NULL, 0, NULL },
+    { "pass has it. With a real host, `C` now logs in by itself: ssh asks cnotes, cnotes "
+      "asks pass, and the password goes to ssh alone, never through tmux or the screen. "
+      "`:secret locked` would put it on the clipboard for 30 seconds. Press `q`, then "
+      "`Enter` to finish.", NULL, 0, NULL, 0, NULL },
 };
 
 static const char *const R37[] = { "tickets/", "daily/", NULL };
 static const Step L37[] = {
-    { "At the end of a shift, :handoff puts what the next person needs on one page: what is "
-      "down, open tickets, tasks due, what ends soon, what changed, the day's log.", NULL, 0,
+    { "At the end of a shift, the next person needs to know what is going on. `:handoff` "
+      "puts it on one page: what is down, open tickets, tasks due, what ends soon, what "
+      "changed, and the day's log.", NULL, 0,
       NULL, 0, NULL },
-    { "Press `:`, type `handoff`, press `Enter`.", h_shown, 0, NULL, 0, ":" },
-    { "ghost's name does not resolve; r2's warranty ends soon. `q`, then log something: "
-      "`:log --spent 15m checked the lab`.", h_logged, 0, NULL, 0, ":" },
-    { "Now keep it: `:handoff --save` puts it in today's note, links and all.", h_saved, 2,
+    { "Press `:`, type `handoff` and press `Enter`.", h_shown, 0, NULL, 0, ":" },
+    { "ghost's name does not resolve, and r2's warranty ends soon. Press `q`, then log "
+      "something: press `:`, type `log --spent 15m checked the lab`, press `Enter`.",
+      h_logged, 0, NULL, 0, ":" },
+    { "Now keep the handoff: press `:`, type `handoff --save`, press `Enter`. It goes into "
+      "today's note, links and all.", h_saved, 2,
       NULL, 0, ":" },
-    { "`d` opens today's note: the log, then ## Handoff. From cron at the end of each shift: "
-      "45 16 * * 1-5 cnotes handoff --save. Press `Enter`.", NULL, 0, NULL, 0, NULL },
+    { "Press `d` to look: today's note has the log, then ## Handoff. From cron at the end "
+      "of each shift: 45 16 * * 1-5 cnotes handoff --save. Press `Enter` to finish.",
+      NULL, 0, NULL, 0, NULL },
 };
 
 static const char *const R38[] = { "changes/", "hosts/configs/", "daily/", NULL };
 static const Step L38[] = {
-    { "A change to the network gets a note, and cnotes keeps each host's configuration on "
-      "both sides of it: the evidence a change board asks for.", NULL, 0, NULL, 0, NULL },
-    { "Press `:`, type `change CHG1 r1 --title \"New NTP server\"`, press `Enter`.", c_opened,
+    { "A change to the network gets a change note, and cnotes keeps each host's "
+      "configuration from just before and just after it: the evidence a change board asks "
+      "for, and the way back if it goes wrong.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `change CHG1 r1 --title \"New NTP server\"` and press `Enter`.", c_opened,
       0, NULL, 0, ":" },
-    { "r1's configuration is kept. `q`, then go to it: `o`, `CHG1`, `Enter`.", c_on, 0,
+    { "r1's configuration has been kept, before the change. Press `q`, then go to the "
+      "change: `o`, type `CHG1`, `Enter`.", c_on, 0,
       "CHG1", PL, "q o Ctrl-P " MOVE },
-    { "Plan, Steps, Rollback, Checks, and Before: what was kept. The work happens (the "
-      "pretend router changes its NTP server by itself). Then `:change --close`.", c_closed,
+    { "The note has sections for the Plan, Steps, Rollback and Checks, and Before: the "
+      "configuration kept. Now the work happens (here, the pretend router changes its NTP "
+      "server by itself). Then close the change: press `:`, type `change --close`, press "
+      "`Enter`.", c_closed,
       0, NULL, 0, ":" },
-    { "What changed, as a diff, at the end of the note; it is closed, and both ends are in "
-      "today's log. `cnotes changes` lists the open ones. `q`, then `Enter`.", NULL, 0, NULL,
+    { "What changed, as a diff, is at the end of the note; the change is closed, and both "
+      "its start and end are in today's log. `cnotes changes` lists the open ones. Press "
+      "`q`, then `Enter` to finish.", NULL, 0, NULL,
       0, NULL },
 };
 
 static const char *const R39[] = { "site/", "Kitchen and bedroom/Budget.md", NULL };
 static const Step L39[] = {
-    { "Runbooks help nobody locked in your vault: :publish makes a folder a website anyone "
-      "can read in a browser, no cnotes needed.", NULL, 0, NULL, 0, NULL },
-    { "Press `:`, type `publish \"Kitchen and bedroom\" --to site --title \"Home projects\"`, "
-      "press `Enter`.", u_site, 2, NULL, 0, ":" },
-    { "Open site/index.html in a browser (the path is in the box): a page per note, links "
-      "working, \"Linked from\" on each, a filter. `q`, then go to Budget (`o`, `budget`, "
-      "`Enter`).", m_normal, 0, "Budget", PL, "q o Ctrl-P " MOVE },
-    { "publish: false keeps a note out. `e` to edit Budget; at its very top add three lines: "
-      "---, publish: false, ---. Save, quit; then `:publish \"Kitchen and bedroom\" --to "
-      "site` again.", u_gone, 2, NULL, 0, NULL },
-    { "Its page is gone. Copy the folder to any web server or share. Press `Enter`.", NULL, 0,
+    { "Runbooks help nobody locked away in your vault. `:publish` makes a folder of notes "
+      "into a website anyone can read in a browser, without cnotes: plain HTML files, to "
+      "put on any web server or share.", NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `publish \"Kitchen and bedroom\" --to site --title \"Home "
+      "projects\"` and press `Enter`.", u_site, 2, NULL, 0, ":" },
+    { "The box gives the path of site/index.html: open it in a browser to see a page per "
+      "note, the links working, \"Linked from\" on each, and a filter. Press `q`, then go "
+      "to Budget: `o`, type `budget`, `Enter`.", m_normal, 0, "Budget", PL, "q o Ctrl-P " MOVE },
+    { "A note with publish: false in its properties is kept out. Press `e` to edit Budget, "
+      "and at its very top add three lines: ---, then publish: false, then ---. Save and "
+      "quit, then publish again: `:publish \"Kitchen and bedroom\" --to site`.",
+      u_gone, 2, NULL, 0, NULL },
+    { "Budget's page is gone from the site. Copy the folder to any web server or file "
+      "share to publish it. Press `Enter` to finish.", NULL, 0,
       NULL, 0, NULL },
 };
 
@@ -1188,6 +1433,7 @@ static struct {
     int mode_was;           /* the mode before this key (tut_before) */
     int moved;              /* this key already moved the step on (tut_before) */
 } T;
+static App *TA;             /* the App the box is about (tut_text_rows) */
 
 /* --- a course (cnotes course): a pack's lessons in this box ----------------
  * Its steps are checked on its lab: the check runs apart (course.c) about
@@ -2000,6 +2246,7 @@ void tut_begin(App *a)
         return;
     }
     T.on = 1;
+    TA = a;
     load();
     if (T.p.lesson >= NL) {           /* all done: from the top */
         T.p.lesson = 0;
@@ -2114,9 +2361,9 @@ static const char *saying(const App *a, char *buf, size_t n)
             char sol[120];
             snprintf(sol, sizeof sol, "%s", (K.help & 2u) ? "Its solution is in the Solutions "
                      "note, open beside." : cs->solution ? "`h` again: the solution." : "");
-            snprintf(buf, n, "%s %s%.220s%s %s (On %s%s%s.)", s->say,
+            snprintf(buf, n, "%s %s%.500s%s %s (On %s%s%s.)", s->say,
                      (K.help & 2u) || !hint ? "" : "Hint: ", (K.help & 2u) || !hint ? "" : hint,
-                     (K.help & 2u) || !hint ? "" : (strlen(hint) > 220 ? "..." : ""), sol, where,
+                     (K.help & 2u) || !hint ? "" : (strlen(hint) > 500 ? "..." : ""), sol, where,
                      K.last[0] ? ": " : "", K.last);
             return buf;
         }
@@ -2514,12 +2761,12 @@ static void put_marked(int y, int x, const char *row, const unsigned char *key, 
  * rows; returns how many it took. */
 static int put_text(int y, int x, int w, int max, const char *text, int attr)
 {
-    char plain[800];
-    unsigned char key[800];
+    char plain[1600];
+    unsigned char key[1600];
     unmark(text, plain, key, sizeof plain);
-    const char *row[16];
-    int len[16];
-    int n = wrap(plain, w, row, len, max < 16 ? max : 16);
+    const char *row[24];
+    int len[24];
+    int n = wrap(plain, w, row, len, max < 24 ? max : 24);
     for (int i = 0; i < n; i++)
         put_marked(y + i, x, row[i], key + (row[i] - plain), len[i], attr);
     return n;
@@ -2693,6 +2940,25 @@ static void draw_card(int rows, int cols, int c)
     }
 }
 
+/* What the box says now, with the tick of a step just done. */
+static void said_now(const App *a, char *said, size_t n, char *buf, size_t bn)
+{
+    snprintf(said, n, "%s%s", T.tick ? "`\xE2\x9C\x93` " : "", saying(a, buf, bn));
+}
+
+int tut_text_rows(int cols)
+{
+    if (!T.on || !TA || cols < 8)
+        return 0;
+    char buf[1200], said[1400], plain[1600];
+    unsigned char key[1600];
+    const char *row[24];
+    int len[24];
+    said_now(TA, said, sizeof said, buf, sizeof buf);
+    unmark(said, plain, key, sizeof plain);
+    return wrap(plain, cols - 4, row, len, 24);
+}
+
 void tut_draw(App *a, int *cy, int *cx)
 {
     if (!T.on)
@@ -2702,7 +2968,7 @@ void tut_draw(App *a, int *cy, int *cx)
     int h = tut_box_rows(rows), y = rows - h;
     if (h <= 0 || y < 0 || cols < 20)
         return;
-    char title[160], buf[600];
+    char title[160], buf[1200];
     int c = card();
     if (T.p.lesson < NL) {            /* (the intro is the card, not a step) */
         const Lesson *l = &LS[T.p.lesson];
@@ -2724,8 +2990,8 @@ void tut_draw(App *a, int *cy, int *cx)
     draw_box(y, 0, h, cols, title);
     if (g_color)
         attroff(COLOR_PAIR(CP_HEAD));
-    char said[800];
-    snprintf(said, sizeof said, "%s%s", T.tick ? "`\xE2\x9C\x93` " : "", saying(a, buf, sizeof buf));
+    char said[1400];
+    said_now(a, said, sizeof said, buf, sizeof buf);
     put_text(y + 1, 2, cols - 4, h - 2, said, A_NORMAL);
     if (T.p.lesson < NL && cols >= 40 && c != CARD_START) {  /* steps: done, to do */
         const Lesson *l = &LS[T.p.lesson];
