@@ -5,7 +5,7 @@ class Cnotes < Formula
   homepage "https://github.com/rlaroseII/cnotes"
   url "https://github.com/rlaroseII/cnotes/archive/refs/tags/v1.2.0.tar.gz"
   # make dist prints this release's value
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  sha256 "097f9ba12689fa69e453d28c91de6ef51b0e435f982922bb908fd7d863465c48"
   license "MIT"
   head "https://github.com/rlaroseII/cnotes.git", branch: "main"
 
