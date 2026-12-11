@@ -1,5 +1,5 @@
 Name:           cnotes
-Version:        1.1.0
+Version:        1.2.0
 Release:        1%{?dist}
 Summary:        Terminal notes for Markdown and Obsidian vaults
 
@@ -26,6 +26,7 @@ Suggests:       tigervnc
 Suggests:       sqlite
 Suggests:       pass
 Suggests:       hunspell
+Suggests:       git
 
 %description
 cnotes is a terminal (ncurses) note-taking app for folders of Markdown
@@ -65,6 +66,9 @@ CNOTES_NO_BUILD=1 sh tests/test_core.sh
 %{_datadir}/zsh/site-functions/_%{name}
 
 %changelog
+* Thu Dec 10 2026 Richard Joseph Larose Jr. <rlaroseII@users.noreply.github.com> - 1.2.0-1
+- Release 1.2.0; see CHANGELOG.md
+
 * Fri Dec 04 2026 Richard Joseph Larose Jr. <rlaroseII@users.noreply.github.com> - 1.1.0-1
 - Release 1.1.0; see CHANGELOG.md
 

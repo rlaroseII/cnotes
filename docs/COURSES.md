@@ -282,10 +282,13 @@ first); `--exam NAME` verifies one exam's tasks only. An exam with
 `reboot:` is verified the way it is graded: every task's check and
 solution, then the reboot, then every check again.
 
-## Installing the two courses
+## Installing the courses
 
 `contrib/course-labs/install-labs.sh` (it also works on its own, outside
 this repository) checks the computer, builds and installs cnotes, gets
-ex200-practice and nginx-practice, from GitHub or from `*.bundle` files in
-~/Downloads, and runs each course's `lab/up`. Run again, it updates the
-courses and starts the machines. `--help` lists its options.
+ex200-practice, nginx-practice and ccna-practice, from GitHub or from
+`*.bundle` files in ~/Downloads, and runs each course's `lab/up`. Run
+again, it updates the courses and starts the machines. `--labs` picks
+some (`ex200`, `nginx`, `ccna`, a comma list, or `all`); a computer that
+cannot run virtual machines (no VT-x or AMD-V, or not x86_64) is offered
+the CCNA alone, whose lab is netsim. `--help` lists its options.

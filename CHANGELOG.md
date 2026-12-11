@@ -4,7 +4,20 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-10
+
+Course packs, and the same notes everywhere: `cnotes course` runs
+hands-on courses kept outside cnotes (lessons checked on a lab over ssh,
+or on simulated devices through a pack's script), with practice exams
+and mock labs graded on the machines; `cnotes sync` keeps a vault the
+same on every computer through a private git repository. Prompts have a
+cursor, and Ctrl-Z gives the terminal back and takes it again whole.
+
 ### Added
+- The lab installer (contrib/course-labs/install-labs.sh) sets up the
+  CCNA course too: `--labs ccna` (or a list, or `all`), on any computer,
+  with netsim instead of virtual machines; a computer without
+  virtualization is offered the CCNA alone.
 - `cnotes sync`: a vault the same on every computer, through a private git
   repository (GitHub). `sync setup URL` once per computer (`sync create
   NAME` makes the GitHub repository with gh); then `cnotes sync` or `:sync`
@@ -983,7 +996,8 @@ First public release.
 - Case-insensitive matching is ASCII only.
 - Wide characters (CJK, emoji) can misalign wrapping in the preview.
 
-[Unreleased]: https://github.com/rlaroseII/cnotes/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/rlaroseII/cnotes/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/rlaroseII/cnotes/releases/tag/v1.2.0
 [1.1.0]: https://github.com/rlaroseII/cnotes/releases/tag/v1.1.0
 [1.0.0]: https://github.com/rlaroseII/cnotes/releases/tag/v1.0.0
 [0.9.0]: https://github.com/rlaroseII/cnotes/releases/tag/v0.9.0

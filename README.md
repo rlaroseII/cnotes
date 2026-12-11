@@ -114,11 +114,14 @@ The practice vault holds the guide too, a note per chapter: `cnotes guide`.
 **Courses.** `cnotes course PATH` runs a course pack: lessons kept in their
 own folder, in the same box, whose steps are checked on real machines over
 ssh, with timed practice exams (`--quiz`) whose tasks are graded on the
-machines too. Two exist: [ex200-practice](https://github.com/rlaroseII/ex200-practice)
+machines too. Three exist: [ex200-practice](https://github.com/rlaroseII/ex200-practice)
 (RHCSA, RHEL 10) and [nginx-practice](https://github.com/rlaroseII/nginx-practice)
 (F5 Certified Administrator, NGINX), each with its lab of two virtual
-machines on your own computer. `contrib/course-labs/install-labs.sh` sets
-up cnotes, both courses and their labs in one go, asking at each step.
+machines on your own computer, and [ccna-practice](https://github.com/rlaroseII/ccna-practice)
+(Cisco CCNA), whose routers and switches are simulated by
+[netsim](https://github.com/rlaroseII/netsim), so it needs no machines.
+`contrib/course-labs/install-labs.sh` sets up cnotes, the courses and
+their labs in one go, asking at each step.
 Writing one: [docs/COURSES.md](docs/COURSES.md).
 
 ## Install
@@ -132,10 +135,10 @@ Writing one: [docs/COURSES.md](docs/COURSES.md).
 has an RPM (Fedora, RHEL and similar) and a .deb (Debian, Ubuntu), with
 `SHA256SUMS`, an SBOM (`.spdx.json`) and a signed build attestation:
 
-    sudo dnf install ./cnotes-1.1.0-1.*.rpm        # Fedora / RHEL
-    sudo apt install ./cnotes_1.1.0_amd64.deb      # Debian / Ubuntu
+    sudo dnf install ./cnotes-1.2.0-1.*.rpm        # Fedora / RHEL
+    sudo apt install ./cnotes_1.2.0_amd64.deb      # Debian / Ubuntu
     sha256sum -c SHA256SUMS --ignore-missing       # it is what was published
-    gh attestation verify cnotes_1.1.0_amd64.deb --repo rlaroseII/cnotes
+    gh attestation verify cnotes_1.2.0_amd64.deb --repo rlaroseII/cnotes
                                                    # and GitHub built it from the tag
 
 Recipes for Arch (`packaging/arch/PKGBUILD`) and Homebrew

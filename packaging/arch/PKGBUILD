@@ -1,6 +1,6 @@
 # Maintainer: Richard Joseph Larose Jr. <rlaroseII@users.noreply.github.com>
 pkgname=cnotes
-pkgver=1.1.0
+pkgver=1.2.0
 pkgrel=1
 pkgdesc="Terminal notes for Markdown and Obsidian vaults"
 arch=('x86_64' 'aarch64')

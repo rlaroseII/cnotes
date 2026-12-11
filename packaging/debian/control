@@ -15,7 +15,7 @@ Depends: ${shlibs:Depends}, ${misc:Depends}
 Recommends: tmux, openssh-client
 Suggests: wl-clipboard | xclip, xdg-utils, libnotify-bin, picocom, telnet,
  freerdp3-x11 | freerdp2-x11 | remmina, tigervnc-viewer | remmina, sqlite3, pass,
- hunspell
+ hunspell, git
 Description: terminal notes for Markdown and Obsidian vaults
  cnotes is a terminal (ncurses) note-taking app for folders of Markdown
  files, compatible with Obsidian vaults: wiki and Markdown links,

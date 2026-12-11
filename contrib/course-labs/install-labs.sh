@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# install-labs.sh: sets up cnotes and its two hands-on courses on this
+# install-labs.sh: sets up cnotes and its hands-on courses on this
 # computer, step by step: checks the computer, builds and installs cnotes,
 # gets the courses (from GitHub, or from git bundles you downloaded), and
-# builds their virtual machines with each course's own lab/up.
+# builds their labs with each course's own lab/up: virtual machines for
+# EX200 and NGINX, the netsim simulator for the CCNA (no machines).
 #
 #   bash install-labs.sh                 asks at each step
-#   bash install-labs.sh --yes           takes the defaults (both labs)
-#   bash install-labs.sh --labs ex200    one lab: ex200, nginx, both or none
+#   bash install-labs.sh --yes           takes the defaults (every lab this
+#                                        computer can run)
+#   bash install-labs.sh --labs ccna     some: ex200, nginx, ccna (a comma
+#                                        list), both (ex200,nginx), all, none
 #
 # Options:
 #   --dir DIR        where the courses go (default ~/courses)
@@ -31,7 +34,7 @@ usage() { sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-
 while [ $# -gt 0 ]; do
     case "$1" in
         --yes|-y) YES=1 ;;
-        --labs) LABS=${2:?--labs needs ex200, nginx, both or none}; shift ;;
+        --labs) LABS=${2:?--labs needs ex200, nginx, ccna, both, all or none}; shift ;;
         --dir) DIR=${2:?--dir needs a folder}; shift ;;
         --bundles) BUNDLES=${2:?--bundles needs a folder}; shift ;;
         --no-cnotes) DO_CNOTES=0 ;;
@@ -67,7 +70,6 @@ ask() {     # question, default (y or n): 0 for yes
 # --- the computer ---------------------------------------------------------------
 say "Checking this computer"
 [ "$(uname -s)" = Linux ] || die "the labs need Linux (Fedora or RHEL)."
-[ "$(uname -m)" = x86_64 ] || die "the labs' images are x86_64; this is $(uname -m)."
 os=unknown
 # shellcheck disable=SC1091
 [ -r /etc/os-release ] && os=$(. /etc/os-release && echo "${ID:-unknown}")
@@ -76,10 +78,16 @@ case "$os" in
     *) note "system: $os (made for Fedora and RHEL: dnf may be missing)" ;;
 esac
 command -v dnf >/dev/null || die "dnf not found: this script installs packages with dnf."
-if [ -e /dev/kvm ] || grep -Eqw 'vmx|svm' /proc/cpuinfo; then
+# virtual machines (EX200, NGINX) need x86_64 and hardware virtualization; the CCNA does not
+VMS_OK=1
+if [ "$(uname -m)" != x86_64 ]; then
+    VMS_OK=0
+    note "machine: $(uname -m) (the EX200 and NGINX images are x86_64: only the CCNA lab here)"
+elif [ -e /dev/kvm ] || grep -Eqw 'vmx|svm' /proc/cpuinfo; then
     note "virtualization: yes"
 else
-    die "no hardware virtualization: turn on VT-x or AMD-V in the firmware settings, then run this again."
+    VMS_OK=0
+    note "virtualization: no (turn on VT-x or AMD-V in the firmware for EX200 and NGINX; the CCNA lab needs none)"
 fi
 mem_total=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
 mem_free=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
@@ -89,34 +97,44 @@ disk_free=$(df -P -BG /var | awk 'NR == 2 { gsub("G", "", $4); print $4 }')
 note "disk free for the machines (/var): ${disk_free} GiB"
 sudo -v || die "sudo is needed (to install packages and run libvirt)."
 
-# EX200: server 2 GiB + infra 1 GiB; NGINX: lb 1 GiB + app 768 MiB
-NEED_EX200=3584 NEED_NGINX=2304
+# EX200: server 2 GiB + infra 1 GiB; NGINX: lb 1 GiB + app 768 MiB; CCNA: netsim, a few MiB
+NEED_EX200=3584 NEED_NGINX=2304 NEED_CCNA=0
 
 # --- which labs -----------------------------------------------------------------
 if [ -z "$LABS" ]; then
-    LABS=both
+    if [ "$VMS_OK" = 1 ]; then LABS=all; else LABS=ccna; fi
     if [ "$YES" = 0 ] && [ -t 0 ]; then
         say "Which courses?"
-        note "1) both (EX200/RHCSA and NGINX)   2) EX200 only   3) NGINX only   4) neither (cnotes only)"
-        read -r -p "   choice [1] " c
-        case "${c:-1}" in 1) LABS=both ;; 2) LABS=ex200 ;; 3) LABS=nginx ;; 4) LABS=none ;;
+        note "1) all three (EX200/RHCSA, NGINX, CCNA)   2) EX200   3) NGINX   4) CCNA   5) none (cnotes only)"
+        [ "$VMS_OK" = 1 ] || note "(this computer runs no virtual machines: CCNA only)"
+        read -r -p "   choice [$([ "$VMS_OK" = 1 ] && echo 1 || echo 4)] " c
+        case "${c:-$([ "$VMS_OK" = 1 ] && echo 1 || echo 4)}" in
+            1) LABS=all ;; 2) LABS=ex200 ;; 3) LABS=nginx ;; 4) LABS=ccna ;; 5) LABS=none ;;
             *) die "no such choice: $c" ;; esac
     fi
 fi
 COURSES=()
-case "$LABS" in
-    both) COURSES=(ex200-practice nginx-practice) ;;
-    ex200) COURSES=(ex200-practice) ;;
-    nginx) COURSES=(nginx-practice) ;;
-    none) ;;
-    *) die "--labs: ex200, nginx, both or none, not $LABS" ;;
-esac
-need_disk=$(( ${#COURSES[@]} * 10 ))
+case "$LABS" in all) LABS=ex200,nginx,ccna ;; both) LABS=ex200,nginx ;; none) LABS= ;; esac
+IFS=, read -r -a wanted <<< "$LABS"
+for w in "${wanted[@]}"; do
+    case "$w" in
+        ex200|nginx)
+            [ "$VMS_OK" = 1 ] || die "the $w lab needs virtual machines, which this computer cannot run (see above)."
+            COURSES+=("$w-practice") ;;
+        ccna) COURSES+=(ccna-practice) ;;
+        *) die "--labs: ex200, nginx, ccna (a comma list), both, all or none, not $w" ;;
+    esac
+done
+vm_courses=0
+for c in "${COURSES[@]}"; do [ "$c" = ccna-practice ] || vm_courses=$((vm_courses + 1)); done
+need_disk=$(( vm_courses * 10 ))
 [ "${#COURSES[@]}" = 0 ] || [ "$disk_free" -ge "$need_disk" ] ||
     note "warning: the labs want about $need_disk GiB under /var; $disk_free GiB is free."
 
 # --- cnotes -----------------------------------------------------------------------
-cnotes_ok() { command -v cnotes >/dev/null && cnotes --help 2>&1 | grep -q -- '--quiz'; }
+# (device courses and sync came in 1.2.0: a cnotes that knows sync runs every course here)
+cnotes_ok() { command -v cnotes >/dev/null && cnotes --help 2>&1 | grep -q -- '--quiz' &&
+              cnotes --help 2>&1 | grep -q '^  sync'; }
 if [ "$DO_CNOTES" = 1 ]; then
     say "cnotes"
     if cnotes_ok && ! ask "cnotes is installed ($(command -v cnotes)). Build and install it again?" n; then
@@ -180,13 +198,27 @@ done
 domains() {
     case "$1" in ex200-practice) echo "server infra" ;; nginx-practice) echo "nginx-lb nginx-app" ;; esac
 }
-need() { case "$1" in ex200-practice) echo $NEED_EX200 ;; nginx-practice) echo $NEED_NGINX ;; esac; }
+need() {
+    case "$1" in ex200-practice) echo $NEED_EX200 ;; nginx-practice) echo $NEED_NGINX ;; *) echo $NEED_CCNA ;; esac
+}
 virsh_() { virsh -q -c qemu:///system "$@" 2>/dev/null || sudo virsh -q -c qemu:///system "$@"; }
 
 if [ "$DO_UP" = 1 ] && [ "${#COURSES[@]}" -gt 0 ]; then
     built=()
     for c in "${COURSES[@]}"; do
         say "The lab for $c"
+        if [ "$c" = ccna-practice ]; then
+            # netsim: from a downloaded bundle if there is one, else lab/up clones it from GitHub
+            nb=$(newest "$BUNDLES/netsim*.bundle")
+            ns=$HOME/.local/src/netsim
+            if [ -n "$nb" ] && [ ! -d "$ns/.git" ]; then
+                mkdir -p "$(dirname "$ns")"
+                git clone -q "$nb" "$ns" && note "netsim from $nb"
+            fi
+            (cd "$DIR/$c" && bash lab/up) || die "lab/up failed for $c: its message above says why. Fix that and run this again."
+            built+=("$c")
+            continue
+        fi
         if ! ask "Build (or start) its machines now? The first time takes 10 to 15 minutes." y; then
             note "skipped: later, run lab/up in $DIR/$c"
             continue
@@ -223,4 +255,5 @@ for c in "${COURSES[@]}"; do
     note "cnotes course $DIR/$c --quiz   a practice exam"
 done
 [ "${#COURSES[@]}" -gt 0 ] || note "cnotes is ready: cnotes --help"
-note "The machines keep running after you leave cnotes; each course's lab/up starts them again after a restart."
+[ "$vm_courses" = 0 ] ||
+    note "The machines keep running after you leave cnotes; each course's lab/up starts them again after a restart."
