@@ -169,8 +169,9 @@ static int reclaim_terminal(void)
     if (tcgetattr(0, &t) != 0 || !(t.c_lflag & (ICANON | ECHO)))
         return 0;
     reset_prog_mode();
-    if (tcgetattr(0, &t) == 0 && t.c_cc[VINTR] != _POSIX_VDISABLE) {
-        t.c_cc[VINTR] = _POSIX_VDISABLE;    /* (Ctrl-C a key again) */
+    if (tcgetattr(0, &t) == 0 && (t.c_cc[VINTR] != _POSIX_VDISABLE || t.c_cc[VSUSP] != _POSIX_VDISABLE)) {
+        t.c_cc[VINTR] = _POSIX_VDISABLE;    /* (Ctrl-C and Ctrl-Z keys again) */
+        t.c_cc[VSUSP] = _POSIX_VDISABLE;
         tcsetattr(0, TCSANOW, &t);
     }
     flushinp();                             /* (half-typed echoes: not keys) */
@@ -178,6 +179,30 @@ static int reclaim_terminal(void)
     mouse_drags(1);
     cn_log("the terminal was put back to line mode by something else: taken back");
     return 1;
+}
+
+/*
+ * Ctrl-Z: give the shell back its terminal (its modes, no mouse reports,
+ * no bracketed paste, the normal screen), stop as a job does; on fg, take
+ * the terminal again as it was and draw everything. (Left to ncurses'
+ * own handler, fg came back with Ctrl-C a signal again, which ended
+ * cnotes, and without mouse drags or bracketed paste.)
+ */
+static void suspend(void)
+{
+    def_prog_mode();
+    mouse_drags(0);
+    endwin();
+    cn_log("suspended (Ctrl-Z)");
+    void (*was)(int) = signal(SIGTSTP, SIG_DFL);
+    kill(0, SIGTSTP);                       /* (the whole job, as the shell expects) */
+    signal(SIGTSTP, was);
+    cn_log("resumed");
+    reset_prog_mode();
+    flushinp();
+    clearok(stdscr, TRUE);
+    refresh();
+    mouse_drags(1);
 }
 
 /* ncurses: raw keys, Ctrl-C as a key, the mouse if asked for, colours. */
@@ -191,7 +216,8 @@ static void screen_start(const App *a)
     struct termios tio;                     /* Ctrl-C copies, so it is a key, not */
     if (tcgetattr(0, &tio) == 0) {          /* a signal (the editor still gets it) */
         tio.c_cc[VINTR] = _POSIX_VDISABLE;
-        tcsetattr(0, TCSANOW, &tio);
+        tio.c_cc[VSUSP] = _POSIX_VDISABLE;  /* Ctrl-Z too: suspend() does it, */
+        tcsetattr(0, TCSANOW, &tio);        /* and gives the shell its terminal back */
     }
     keypad(stdscr, TRUE);
     set_escdelay(25);
@@ -380,6 +406,7 @@ int tui_run(const char *root, const Settings *set)
     screen_start(&a);
     load_keys(&a);
     catch_fatal();
+    sync_bg_start(&a);                      /* sync = on: what changed elsewhere */
 
     for (int running = 1, dirty = 1; running; ) {
         int cy, cx;
@@ -412,6 +439,8 @@ int tui_run(const char *root, const Settings *set)
         else if (ch == ERR)
             dirty = fresh ||
                     (set->auto_reload && a.mode == MODE_NORMAL && !a.mdrag && check_disk(&a));
+        if (ch == ERR && sync_bg_poll(&a))
+            dirty = 1;                      /* (a sync finished: what it brought) */
         if (ch == ERR && check_self(&a))
             dirty = 1;                      /* (cnotes itself was reinstalled) */
         if (ch == ERR && tut_idle(&a))
@@ -426,6 +455,10 @@ int tui_run(const char *root, const Settings *set)
             continue;
         if (ch != KEY_MOUSE)                /* letters are not logged: they may be */
             cn_log("key %s", ch >= 32 && ch < 127 ? "(a letter)" : keyname(ch));   /* a search */
+        if (ch == CTRL('z')) {
+            suspend();
+            continue;
+        }
         if (ch == 3 && a.mode != MODE_NORMAL)
             ch = 27;                        /* Ctrl-C in a box or prompt: Esc */
         if (a.mode == MODE_NORMAL)
@@ -453,8 +486,12 @@ int tui_run(const char *root, const Settings *set)
         }
         if (running)
             tut_after(&a, ch);
+        if (a.mode != MODE_SEARCH && a.mode != MODE_NEW && a.mode != MODE_RENAME && a.mode != MODE_GOTO &&
+            a.mode != MODE_SWITCH)
+            a.iback = 0;                    /* (the next prompt starts with it at the end) */
     }
 
+    sync_at_exit(&a);                       /* sync = on: the last changes go */
     leaving_message(&a);                    /* (beside a session: what happened) */
     if (!a.ssh_pane[0])
         place_save(&a);                     /* (for next time) */

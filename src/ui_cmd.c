@@ -59,6 +59,7 @@ static const Cmd CMDS[] = {
     { "change",          C_CHANGE, 4, "a change: ID HOSTS (--title T) keeps them first; --close (in its note) ends it" },
     { "spell",           C_SHOW,   1, "words this note's spelling checker does not know (--add WORD)" },
     { "publish",         C_CHANGE, 0, "a folder as a website: FOLDER (--to DIR)" },
+    { "sync",            C_CHANGE, 0, "send and receive the vault's changes (setup URL, create NAME, status)" },
     { "changes",         C_SHOW,   0, "the open changes (--all: closed ones too)" },
     { "handoff",         C_CHANGE, 0, "the shift's handoff: down, open, due, ending, changed, today (--save)" },
     { "timesheet",       C_SHOW,   0, "this week's work log, by day and ticket (--xlsx FILE)" },
@@ -418,6 +419,7 @@ void colon_complete(App *a)
         snprintf(a->tabhint, sizeof a->tabhint, "(no command starts so; :20 goes to a line)");
     } else if (found == 1) {
         snprintf(a->input, sizeof a->input, "%s ", CMDS[last].name);
+        a->iback = 0;
         snprintf(a->tabhint, sizeof a->tabhint, "%s", CMDS[last].what);
     }
 }

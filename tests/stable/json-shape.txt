@@ -120,6 +120,7 @@ config: .ssh_redact array
 config: .ssh_redact_builtin string
 config: .ssh_runbooks string
 config: .ssh_side string
+config: .sync string
 config: .system_config string
 config: .telnet_command string
 config: .template_folder string

@@ -103,6 +103,7 @@ _cnotes() {
     'certs:when each host'"'"'s TLS certificates end'
     'report:hosts, warranties, status, certificates, tickets and hours (--xlsx)'
     'timesheet:the work log by day and ticket'
+    'sync:the vault the same on every computer, through a git remote'
     'table:a folder'"'"'s notes as rows, or a note'"'"'s tables'
     'sql:a query on a database'"'"'s note (--save keeps it in the note)'
     'secret:a host'"'"'s password, from your password manager, to the clipboard'
@@ -209,6 +210,8 @@ _cnotes() {
             '*:host, folder or #tag:_cnotes_hosts' ;;
         backups|backup-diff)
           _arguments $common '1:host:_cnotes_hosts' ;;
+        sync)
+          _arguments $common '1:what:(setup create status)' ;;
         timesheet)
           _arguments $common '--from[from this day]:date (2026-12-01): ' \
             '--to[to this day]:date: ' ;;

@@ -41,27 +41,121 @@ void key_agenda(App *a, int ch)
     }
 }
 
-/* Edits `buf` with one key. Returns 1 on Enter, -1 on Esc, 0 otherwise. */
-static int prompt_key(char *buf, size_t cap, int ch)
+/* the start of the character before byte p, and of the one after it (UTF-8) */
+static size_t char_before(const char *b, size_t p)
+{
+    if (p == 0)
+        return 0;
+    p--;
+    while (p > 0 && ((unsigned char)b[p] & 0xC0) == 0x80)
+        p--;
+    return p;
+}
+
+static size_t char_after(const char *b, size_t p)
+{
+    size_t n = strlen(b);
+    if (p >= n)
+        return n;
+    p++;
+    while (p < n && ((unsigned char)b[p] & 0xC0) == 0x80)
+        p++;
+    return p;
+}
+
+/* bytes from..to of buf go */
+static void cut(char *buf, size_t from, size_t to)
+{
+    memmove(buf + from, buf + to, strlen(buf + to) + 1);
+}
+
+/*
+ * Edits `buf` with one key, at the cursor (*back: the bytes after it).
+ * Left/Right (Ctrl-B/F), Home/End (Ctrl-A/E), Backspace, Delete (Ctrl-D),
+ * Ctrl-W a word back, Ctrl-U to the start, Ctrl-K to the end; letters go
+ * in at the cursor. Returns 1 on Enter, -1 on Esc, 0 otherwise.
+ */
+static int prompt_key(char *buf, size_t cap, int ch, size_t *back)
 {
     size_t len = strlen(buf);
+    size_t pos = *back > len ? 0 : len - *back;
     if (ch == '\n' || ch == KEY_ENTER)
         return 1;
     if (ch == 27)
         return -1;
-    if (ch == KEY_BACKSPACE || ch == 127 || ch == '\b') {
-        while (len > 0 && ((unsigned char)buf[len - 1] & 0xC0) == 0x80)
-            len--;                          /* drop UTF-8 continuation bytes */
-        if (len > 0)
-            len--;
-        buf[len] = '\0';
-    } else if (ch == CTRL('u')) {
-        buf[0] = '\0';
-    } else if (ch >= 32 && ch <= 255 && len + 1 < cap) {
-        buf[len] = (char)ch;
-        buf[len + 1] = '\0';
+    switch (ch) {
+    case KEY_LEFT: case CTRL('b'):
+        pos = char_before(buf, pos);
+        break;
+    case KEY_RIGHT: case CTRL('f'):
+        pos = char_after(buf, pos);
+        break;
+    case KEY_HOME: case CTRL('a'):
+        pos = 0;
+        break;
+    case KEY_END: case CTRL('e'):
+        pos = len;
+        break;
+    case KEY_BACKSPACE: case 127: case '\b': {
+        size_t p = char_before(buf, pos);
+        cut(buf, p, pos);
+        pos = p;
+        break;
     }
+    case KEY_DC: case CTRL('d'):
+        cut(buf, pos, char_after(buf, pos));
+        break;
+    case CTRL('u'):
+        cut(buf, 0, pos);
+        pos = 0;
+        break;
+    case CTRL('k'):
+        buf[pos] = '\0';
+        break;
+    case CTRL('w'): {
+        size_t p = pos;
+        while (p > 0 && buf[p - 1] == ' ')
+            p--;
+        while (p > 0 && buf[p - 1] != ' ' && buf[p - 1] != '/')
+            p--;
+        if (p == pos && p > 0)
+            p--;                            /* (just a slash: it goes) */
+        cut(buf, p, pos);
+        pos = p;
+        break;
+    }
+    default:
+        if (ch >= 32 && ch <= 255 && len + 1 < cap) {
+            memmove(buf + pos + 1, buf + pos, len - pos + 1);
+            buf[pos++] = (char)ch;
+        }
+        break;
+    }
+    *back = strlen(buf) - pos;
     return 0;
+}
+
+/* A click on the prompt's text: the cursor goes there. */
+static void prompt_click(App *a)
+{
+    MEVENT ev;
+    if (mouse_take(&ev) != OK)
+        return;
+    if (!(ev.bstate & (BUTTON1_PRESSED | BUTTON1_CLICKED | BUTTON1_RELEASED)))
+        return;
+    if (ev.y != a->fld_y || ev.x < a->fld_x)
+        return;
+    size_t len = strlen(a->input), p = a->fld_from > len ? len : a->fld_from;
+    int col = a->fld_x;
+    while (p < len) {
+        int c;
+        size_t n = char_cells(a->input + p, &c);
+        if (n == 0 || col + c > ev.x)
+            break;
+        col += c;
+        p += n;
+    }
+    a->iback = len - p;
 }
 
 /* In S, the preview shows the host note under the bar, if it has one. */
@@ -114,6 +208,10 @@ static void move_selection(App *a, int delta)
 
 void key_switch(App *a, int ch)
 {
+    if (ch == KEY_MOUSE) {
+        prompt_click(a);
+        return;
+    }
     if (ch == KEY_DOWN || ch == CTRL('n')) {
         if (a->swsel + 1 < a->sw.len)
             a->swsel++;
@@ -126,7 +224,7 @@ void key_switch(App *a, int ch)
     }
     char before[sizeof a->input];
     memcpy(before, a->input, sizeof before);
-    int r = prompt_key(a->input, sizeof a->input, ch);
+    int r = prompt_key(a->input, sizeof a->input, ch, &a->iback);
     if (r == -1) {
         a->mode = MODE_NORMAL;
     } else if (r == 1) {
@@ -169,6 +267,7 @@ void key_pick(App *a, int ch)
 static void tab_put(App *a, size_t pos, const char *s)
 {
     snprintf(a->input + pos, sizeof a->input - pos, "%s", s);
+    a->iback = 0;
 }
 
 /* Tab in the search, new note and rename boxes: completes the last word;
@@ -220,10 +319,14 @@ static void tab_complete(App *a)
 
 void key_prompt(App *a, int ch)
 {
+    if (ch == KEY_MOUSE) {
+        prompt_click(a);
+        return;
+    }
     if (a->mode == MODE_SEARCH && a->sessview) {   /* / in Sessions: hosts that match */
         if (ch == '\t')
             return;
-        int r = prompt_key(a->input, sizeof a->input, ch);
+        int r = prompt_key(a->input, sizeof a->input, ch, &a->iback);
         if (r == -1)
             a->input[0] = '\0';
         snprintf(a->sessq, sizeof a->sessq, "%.127s", a->input);
@@ -251,7 +354,7 @@ void key_prompt(App *a, int ch)
     }
     a->tabbing = 0;
     a->tabhint[0] = '\0';
-    int r = prompt_key(a->input, sizeof a->input, ch);
+    int r = prompt_key(a->input, sizeof a->input, ch, &a->iback);
     if (a->mode == MODE_SEARCH) {
         if (r == -1)
             a->input[0] = '\0';

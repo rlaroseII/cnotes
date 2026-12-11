@@ -34,6 +34,7 @@ void edit_note(App *a, const Note *n)
     char *path = xstrdup(n->path);
     char *rel = xstrdup(n->rel);
 
+    sync_bg_wait(a);                        /* (no merge under the editor's feet) */
     def_prog_mode();
     mouse_drags(0);
     endwin();
@@ -69,6 +70,7 @@ void edit_note(App *a, const Note *n)
     mouse_drags(1);
 
     reload(a, rel);
+    sync_bg_start(a);                       /* sync = on: the edit goes out */
     free(path);
     free(rel);
 }

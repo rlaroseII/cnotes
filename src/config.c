@@ -272,6 +272,15 @@ static int set_key(Settings *s, const char *k, const char *v)
             return -9;
         return 0;
     }
+    if (!strcmp(k, "sync")) {
+        if (!strcmp(v, "on") || !strcmp(v, "true") || !strcmp(v, "yes"))
+            s->sync = 1;
+        else if (!strcmp(v, "off") || !strcmp(v, "false") || !strcmp(v, "no"))
+            s->sync = 0;
+        else
+            return -7;
+        return 0;
+    }
     if (!strcmp(k, "auto_reload")) {
         if (!strcmp(v, "on") || !strcmp(v, "true") || !strcmp(v, "yes"))
             s->auto_reload = 1;

@@ -814,8 +814,12 @@ If two notes share a name in different folders, the note list shows their
 folders so you can tell them apart.
 
 **Renaming.** Select the note and press `R` (capital). A box opens with the
-current name, and says how many notes link to it. Edit the name (`Ctrl-U`
-clears it) and press `Enter`, or `Esc` to cancel. cnotes renames the file **and
+current name, and says how many notes link to it. Edit the name and press
+`Enter`, or `Esc` to cancel. In this box and every other place you type (a new
+note's title, `/`, `:`), `←` `→` move through the text and a click puts the
+cursor where you click; `Home`/`End` (or `Ctrl-A`/`Ctrl-E`) jump to either
+end, `Delete` removes the character under the cursor, `Ctrl-W` the word before
+it, `Ctrl-U` everything before it, `Ctrl-K` everything after it. cnotes renames the file **and
 updates every link to it** in every note, then tells you how many links it
 changed.
 
@@ -887,6 +891,7 @@ ssh_record        = on               # record every cnotes ssh session (default:
 mouse             = on               # select and copy with the mouse (off: the terminal's)
 link_style        = wiki             # how L writes a link: wiki, [[Note]]; markdown, [Note](Note.md)
 auto_reload       = on               # reload when files change on disk
+sync              = on               # cnotes sync by itself (start, edits, quit)
 exclude           = Archive/         # excluded files: search skips them (one per line)
 ssh_side          = right            # where cnotes ssh puts the session (or left)
 ssh_redact        = (ticket-)[0-9]+  # also hide these in recordings and captures
@@ -973,6 +978,39 @@ expression).
 sync or another program changes the notes, cnotes reloads within a couple of
 seconds and stays on the note and place you were reading
 (`auto_reload = off` turns this off; `r` still reloads by hand).
+
+### The same notes on every computer
+
+`cnotes sync` keeps a vault the same on your computers through a private git
+repository, on GitHub say. Each computer reaches it with the login git already
+uses there (an ssh key added to GitHub, or `gh auth login`); cnotes never asks
+for a password.
+
+Once, on the computer that has your notes:
+
+```sh
+cnotes sync create notes                              # a private GitHub repository (needs gh)
+cnotes sync setup git@github.com:YOU/notes.git        # or one you made on github.com
+```
+
+Then on each other computer, with its own vault (empty, or with notes of its
+own: both are kept):
+
+```sh
+cnotes sync setup git@github.com:YOU/notes.git
+```
+
+From then on, `cnotes sync` (or `:sync` in cnotes) sends what changed here and
+brings in what changed elsewhere. With `sync = on` in the settings, cnotes does
+it by itself: when it starts, after each edit, every ten minutes, and as you
+quit; it says something only when notes came in or something went wrong.
+`cnotes sync status` shows the remote, the last sync and what waits to go.
+
+If a note was changed on two computers between syncs, this computer's text
+stays in the note and the other one becomes a note beside it, `Title (conflict
+HOST DATE)`: compare them, keep what you want, delete the copy. A note deleted
+on one computer and changed on the other is kept. Without a network, changes
+wait here and go with the next sync.
 
 One thing Obsidian does that cnotes doesn't: showing images. Image links such as
 `![[photo.png]]` are recognised and listed, just not displayed. Embeds of notes

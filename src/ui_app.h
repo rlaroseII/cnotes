@@ -163,6 +163,13 @@ typedef struct {
     int focus, mode;
     char query[256];        /* active search filter */
     char input[256];        /* text being typed in a prompt */
+    size_t iback;           /* the prompt's cursor: bytes of input after it (0: at the end) */
+    int sync_pid;           /* sync = on: a cnotes sync running beside the UI (0: none) */
+    char sync_log[64];      /* where it writes what it says */
+    long long sync_last;    /* when one last started (ms) */
+    int sync_quiet;         /* "not set up" said once: not again */
+    int fld_y, fld_x;       /* where the prompt's text is drawn (for a click into it) */
+    size_t fld_from;        /* the byte of input shown first there (a long text scrolls) */
     StrVec tabc;            /* Tab completion: the choices being cycled */
     size_t tabi, tabpos;    /* which one is shown; where it goes in input */
     int tabbing;            /* the last key was Tab and cycles on */
@@ -296,6 +303,10 @@ int check_self(App *a);     /* the program on disk replaced: says so, once */
 /* ui_notes.c */
 void mouse_drags(int on);
 void edit_note(App *a, const Note *n);
+void sync_bg_start(App *a);     /* ui_sync.c: sync = on */
+int sync_bg_poll(App *a);
+void sync_bg_wait(App *a);
+void sync_at_exit(App *a);
 int open_or_create(App *a, const char *raw);
 void do_rename(App *a, const char *name);
 void rename_property(App *a, const char *old, const char *name);

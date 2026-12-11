@@ -10,6 +10,7 @@
 #include <time.h>
 
 #include "cli.h"
+#include "sync.h"
 #include "worklog.h"
 #include "config.h"
 #include "datefmt.h"
@@ -102,6 +103,9 @@ static void usage(FILE *f)
           "                            (--title TEXT); --close keeps them again and puts\n"
           "                            what changed, as diffs, in the note\n"
           "  changes                   the open changes (--all: closed ones too)\n"
+          "  sync [setup URL|create NAME|status]\n"
+          "                            the vault the same on every computer, through a\n"
+          "                            private git remote (GitHub): changes both ways\n"
           "  publish FOLDER            a folder of notes as a website: a page per note, what\n"
           "                            links to each, an index (--to DIR; ~/cnotes-site/\n"
           "                            FOLDER; --title TEXT; publish: false keeps a note out)\n"
@@ -239,6 +243,40 @@ static char *line_at(const char *text, size_t off)
 }
 
 /* -------------------------------------------------------------- commands */
+
+/* sync [setup URL | create NAME | status]: the vault on every computer, through git */
+static int cmd_sync(const Ctx *c, const Vault *v)
+{
+    (void)v;
+    const char *sub = c->argc ? c->argv[0] : "";
+    char msg[1600];
+    if (!*sub) {
+        SyncResult r;
+        int rc = sync_run(c->root, &r);
+        sync_summary(&r, msg, sizeof msg);
+        fprintf(rc ? stderr : stdout, "%s\n", msg);
+        for (int i = 1; i < r.nconflicts && i < SYNC_MAX_CONFLICTS; i++)
+            printf("  also kept beside it: %s\n", r.conflicts[i]);
+        return rc ? 1 : 0;
+    }
+    if (!strcmp(sub, "status") && c->argc == 1) {
+        int rc = sync_status(c->root, msg, sizeof msg);
+        fputs(msg, stdout);
+        return rc;
+    }
+    if ((!strcmp(sub, "setup") || !strcmp(sub, "create")) && c->argc == 2) {
+        int rc = !strcmp(sub, "setup") ? sync_setup(c->root, c->argv[1], msg, sizeof msg)
+                                       : sync_create(c->root, c->argv[1], msg, sizeof msg);
+        fprintf(rc ? stderr : stdout, "%s%s\n", rc ? "cnotes: " : "", msg);
+        return rc ? 1 : 0;
+    }
+    fprintf(stderr, "usage: cnotes sync                  send and receive what changed\n"
+                    "       cnotes sync setup URL        sync this vault with a git remote (a private\n"
+                    "                                    GitHub repository: git@github.com:YOU/notes.git)\n"
+                    "       cnotes sync create NAME      make the private GitHub repository too (gh)\n"
+                    "       cnotes sync status           the remote, the last sync, what waits\n");
+    return 2;
+}
 
 static int cmd_list(const Ctx *c, const Vault *v)
 {
@@ -1413,6 +1451,7 @@ static int cmd_config(const Ctx *c)
         { "line_numbers", s->line_numbers == 1 ? "on" : "off" },
         { "mouse", s->mouse ? "on" : "off" },
         { "auto_reload", s->auto_reload ? "on" : "off" },
+        { "sync", s->sync ? "on" : "off" },
         { "link_style", s->markdown_links ? "markdown" : "wiki" },
         { "ssh_folder", s->ssh_folder },
         { "ssh_command", s->ssh_command },
@@ -2425,6 +2464,7 @@ static const struct {
     { "handoff", cmd_handoff },
     { "change", cmd_change },     { "changes", cmd_changes },
     { "publish", cmd_publish },   { "spell", cmd_spell },
+    { "sync", cmd_sync },
     { "table", cmd_table },
     { "subnet", NULL },                     /* (no vault: run before the settings) */
     { "config", NULL },

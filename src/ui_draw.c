@@ -134,6 +134,28 @@ void put(int y, int x, int w, const char *s)
 }
 
 /* Width of `s` on screen, in columns. */
+/* the columns the first n bytes of s take */
+static int cells_n(const char *s, size_t n)
+{
+    int w = 0;
+    for (size_t i = 0; i < n && s[i];) {
+        int c;
+        size_t k = char_cells(s + i, &c);
+        if (k == 0)
+            break;
+        w += c;
+        i += k;
+    }
+    return w;
+}
+
+/* where the prompt's cursor is: a byte offset in a->input */
+static size_t input_cursor(const App *a)
+{
+    size_t len = strlen(a->input);
+    return a->iback > len ? 0 : len - a->iback;
+}
+
 int ulen(const char *s)
 {
     int w = 0;
@@ -665,9 +687,13 @@ static void draw_switch(const App *a, int rows, int cols, int *cy, int *cx)
     char line[300];
     snprintf(line, sizeof line, "> %s", a->input);
     put(y + 1, x + 2, w - 4, line);
-    int c = ulen(line);
+    int c = 2 + cells_n(a->input, input_cursor(a));
     *cy = y + 1;
     *cx = x + 2 + (c < w - 5 ? c : w - 5);
+    App *wa = (App *)a;
+    wa->fld_y = y + 1;
+    wa->fld_x = x + 4;
+    wa->fld_from = 0;
     mvhline(y + 2, x + 1, ACS_HLINE, w - 2);
 
     int shown = h - 4;
@@ -920,8 +946,9 @@ static void draw_input(const App *a, int rows, int cols, int *cy, int *cx)
     if (fw < 2)
         return;
     const char *s = a->input;
-    int cells = ulen(s);
-    while (cells > fw - 1 && *s) {          /* drop from the left until it fits */
+    size_t pos = input_cursor(a);
+    int cells = cells_n(s, pos);            /* (up to the cursor) */
+    while (cells > fw - 1 && *s) {          /* drop from the left until the cursor fits */
         int c;
         s += char_cells(s, &c);
         cells -= c;
@@ -930,6 +957,10 @@ static void draw_input(const App *a, int rows, int cols, int *cy, int *cx)
     mvprintw(y + 2, x + 3, "%*s", fw, "");
     put(y + 2, x + 3, fw, s);
     attroff(A_REVERSE);
+    App *wa = (App *)a;                     /* (a click finds the text here) */
+    wa->fld_y = y + 2;
+    wa->fld_x = x + 3;
+    wa->fld_from = (size_t)(s - a->input);
     if (info[0]) {
         if (a->mode == MODE_RENAME)
             attron(COLOR_PAIR(CP_LINK));
@@ -1282,14 +1313,18 @@ static void light_keys(const char *bar, int y, int cols)
  * cursor and Tab choices. */
 static void draw_overlay(App *a, const char *bar, int rows, int cols, int *cy, int *cx)
 {
+    (void)bar;
     switch (a->mode) {
     case MODE_NEW: case MODE_RENAME:
         draw_input(a, rows, cols, cy, cx);
         break;
     case MODE_SEARCH: case MODE_GOTO: {
-        int c = ulen(bar);
+        int c = 2 + cells_n(a->input, input_cursor(a));     /* (" /" or " :", then the text) */
         *cy = rows - 1;
         *cx = c < cols - 1 ? c : cols - 1;
+        a->fld_y = rows - 1;
+        a->fld_x = 2;
+        a->fld_from = 0;
         if (a->mode == MODE_GOTO && !a->input[0] && !a->tabhint[0] && rows > 2) {
             attron(A_REVERSE | A_DIM);       /* what : takes, until something is typed */
             mvprintw(rows - 2, 0, "%*s", cols, "");

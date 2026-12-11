@@ -57,6 +57,7 @@ typedef struct {
     int  mouse;                  /* the UI takes the mouse (Shift+drag: the terminal's) */
     int  markdown_links;         /* new links as [text](Note.md), not [[Note]] */
     int  auto_reload;            /* the UI reloads when files change on disk */
+    int  sync;                   /* sync = on: the UI syncs the vault by itself (cnotes sync) */
     char exclude[2048];          /* excluded files: patterns, one per line
                                   * ("Archive/" a path start, "/regex/") */
     int  theme;                  /* THEME_DEFAULT, THEME_COLORBLIND or THEME_MONO */

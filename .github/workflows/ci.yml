@@ -61,6 +61,8 @@ jobs:
         run: python3 tests/test_spell.py
       - name: The playground (sanitizers on)
         run: python3 tests/test_playground.py
+      - name: Sync, the prompts' cursor, Ctrl-Z (sanitizers on)
+        run: python3 tests/test_sync.py
       - name: Publish a folder as a website (sanitizers on)
         run: python3 tests/test_publish.py
       - name: Change records (sanitizers on)

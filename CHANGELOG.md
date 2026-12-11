@@ -5,6 +5,23 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 ## [Unreleased]
 
 ### Added
+- `cnotes sync`: a vault the same on every computer, through a private git
+  repository (GitHub). `sync setup URL` once per computer (`sync create
+  NAME` makes the GitHub repository with gh); then `cnotes sync` or `:sync`
+  sends and receives, and `sync = on` does it by itself (at start, after
+  each edit, every ten minutes, at quit). A note changed on two computers
+  keeps this one's text and puts the other's beside it as `Title (conflict
+  HOST DATE)`; nothing is left half-merged; offline, changes wait. Git
+  runs with no prompts and the person's own login.
+- Prompts (new note, rename, search, `:`, the quick switcher) have a cursor:
+  Left/Right, Home/End, Ctrl-A/E/B/F, Delete, Ctrl-W, Ctrl-U, Ctrl-K, and a
+  click in the text puts it there.
+
+### Fixed
+- Ctrl-Z then `fg` left Ctrl-C a signal (the next Ctrl-C ended cnotes) and
+  mouse drags and bracketed paste off. cnotes now suspends itself: the
+  shell gets its terminal as it was, and `fg` brings back everything.
+
 - Courses of devices: `device: lab/device` in course.md, for a lab that is
   not ssh hosts (simulated routers and switches). cnotes runs the pack's
   script here: `console HOST` for `$` and a quiz's `s`, `check HOST` for a
