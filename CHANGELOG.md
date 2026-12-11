@@ -14,6 +14,12 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   so a course step and its "Checked on" line could be cut off); a hint
   can be up to 500 characters (220).
 
+### Fixed
+- CI was red since 1.1.0's later changes: the tutorial's practice vault
+  (src/tutorial_data.c) had not been regenerated from the guide (sync's
+  section and the prompt keys were missing from it), and the tutorial's
+  test went the wrong way after lesson 26 on a computer without openssl.
+
 ## [1.2.0] - 2026-12-10
 
 Course packs, and the same notes everywhere: `cnotes course` runs

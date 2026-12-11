@@ -546,8 +546,7 @@ if shutil.which("openssl"):
     step("Enter", ["Enter"], "Lesson done")
 else:
     check("lesson 26 without openssl: says so", "needs openssl" in box(), box())
-    keys("C-t", "s")
-    keys("C-t", "j")                        # (back to 24, to go on from there)
+    keys("C-t", "s")                        # (skipped: on to lesson 27)
 
 # --- lesson 27: the work log and tickets -------------------------------------------------------------------------
 step("lesson 27", ["Enter"] if "Lesson done" in box() else [], "Lesson 27/39: A work log")
