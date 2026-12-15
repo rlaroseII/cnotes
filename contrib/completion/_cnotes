@@ -51,6 +51,12 @@ _cnotes_hosts() {
   _wanted hosts expl host compadd -a h
 }
 
+_cnotes_printers() {
+  local -a p
+  p=(${(f)"$(lpstat -e 2>/dev/null)"})
+  _wanted printers expl printer compadd -a p
+}
+
 _cnotes_templates() {
   local -a t
   t=(${(f)"$(cnotes $_cnotes_v list 2>/dev/null | sed -n 's|^templates/||p')"})
@@ -117,6 +123,7 @@ _cnotes() {
     'playground:the practice vault with every lab ready, no lessons'
     'course:a course pack'"'"'s lessons, checked on its lab over ssh'
     'spell:words the spelling checker does not know in a note'
+    'print:a note on paper'
     'guide:the beginner'"'"'s guide, a note per chapter'
     'dump:everything, for debugging'
   )
@@ -183,6 +190,11 @@ _cnotes() {
             '--review[the questions you missed]' '1:course folder:_files -/' ;;
         spell)
           _arguments $common '--add[a word that is right]' '1:note:_cnotes_notes' ;;
+        print)
+          _arguments $common '--printer[on this printer]:printer:_cnotes_printers' \
+            '--copies[how many]:copies (1-99): ' '--lines[only these lines]:lines (12-40): ' \
+            '--dry-run[show the text]' '--browser[a page that prints itself]' \
+            '--list[the printers]' '1:note:_cnotes_notes' ;;
         publish)
           _arguments $common '--to[the site'"'"'s folder]:folder:_files -/' \
             '--title[the site'"'"'s name]:title: ' '--dry-run[only say what it would write]' \

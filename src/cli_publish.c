@@ -21,37 +21,6 @@
 
 #define MANIFEST ".cnotes-site"
 
-static const char CSS[] =
-    ":root{--bg:#fdfdfc;--fg:#1f2328;--mute:#6b7280;--line:#e5e7eb;--accent:#2563eb;"
-    "--code:#f3f4f6;--mark:#fde68a}"
-    "@media(prefers-color-scheme:dark){:root{--bg:#16181d;--fg:#e6e6e6;--mute:#9ca3af;"
-    "--line:#2d3139;--accent:#7aa2f7;--code:#22262e;--mark:#7c6a1c}}"
-    "*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);"
-    "font:16px/1.6 system-ui,-apple-system,'Segoe UI',sans-serif}"
-    "nav,main,footer{max-width:46rem;margin:0 auto;padding:0 1.2rem}"
-    "nav{padding-top:1rem;font-size:.9rem}nav a{color:var(--mute);text-decoration:none}"
-    "main{padding-bottom:2rem}h1,h2,h3,h4{line-height:1.25;margin:1.6em 0 .5em}"
-    "h1.title{margin-top:.6em}a{color:var(--accent)}"
-    ".unpublished{color:var(--mute);border-bottom:1px dotted var(--mute)}"
-    "code{background:var(--code);padding:.1em .3em;border-radius:4px;font-size:.9em}"
-    "pre{background:var(--code);padding:.8rem 1rem;border-radius:6px;overflow-x:auto}"
-    "pre code{padding:0;background:none}blockquote{margin:1em 0;padding:.1em 1em;"
-    "border-left:3px solid var(--line);color:var(--mute)}"
-    ".callout{margin:1em 0;padding:.5em 1em;border-left:3px solid var(--accent);"
-    "background:var(--code);border-radius:4px}.callout-title{font-weight:600;margin:.3em 0}"
-    ".callout-warning,.callout-caution,.callout-danger{border-color:#d97706}"
-    "table{border-collapse:collapse;margin:1em 0;display:block;overflow-x:auto}"
-    "th,td{border:1px solid var(--line);padding:.35em .7em;text-align:left}"
-    "mark{background:var(--mark);color:inherit}img{max-width:100%}"
-    "li.task{list-style:none;margin-left:-1.3em}"
-    ".tag{color:var(--accent);font-size:.9em}.props{font-size:.9em;color:var(--mute);"
-    "margin:.5em 0 1.5em}.props td{border:none;padding:.1em .8em .1em 0}"
-    ".backlinks{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);"
-    "font-size:.95em}.backlinks h2{font-size:1rem;color:var(--mute);margin-top:0}"
-    "footer{color:var(--mute);font-size:.8rem;padding-bottom:2rem}"
-    "#q{width:100%;padding:.5em .7em;font-size:1rem;border:1px solid var(--line);"
-    "border-radius:6px;background:var(--bg);color:var(--fg);margin:.5em 0 1em}"
-    "ul.pages{padding-left:1.2em}.folder{color:var(--mute);font-size:.85em}";
 
 typedef struct {
     const Ctx *c;
@@ -182,7 +151,7 @@ static void head(Buf *b, const char *title, const char *prefix, const char *site
                 "<meta name=\"generator\" content=\"cnotes\">\n<title>");
     pub_escape(b, title, strlen(title));
     buf_adds(b, "</title>\n<style>");
-    buf_adds(b, CSS);
+    buf_adds(b, publish_css);
     buf_adds(b, "</style>\n</head>\n<body>\n<nav><a href=\"");
     buf_adds(b, prefix);
     buf_adds(b, "index.html\">");

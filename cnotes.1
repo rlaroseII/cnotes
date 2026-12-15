@@ -569,6 +569,51 @@ puts words there.
 picks the dictionary (by default from
 .BR LANG ).
 .TP
+.B print \fInote\fP \fR[\fP\-\-printer \fIname\fP\fR] [\fP\-\-copies \fIn\fP\fR] [\fP\-\-lines \fIa\fP\-\fIb\fP\fR] [\fP\-\-dry\-run\fR] [\fP\-\-browser\fR]\fP, \fBprint \-\-list\fP
+.I note
+laid out for paper as plain text: the title on top, headings underlined,
+lists and tasks indented, tables in columns, code indented, callouts and
+quotes behind a bar, links as their words (a web link's address after
+them), no frontmatter. It goes to
+.BR lp (1),
+else
+.BR lpr (1)
+(both with
+.BR "\-o prettyprint" ),
+else, under WSL, to Windows'
+.B Out-Printer
+through PowerShell.
+.B \-\-lines
+prints those lines of the note's file
+.RI ( 12\-40 ,
+.IR 12 ,
+or
+.I 12\-
+to the end);
+.B \-\-copies
+1 to 99;
+.B \-\-dry\-run
+prints the text here instead.
+.B \-\-browser
+writes the note as a page (publish's stylesheet, with its paper rules) in
+.B $XDG_RUNTIME_DIR
+and opens it with the opener (or
+.BR wslview ,
+or
+.BR xdg-open ),
+which asks to print as it loads; with no desktop, it says where the page is.
+.B \-\-list
+lists the printers
+.RB ( "lpstat \-p \-d" ,
+or Windows'
+.BR Get-Printer ).
+In the terminal UI,
+.B :print
+prints the note on screen, or only the lines selected with
+.B v
+or
+.BR :5\-15 .
+.TP
 .B playground \fR[\fP\-\-reset\fR]\fP
 The tutorial's practice vault with every lab ready and no lessons.
 .B \-\-reset

@@ -111,6 +111,10 @@ static void usage(FILE *f)
           "                            FOLDER; --title TEXT; publish: false keeps a note out)\n"
           "  spell NOTE                the words hunspell or aspell does not know, with\n"
           "                            suggestions (--add WORD: right as it is, in .spelling)\n"
+          "  print NOTE                the note laid out for paper, to the printer (lp, lpr,\n"
+          "                            or Windows under WSL): --printer NAME, --copies N,\n"
+          "                            --lines A-B, --dry-run (shows it), --browser (a page\n"
+          "                            that prints itself); print --list: the printers\n"
           "  playground [--reset]      the tutorial's vault with every lab ready and no\n"
           "                            lessons: try anything (--reset: as new)\n"
           "  secret HOST               its password, from the password manager its note's\n"
@@ -2464,6 +2468,7 @@ static const struct {
     { "handoff", cmd_handoff },
     { "change", cmd_change },     { "changes", cmd_changes },
     { "publish", cmd_publish },   { "spell", cmd_spell },
+    { "print", cmd_print },
     { "sync", cmd_sync },
     { "table", cmd_table },
     { "subnet", NULL },                     /* (no vault: run before the settings) */
@@ -3077,6 +3082,8 @@ int main(int argc, char **argv)
     const char *xlsx_opt = NULL, *from_opt = NULL, *to_opt = NULL;
     int replace = 0, write_opt = 0, save_opt = 0;
     const char *with_opt = NULL, *title_opt = NULL;
+    const char *printer_opt = NULL, *lines_opt = NULL;
+    int copies = 0, plist = 0, browser = 0;
     char **pos = calloc((size_t)argc + 1, sizeof *pos);
     int npos = 0;
     if (!pos)
@@ -3224,6 +3231,32 @@ int main(int argc, char **argv)
                 return 2;
             }
             with_opt = argv[++i];
+        } else if (!strcmp(a, "--printer") || !strcmp(a, "--lines")) {
+            if (i + 1 >= argc || !argv[i + 1][0]) {
+                fprintf(stderr, "cnotes: %s needs %s\n", a, !strcmp(a, "--printer")
+                        ? "a printer's name (cnotes print --list lists them)"
+                        : "lines of the note (--lines 12-40)");
+                free(pos);
+                return 2;
+            }
+            if (!strcmp(a, "--printer"))
+                printer_opt = argv[++i];
+            else
+                lines_opt = argv[++i];
+        } else if (!strcmp(a, "--copies")) {
+            char *end = NULL;
+            long n = i + 1 < argc ? strtol(argv[i + 1], &end, 10) : 0;
+            if (n < 1 || n > 99 || !end || *end) {
+                fprintf(stderr, "cnotes: --copies needs a number (1 to 99)\n");
+                free(pos);
+                return 2;
+            }
+            copies = (int)n;
+            i++;
+        } else if (!strcmp(a, "--list")) {
+            plist = 1;
+        } else if (!strcmp(a, "--browser")) {
+            browser = 1;
         } else if (!strcmp(a, "--write")) {
             write_opt = 1;
         } else if (!strcmp(a, "--save")) {
@@ -3507,7 +3540,7 @@ int main(int argc, char **argv)
               update, no_note, dashdash >= 0 && cmd >= 0 ? dashdash - 1 : -1,
               ticket_opt, spent, copy, close_t, reopen, ports_opt, add, names, days,
               xlsx_opt, from_opt, to_opt, replace, write_opt, save_opt, with_opt,
-              check, title_opt };
+              check, title_opt, printer_opt, copies, plist, lines_opt, browser };
     int rc;
     cn_log("cnotes %s: %s, vault %s", VERSION, cmd < 0 ? "the terminal UI" : COMMANDS[cmd].name,
            root ? root : "(none)");

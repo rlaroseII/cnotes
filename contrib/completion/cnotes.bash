@@ -2,7 +2,7 @@
 # ~/.bashrc:  . /path/to/cnotes/contrib/completion/cnotes.bash
 # Completes commands, options, note names, tags and the vault directory.
 
-_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff snapshot snapshots snapshot-diff certs scan log ticket tickets snip report timesheet table sql secret handoff change changes publish spell sync subnet config setup tutorial guide playground course dump"
+_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff snapshot snapshots snapshot-diff certs scan log ticket tickets snip report timesheet table sql secret handoff change changes publish spell print sync subnet config setup tutorial guide playground course dump"
 
 # The --vault given so far on the line, as arguments for cnotes.
 _cnotes_vault_args() {
@@ -45,7 +45,10 @@ _cnotes() {
         --template)
             _cnotes_add "$(cnotes "${vault[@]}" list 2>/dev/null | sed -n 's|^templates/||p')" "$cur"
             return ;;
-        --at) return ;;
+        --at|--copies|--lines) return ;;
+        --printer)
+            _cnotes_add "$(lpstat -e 2>/dev/null)" "$cur"
+            return ;;
     esac
 
     # the command and the arguments after it
@@ -53,7 +56,7 @@ _cnotes() {
     for ((i = 1; i < COMP_CWORD; i++)); do
         case ${COMP_WORDS[i]} in
             -V|--vault) ((i++)) ;;
-            --template|--at) ((i++)) ;;
+            --template|--at|--printer|--copies|--lines) ((i++)) ;;
             -*) ;;
             @) ;;                           # user@host: bash splits at the @
             *) [[ ${COMP_WORDS[i+1]} == @ ]] && continue
@@ -84,6 +87,7 @@ _cnotes() {
             changes) opts+=" --all" ;;
             publish) opts+=" --to --title --dry-run" ;;
             spell) opts+=" --add" ;;
+            print) opts+=" --printer --copies --lines --dry-run --browser --list" ;;
             playground) opts+=" --reset" ;;
             course) opts+=" --lesson --restart --verify --quiz --practice --exam --count --minutes --seed --progress --review" ;;
             snapshot-diff) opts+=" --with" ;;
@@ -112,7 +116,7 @@ _cnotes() {
     fi
 
     case $cmd in
-        links|backlinks|mentions|headings|properties|delete)
+        links|backlinks|mentions|headings|properties|delete|print)
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" list 2>/dev/null)" "$cur" ;;
         rename-property)
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" properties 2>/dev/null | cut -f1)" "$cur" ;;

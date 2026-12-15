@@ -26,7 +26,9 @@ typedef struct {
     const char *name;
     int kind;
     int note_arg;           /* with no argument: 1, the note on screen; 2, the host;
-                               3: --ticket, if the note on screen is a ticket */
+                               3: --ticket, if the note on screen is a ticket;
+                               5: the note on screen even with options, and the
+                               selected lines (v, :5-15) as --lines */
     const char *what;       /* for Tab's list and :help */
 } Cmd;
 
@@ -58,6 +60,7 @@ static const Cmd CMDS[] = {
     { "report",          C_SHOW,   0, "the fleet and the help desk in one workbook (--xlsx FILE)" },
     { "change",          C_CHANGE, 4, "a change: ID HOSTS (--title T) keeps them first; --close (in its note) ends it" },
     { "spell",           C_SHOW,   1, "words this note's spelling checker does not know (--add WORD)" },
+    { "print",           C_CHANGE, 5, "this note on paper (v or :5-15 first: those lines; --printer NAME, --copies N, --browser)" },
     { "publish",         C_CHANGE, 0, "a folder as a website: FOLDER (--to DIR)" },
     { "sync",            C_CHANGE, 0, "send and receive the vault's changes (setup URL, create NAME, status)" },
     { "changes",         C_SHOW,   0, "the open changes (--all: closed ones too)" },
@@ -308,6 +311,37 @@ int run_colon(App *a, const char *line)
         } else if (c->note_arg == 1 && w.len == 1 && n) {
             sv_push(&argv, xstrdup("--"));
             sv_push(&argv, xstrdup(n->rel));
+        } else if (c->note_arg == 5 && n && !a->trashview) {
+            int named = 0, given = 0;       /* :print NOTE, :print --lines A-B: as typed */
+            for (size_t i = 1; i < w.len; i++) {
+                given |= !strcmp(w.items[i], "--lines") || !strcmp(w.items[i], "--list");
+                if (w.items[i][0] != '-' && !(i > 1 && (!strcmp(w.items[i - 1], "--printer") ||
+                                                       !strcmp(w.items[i - 1], "--copies") ||
+                                                       !strcmp(w.items[i - 1], "--lines"))))
+                    named = 1;
+            }
+            if (a->selecting && !given) {   /* the selected lines alone */
+                size_t lo = a->sel_anchor < a->cur ? a->sel_anchor : a->cur;
+                size_t hi = a->sel_anchor < a->cur ? a->cur : a->sel_anchor, fl = 0, fh = 0;
+                for (size_t k = lo; k <= hi; k++) {
+                    size_t l = file_line(a, k);
+                    if (l && (!fl || l < fl))
+                        fl = l;
+                    if (l > fh)
+                        fh = l;
+                }
+                if (fl) {
+                    char r[48];
+                    snprintf(r, sizeof r, "%zu-%zu", fl, fh);
+                    sv_push(&argv, xstrdup("--lines"));
+                    sv_push(&argv, xstrdup(r));
+                }
+                a->selecting = 0;
+            }
+            if (!named) {                   /* the note on screen */
+                sv_push(&argv, xstrdup("--"));
+                sv_push(&argv, xstrdup(n->rel));
+            }
         } else if (c->note_arg == 4 && n) {   /* :change --close in a change's note */
             const char *cf = a->set->change_folder;
             size_t cl = strlen(cf);

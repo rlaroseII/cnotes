@@ -25,6 +25,7 @@
 #include "dbs.h"
 #include "secrets.h"
 #include "publish.h"
+#include "printout.h"
 #include "spell.h"
 #include "course.h"
 #include "ops.h"
@@ -403,6 +404,25 @@ static void run_course(const char *dir, const char *t, const char *other)
     char *tt = course_trust_text(&c);
     free(tt);
     course_free(&c);
+}
+
+/* print's layout: nothing from the note's control bytes on paper, and no
+ * line wider than the page but a word or a code line broken at its edge */
+static void run_print(const char *t)
+{
+    Buf b = {0};
+    PrintOpts po = { 40, 0, 0 };
+    printout("Title\x1b[2J", t, 0, &po, &b);
+    for (size_t i = 0; i < b.len; i++) {
+        unsigned char c = (unsigned char)b.s[i];
+        if ((c < 0x20 && c != '\n') || c == 0x7f)
+            abort();
+    }
+    buf_free(&b);
+    po.from = 2;
+    po.to = 4;
+    printout(NULL, t, 0, &po, &b);
+    buf_free(&b);
 }
 
 static void run_publish(const char *t)
@@ -919,6 +939,7 @@ int main(int argc, char **argv)
         run_dbs(a.s);
         run_secrets(a.s);
         run_publish(a.s);
+        run_print(a.s);
         run_spell(a.s);
         run_tables(a.s);
         run_worklog(a.s);

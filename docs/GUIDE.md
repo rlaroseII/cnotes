@@ -354,7 +354,25 @@ left alone after. `spell_lang` in the settings picks the dictionary
 type (`:set spell` in vim); `:spell` is for a note you are about to share or
 publish.
 
-> **Practice it:** lessons 2 and 3 (`cnotes tutorial --lesson 2`).
+### Printing
+
+`:print` prints the note on screen, laid out for paper: the title on top,
+headings underlined, lists and tasks indented, tables in columns, code
+indented, callouts and quotes behind a bar, a link as its words (a web
+link with its address after them), and no frontmatter. Select lines first
+(`v`, or `:5-15`) and only those are printed. From a shell: `cnotes print
+NOTE`, with `--printer NAME`, `--copies N` and `--lines 12-40`; `cnotes
+print --list` lists the printers, and `--dry-run` shows the text without
+printing it.
+
+cnotes has no printing of its own: it hands the text to CUPS (`lp`, else
+`lpr`; `sudo dnf install cups`), and under WSL, with neither, to Windows'
+printers. For the note as a page (fonts, images, real tables), `--browser`
+opens it in your browser, which asks to print it as it opens; with no
+desktop, it says where the page is.
+
+> **Practice it:** lessons 2 and 3 (`cnotes tutorial --lesson 2`), then
+> `:print --dry-run` on any note.
 
 ## 5. Link two notes
 
@@ -1821,5 +1839,6 @@ every one.
 | `secret sw01` | its password from your password manager, to the clipboard for 30 s (`--check`) |
 | `publish runbooks` | a folder as a website (`--to DIR`; `publish: false` keeps a note out) |
 | `spell NOTE` | words the spelling checker does not know (`--add WORD`) |
+| `print NOTE` | the note on paper (`--printer`, `--copies`, `--lines 12-40`, `--browser`; `--list`) |
 | `playground` | the practice vault, every lab ready, no lessons (`--reset`) |
 | `tutorial`, `guide` | the lessons (`Ctrl-T` lists them); this guide as notes |

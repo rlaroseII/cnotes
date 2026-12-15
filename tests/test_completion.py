@@ -89,6 +89,10 @@ cases = [
     ("ssh host from its note", V + "ssh pri",     1, V + "ssh printer7"),
     ("ssh user@host",      V + "ssh ann@we",     1, V + "ssh ann@webserver01"),
     ("ssh option",         V + "ssh --rec",      1, V + "ssh --record"),
+    ("print a note",       V + "print Gro",      1, V + "print Groceries"),
+    ("print's option",     V + "print --brow",   1, V + "print --browser"),
+    ("a note after print's option", V + "print --copies 2 Gro", 1,
+     V + "print --copies 2 Groceries"),
 ]
 
 for shell, argv, setup in (

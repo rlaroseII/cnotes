@@ -43,6 +43,12 @@ typedef struct {
     const char *with;       /* --with HOST: snapshot-diff against another host's */
     int check;              /* --check: secret only asks whether the manager has it */
     const char *title;      /* --title TEXT: a change's title */
+    /* print (cli_print.c) */
+    const char *printer;    /* --printer NAME */
+    int copies;             /* --copies N (1-99), or 0 */
+    int plist;              /* --list: the printers */
+    const char *lines;      /* --lines A-B: only these lines of the note */
+    int browser;            /* --browser: a page that prints itself */
 } Ctx;
 
 typedef int (*CmdFn)(const Ctx *c, const Vault *v);
@@ -81,6 +87,8 @@ int cmd_handoff(const Ctx *c, const Vault *v);
 int cmd_change(const Ctx *c, const Vault *v);
 int cmd_publish(const Ctx *c, const Vault *v);
 int cmd_spell(const Ctx *c, const Vault *v);
+/* cli_print.c */
+int cmd_print(const Ctx *c, const Vault *v);
 int cmd_changes(const Ctx *c, const Vault *v);
 /* cli_inventory.c: a host's newest kept configuration and snapshots:
  * kinds "configuration", "snapshot NAME", and their vault-relative files */

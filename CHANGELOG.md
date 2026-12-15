@@ -9,6 +9,14 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   the screen, as the script prints it (links green when up, red when
   down), drawn again every two seconds while it is up. ccna-practice draws
   netsim's lab with it.
+- `cnotes print NOTE` and `:print`: the note laid out for paper (title on
+  top, headings underlined, lists, tasks and tables in columns, code
+  indented, callouts behind a bar, links as their words), sent to `lp`,
+  else `lpr`, else Windows' printers under WSL. `--printer`, `--copies`,
+  `--lines A-B` (in the UI: the lines selected with `v` or `:5-15`),
+  `--dry-run`, `--list`; `--browser` opens the note as a page that prints
+  itself. Publish's stylesheet gained paper rules (no menus, filter or
+  backlinks on paper).
 
 ### Changed
 - The tutorial teaches instead of only directing: each of its 235 steps

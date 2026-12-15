@@ -12,6 +12,10 @@
  * image the site has (same), or 0 for none (the words shown as text). */
 typedef int (*PubLink)(void *ctx, const char *target, int md, int embed, char *href, size_t n);
 
+/* The pages' stylesheet (one <style> each): screen, dark mode, and paper,
+ * where the menus, the filter and the backlinks are left off. */
+extern const char publish_css[];
+
 /* `text` from `body_off` (after the frontmatter) as HTML into `out`. */
 void pub_render(const char *text, size_t body_off, PubLink link, void *ctx, Buf *out);
 

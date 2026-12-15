@@ -28,6 +28,7 @@
 #include "dbs.h"
 #include "secrets.h"
 #include "publish.h"
+#include "printout.h"
 #include "spell.h"
 #include "course.h"
 #include <dirent.h>
@@ -3477,6 +3478,60 @@ static void test_quiz(void)
         CHECK(0, "cleanup");
 }
 
+static char *paper(const char *note, size_t from, size_t to)
+{
+    Buf b = {0};
+    PrintOpts po = { 40, from, to };
+    printout("Note", note, 0, &po, &b);
+    return b.s ? b.s : xstrdup("");
+}
+
+static void test_printout(void)
+{
+    char *p = paper("# Big\n\nText with **bold** and [[A#B|words]] and [[C#D]].\n", 0, 0);
+    CHECK(!strcmp(p, "Note\n====\n\nBig\n===\n\nText with bold and words and C > D.\n"), "%s", p);
+    free(p);
+    p = paper("- [ ] a task whose words go past the edge of the page here\n", 0, 0);
+    CHECK(strstr(p, "  [ ] a task whose words go past the\n      edge of the page here\n") != NULL,
+          "%s", p);
+    free(p);
+    p = paper("[site](https://x.example/a \"t\") [same](https://y.example) https://z\n", 0, 0);
+    CHECK(strstr(p, "site (https://x.example/a) same\n(https://y.example) https://z") != NULL,
+          "%s", p);
+    free(p);
+    p = paper("a\x1b[31mred\x07\tend\n", 0, 0);
+    CHECK(strstr(p, "a[31mred end") != NULL && !strchr(p, 0x1b) && !strchr(p, 0x07), "%s", p);
+    free(p);
+    p = paper("one\ntwo\nthree\n", 2, 2);
+    CHECK(!strcmp(p, "Note (lines 2-2)\n================\n\ntwo\n"), "%s", p);
+    free(p);
+    p = paper("```\ncode # not a heading\n```\n# Real\n", 0, 0);
+    CHECK(strstr(p, "    code # not a heading\n") && strstr(p, "Real\n===="), "%s", p);
+    free(p);
+    p = paper("snake_case_name 2 * 3 a~b ==hi==\n", 0, 0);
+    CHECK(strstr(p, "snake_case_name 2 * 3 a~b hi") != NULL, "%s", p);
+    free(p);
+    /* 3000 links nested in each other's words: the nesting limit holds */
+    Buf deep = {0};
+    for (int i = 0; i < 3000; i++)
+        buf_adds(&deep, "[");
+    buf_adds(&deep, "x");
+    for (int i = 0; i < 3000; i++)
+        buf_adds(&deep, "](u)");
+    buf_adds(&deep, "\n");
+    p = paper(deep.s, 0, 0);
+    CHECK(strlen(p) > 0, "deep links");
+    free(p);
+    buf_free(&deep);
+    size_t a = 0, b = 0;
+    CHECK(printout_range("12-40", &a, &b) == 0 && a == 12 && b == 40, "range");
+    CHECK(printout_range("7", &a, &b) == 0 && a == 7 && b == 7, "one line");
+    CHECK(printout_range("7-", &a, &b) == 0 && a == 7 && b == 0, "to the end");
+    CHECK(printout_range("0", &a, &b) < 0 && printout_range("9-3", &a, &b) < 0 &&
+          printout_range("-3", &a, &b) < 0 && printout_range("3-x", &a, &b) < 0 &&
+          printout_range("", &a, &b) < 0, "bad ranges");
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -3510,6 +3565,7 @@ int main(void)
     test_dbs();
     test_secrets();
     test_publish();
+    test_printout();
     test_spell();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
