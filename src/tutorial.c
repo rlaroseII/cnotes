@@ -22,7 +22,7 @@ const char *const TUTORIAL_MADE[] = {
     "hosts/lab/", "hosts/configs/", "hosts/snapshots/", "hosts/found/", "tickets/",
     "lab.xlsx", "blank.xlsx", "tasks.xlsx", "vlans.xlsx", "report.xlsx",
     "hosts/shop-db.md", "hosts/shop-db-admin.md", "files/shop.db", "databases/",
-    "Tile shop.md", "hosts/locked.md", "changes/", "site/", NULL
+    "Tile shop.md", "hosts/locked.md", "changes/", "site/", ".git/", ".gitignore", NULL
 };
 
 char *tutorial_vault_path(void)

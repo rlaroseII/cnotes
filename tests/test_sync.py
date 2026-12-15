@@ -75,6 +75,32 @@ check("  nothing left half-merged", st == "", st)
 cn(work, "sync")
 check("  the copy reaches the first computer too", copies and read(work, copies[0]) is not None)
 
+def cn_as(name, vault, *args):
+    p = subprocess.run([cnotes, "--vault", vault] + list(args), capture_output=True, text=True,
+                       env=dict(env, CNOTES_SYNC_HOST=name))
+    return p.returncode, p.stdout + p.stderr
+write(work, "Named.md", "# Named\n")
+cn(work, "sync")
+cn(home, "sync")
+write(work, "Named.md", "# Named\n\nat the desk\n")
+write(home, "Named.md", "# Named\n\nat home\n")
+cn_as("desk", work, "sync")
+cn(home, "sync")
+check("CNOTES_SYNC_HOST names the computer in the copy",
+      os.path.exists(os.path.join(home, "Named (conflict desk " + time.strftime("%Y-%m-%d") +
+                                  ").md")), os.listdir(home))
+log = subprocess.run(["git", "-C", work, "log", "-1", "--format=%s"], capture_output=True,
+                     text=True).stdout
+check("  and in its commits", log.startswith("cnotes: desk "), log)
+write(work, "Named.md", "# Named\n\nagain\n")
+cn_as("a b; rm", work, "sync")
+log = subprocess.run(["git", "-C", work, "log", "-1", "--format=%s"], capture_output=True,
+                     text=True).stdout
+check("  a name with other characters: the host name instead",
+      log.startswith("cnotes: ") and "a b" not in log and "rm" not in log.split()[1], log)
+cn(home, "sync")
+cn(work, "sync")
+
 os.remove(os.path.join(work, "Plan.md"))
 write(home, "Plan.md", "# Plan\n\nchanged at home\n")
 cn(work, "sync")

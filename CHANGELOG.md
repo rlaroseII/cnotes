@@ -17,6 +17,13 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   `--dry-run`, `--list`; `--browser` opens the note as a page that prints
   itself. Publish's stylesheet gained paper rules (no menus, filter or
   backlinks on paper).
+- Tutorial lesson 40, "Your notes on every computer": `:sync setup` with a
+  practice GitHub on this computer, a second computer (a laptop the
+  tutorial works), its change coming in, a note changed on both, the
+  conflict copy, and the copy's deletion sent. Needs git.
+- `CNOTES_SYNC_HOST`: what sync calls this computer in commits and conflict
+  copies (the host name by default).
+- The man page documents `cnotes sync`, `sync = on` and `CNOTES_SYNC_HOST`.
 
 ### Changed
 - The tutorial teaches instead of only directing: each of its 235 steps
@@ -33,6 +40,9 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   (src/tutorial_data.c) had not been regenerated from the guide (sync's
   section and the prompt keys were missing from it), and the tutorial's
   test went the wrong way after lesson 26 on a computer without openssl.
+- sync on a computer whose host name could not be read called it "this
+  computer", and the space cut the name short in the next merge's
+  conflict copies; it is "this-computer" now.
 
 ## [1.2.0] - 2026-12-10
 

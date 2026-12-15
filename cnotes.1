@@ -540,6 +540,64 @@ Both are lines in the day's log.
 .B changes
 lists the open ones.
 .TP
+.B sync\fR, \fPsync setup \fIurl\fP\fR, \fPsync create \fIname\fP\fR, \fPsync status
+The vault the same on every computer, through a git repository with a
+private remote (GitHub, say), reached with the login git already uses (an
+ssh key, or
+.BR "gh auth login" );
+cnotes never asks for a password, and a git command that would ask fails
+instead. Each git command may take 60 seconds.
+.RS
+.TP
+.B sync
+Commits what changed here as one commit
+.RI ( "cnotes: HOST DATE (N files)" ),
+fetches, merges what changed elsewhere, and sends this computer's
+(again, up to three times, if another computer sent in between). It says
+how many files it sent and received.
+.TP
+.B sync setup \fIurl\fP
+Makes the vault a git repository if it is not one (with a
+.B .gitignore
+for Obsidian's workspace files, swap files and
+.BR .DS_Store ),
+sets
+.I url
+as its remote, takes the remote's branch name, and syncs. The vault may be
+empty or have notes, and so may the remote: both are kept.
+.TP
+.B sync create \fIname\fP
+A new private GitHub repository through
+.BR gh (1),
+then
+.B sync setup
+with its ssh or https address, as gh's
+.B git_protocol
+says. Without gh, make an empty repository on github.com and use
+.BR "sync setup" .
+.TP
+.B sync status
+The remote, the branch, the last sync and the computer it came from, the
+files waiting here and the commits not yet sent.
+.RE
+.IP
+A note changed on two computers between syncs keeps this computer's text;
+the other computer's is written beside it as
+.IR "Title (conflict HOST DATE).md" ,
+HOST being the computer that sent it. A note deleted on one computer and
+changed on the other is kept. The merge is then committed: nothing is
+lost, nothing is left half-merged. Without a network, the commit stays
+here and goes with the next sync. With
+.B "sync = on"
+in the settings, the terminal UI syncs by itself, quietly: when it starts,
+after each edit, every ten minutes while idle, and as it quits; it says
+something only when notes came in, notes conflicted, or a sync failed.
+In the UI,
+.B :sync
+runs the same commands. Lesson 40 of
+.B cnotes tutorial
+practises it, with a practice remote and a second computer.
+.TP
 .B publish \fIfolder\fP \fR[\fP\-\-to \fIdir\fP\fR] [\fP\-\-title \fItext\fP\fR] [\fP\-\-dry\-run\fR]\fP
 The notes in
 .I folder
@@ -1538,6 +1596,7 @@ vnc_command       = vncviewer     # VNC (or remmina)
 mouse             = on            # off: the terminal keeps the mouse
 link_style        = wiki          # how L links: wiki or markdown
 auto_reload       = on            # reload when files change on disk
+sync              = off           # on: cnotes sync by itself (start, edits, quit)
 exclude           = Archive/      # excluded files; may repeat
 .fi
 .RE
@@ -1587,6 +1646,16 @@ Set and not empty: the terminal UI uses no colour
 .RB ( "theme = mono" ),
 unless the settings choose a
 .BR theme .
+.TP
+.B CNOTES_SYNC_HOST
+What
+.B cnotes sync
+calls this computer in its commits and in conflict copies' names: letters,
+digits,
+.B \-
+and
+.BR _ .
+Unset: the host name, up to its first dot.
 .TP
 .B CNOTES_NOW
 A Unix time to use as the current time, for tests.

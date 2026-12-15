@@ -151,11 +151,17 @@ static void last_line(const Buf *b, char *out, size_t n)
     snprintf(out, n, "%.*s", (int)(end - start), start);
 }
 
+/* What this computer is called in commits and conflict copies: CNOTES_SYNC_HOST
+ * (letters, digits, - and _), else the host name up to its first dot. */
 static void host_label(char *out, size_t n)
 {
     char h[256] = "";
-    if (gethostname(h, sizeof h - 1) != 0 || !h[0])
-        snprintf(h, sizeof h, "this computer");
+    const char *e = getenv("CNOTES_SYNC_HOST");
+    if (e && *e && strlen(e) < 64 &&
+        strspn(e, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") == strlen(e))
+        snprintf(h, sizeof h, "%s", e);
+    else if (gethostname(h, sizeof h - 1) != 0 || !h[0])
+        snprintf(h, sizeof h, "this-computer");
     h[strcspn(h, ".")] = '\0';
     snprintf(out, n, "%s", h);
 }

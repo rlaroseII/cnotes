@@ -15,11 +15,13 @@
 #include "tutorial.h"
 #include "hosts.h"
 #include "course.h"
+#include "sync.h"
 
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <dirent.h>
 #include <errno.h>
 #include <limits.h>
 #include <fcntl.h>
@@ -1186,6 +1188,234 @@ static const Step L39[] = {
       NULL, 0, NULL },
 };
 
+/* 40. Your notes on every computer: a practice GitHub (a bare repository in the
+ * state folder, reached as practice:) and a second computer, a laptop (a
+ * vault of its own there), which the steps work for the learner. */
+#define SYNC_URL "practice:notes.git"
+#define LAPTOP_MARK "We went with warm white everywhere"
+
+static char *sync_dir(void)                 /* $XDG_STATE_HOME/cnotes/tutorial-sync */
+{
+    return setup_state_file("tutorial-sync");
+}
+
+static int run_git(const char *dir, const char *a1, const char *a2, const char *a3,
+                   const char *a4, Buf *out)
+{
+    const char *words[] = { "git", "-C", dir, a1, a2, a3, a4 };
+    StrVec argv = {0};
+    for (size_t i = 0; i < sizeof words / sizeof words[0] && words[i]; i++)
+        sv_push(&argv, xstrdup(words[i]));
+    sv_push(&argv, NULL);
+    int rc = hosts_run(argv.items, out);
+    argv.len--;
+    sv_free(&argv);
+    return rc;
+}
+
+static char *in_dir(const char *dir, const char *rel)
+{
+    Buf b = {0};
+    buf_adds(&b, dir);
+    buf_adds(&b, "/");
+    buf_adds(&b, rel);
+    return buf_take(&b);
+}
+
+/* The laptop: set up from the practice GitHub the first time, then synced
+ * after `change` (a note's path and its new text, or NULL). As the laptop:
+ * its commits and conflict copies say "laptop". */
+static void laptop_sync(const char *rel, const char *text)
+{
+    char *sd = sync_dir();
+    if (!sd)
+        return;
+    char *lap = in_dir(sd, "laptop"), *bare = in_dir(sd, "notes.git");
+    char *gitdir = in_dir(lap, ".git");
+    struct stat st;
+    char msg[800];
+    setenv("CNOTES_SYNC_HOST", "laptop", 1);
+    if (stat(gitdir, &st) != 0) {
+        cn_mkdir_parents(gitdir);
+        sync_setup(lap, bare, msg, sizeof msg);
+    }
+    if (rel && text) {
+        char *path = in_dir(lap, rel);
+        char *had = read_file(path);
+        if (!had || strcmp(had, text)) {
+            cn_mkdir_parents(path);
+            write_file_atomic(path, text, strlen(text));
+        }
+        free(had);
+        free(path);
+    }
+    SyncResult r;
+    sync_run(lap, &r);
+    unsetenv("CNOTES_SYNC_HOST");
+    free(gitdir);
+    free(bare);
+    free(lap);
+    free(sd);
+}
+
+static void act_groceries(App *a)
+{
+    (void)a;
+    char *sd = sync_dir();
+    char *path = sd ? in_dir(sd, "laptop/Groceries.md") : NULL;
+    laptop_sync(NULL, NULL);                /* (set up, and the notes it has now) */
+    char *g = path ? read_file(path) : NULL;
+    if (g && !strstr(g, "coffee beans")) {
+        Buf b = {0};
+        buf_adds(&b, g);
+        if (b.len && b.s[b.len - 1] != '\n')
+            buf_adds(&b, "\n");
+        buf_adds(&b, "- [ ] coffee beans (added on the laptop)\n");
+        laptop_sync("Groceries.md", b.s);
+        buf_free(&b);
+    }
+    free(g);
+    free(path);
+    free(sd);
+}
+
+static char *paint_here;                    /* Paint here when the laptop rewrote it */
+
+static void act_paint(App *a)
+{
+    laptop_sync("Kitchen and bedroom/Paint.md",
+                "---\ntags: [project/kitchen, project/bedroom]\n---\n# Paint\n\n"
+                LAPTOP_MARK ": the kitchen, the bedroom and the hall.\n"
+                "One 10-litre tin, and the 4-inch brush for all of it.\n");
+    free(paint_here);
+    char *p = in_dir(a->root, "Kitchen and bedroom/Paint.md");
+    paint_here = read_file(p);
+    free(p);
+}
+
+static int conflict_copy(const App *a)      /* Paint (conflict laptop ...) here */
+{
+    Buf d = {0};
+    buf_adds(&d, a->root);
+    buf_adds(&d, "/Kitchen and bedroom");
+    DIR *dir = opendir(d.s);
+    buf_free(&d);
+    int found = 0;
+    for (struct dirent *e; dir && !found && (e = readdir(dir));)
+        found = !strncmp(e->d_name, "Paint (conflict laptop", 22);
+    if (dir)
+        closedir(dir);
+    return found;
+}
+
+static int s_setup(const App *a, int ch)    /* the practice GitHub has the notes */
+{
+    (void)a, (void)ch;
+    char *sd = sync_dir();
+    char *ref = sd ? in_dir(sd, "notes.git/refs/heads/main") : NULL;
+    struct stat st;
+    int ok = ref && stat(ref, &st) == 0;
+    free(ref);
+    free(sd);
+    return ok;
+}
+
+static int s_got(const App *a, int ch)
+{
+    (void)ch;
+    return file_has(a, "Groceries.md", "coffee beans");
+}
+
+static int s_edited(const App *a, int ch)
+{
+    (void)ch;
+    if (!paint_here || a->mode != MODE_NORMAL)
+        return 0;
+    char *p = in_dir(a->root, "Kitchen and bedroom/Paint.md");
+    char *now = read_file(p);
+    int ok = now && strcmp(now, paint_here) && !strstr(now, LAPTOP_MARK);
+    free(now);
+    free(p);
+    return ok;
+}
+
+static int s_conflict(const App *a, int ch)
+{
+    (void)ch;
+    return conflict_copy(a);
+}
+
+static int s_on_copy(const App *a, int ch)
+{
+    (void)ch;
+    const Note *n = current(a);
+    return normal(a) && n && !a->trashview && strstr(n->rel, "(conflict laptop") != NULL;
+}
+
+static int s_copy_gone(const App *a, int ch)
+{
+    (void)ch;
+    return normal(a) && !conflict_copy(a);
+}
+
+static int s_sent(const App *a, int ch)     /* nothing waiting, and the remote has it all */
+{
+    (void)ch;
+    Buf st = {0}, here = {0}, there = {0};
+    int ok = run_git(a->root, "status", "--porcelain", NULL, NULL, &st) == 0 && st.len == 0 &&
+             run_git(a->root, "rev-parse", "HEAD", NULL, NULL, &here) == 0 &&
+             run_git(a->root, "rev-parse", "origin/main", NULL, NULL, &there) == 0 &&
+             here.len && here.len == there.len && !memcmp(here.s, there.s, here.len);
+    buf_free(&st);
+    buf_free(&here);
+    buf_free(&there);
+    return ok && !conflict_copy(a);
+}
+
+static const char *const R40[] = { ".git/", ".gitignore", "Groceries.md",
+                                   "Kitchen and bedroom/Paint.md", NULL };
+static const Step L40[] = {
+    { "`cnotes sync` keeps your vault the same on every computer, through a private git "
+      "repository (on GitHub, say): it sends what changed here and brings in what changed "
+      "elsewhere. This lesson brings its own: a practice GitHub on this computer, called "
+      "practice:, and a second computer, a laptop, that the tutorial works for you.",
+      NULL, 0, NULL, 0, NULL },
+    { "Press `:`, type `sync setup " SYNC_URL "` and press `Enter`. It makes this vault a git "
+      "repository and sends every note. (On your own computers: `:sync create notes` makes a "
+      "private GitHub repository, or `:sync setup git@github.com:YOU/notes.git` uses one.)",
+      s_setup, 2, NULL, 0, ":" },
+    { "Set up, the status line says. The laptop is set up from the same repository, and "
+      "someone there just added coffee beans to Groceries and synced. Bring that in here: "
+      "press `:`, type `sync` and press `Enter`.", s_got, 2, NULL, 0, ":" },
+    { "Received 1, it says. Go and look: press `o`, type `groceries` and press `Enter`; the "
+      "laptop's line is at the bottom.", l_follow, 0, NULL, 0, "o Ctrl-P " MOVE },
+    { "Now both computers change one note. The laptop just rewrote Paint and synced. Before "
+      "you sync, change Paint here too: press `o`, type `paint`, `Enter`, then `e`, change "
+      "any line, save and quit.", s_edited, 2, NULL, 0, "o Ctrl-P e " MOVE },
+    { "Press `:`, type `sync` and press `Enter`.", s_conflict, 2, NULL, 0, ":" },
+    { "Paint was changed on both computers. Your text stays in Paint; the laptop's is a note "
+      "beside it, Paint (conflict laptop DATE): nothing is lost. Open it: press `o`, type "
+      "`conflict` and press `Enter`.", s_on_copy, 0, NULL, 0, "o Ctrl-P " MOVE },
+    { "Compare the two, and put in Paint what you want of the laptop's (`e` on Paint). Then "
+      "delete the copy: with it on screen, press `D`, then `y`.", s_copy_gone, 2, NULL, 0,
+      NULL },
+    { "Press `:`, type `sync` and press `Enter`: what you kept, and the copy gone, go to the "
+      "laptop too.", s_sent, 2, NULL, 0, ":" },
+    { "That is sync. With `sync = on` in the settings, cnotes does it by itself: when it "
+      "starts, after each edit, every ten minutes, and as you quit. `:sync status` says what "
+      "waits to go. Press `Enter` to finish.", NULL, 0, NULL, 0, NULL },
+};
+
+/* What a step does when it comes up (the laptop's side, here): step_acts. */
+static const struct {
+    const Step *steps;
+    int step;
+    void (*act)(App *a);
+} ACTS[] = {
+    { L40, 2, act_groceries },
+    { L40, 4, act_paint },
+};
+
 /* --- what the lessons need made, or running ------------------------------- */
 
 static void write_if_missing(App *a, const char *rel, const char *text)
@@ -1315,6 +1545,45 @@ static void prep_shop(App *a)
     buf_free(&db);
 }
 
+/* The practice GitHub, and this vault ready for it: practice: is its address
+ * (git's url.insteadOf, in this vault's repository only). A vault that is not
+ * a repository yet (the lesson from its start) starts both afresh. */
+static void prep_sync(App *a)
+{
+    char *sd = sync_dir();
+    if (!sd)
+        return;
+    char *gitdir = in_dir(a->root, ".git"), *bare = in_dir(sd, "notes.git");
+    struct stat st;
+    if (stat(gitdir, &st) != 0) {
+        char *rm[] = { "rm", "-rf", sd, NULL };
+        hosts_run(rm, NULL);
+        run_git(a->root, "init", "-q", NULL, NULL, NULL);
+        run_git(a->root, "symbolic-ref", "HEAD", "refs/heads/main", NULL, NULL);
+    }
+    char *head = in_dir(bare, "HEAD");
+    if (stat(head, &st) != 0) {
+        cn_mkdir_parents(head);
+        char *init[] = { "git", "init", "-q", "--bare", bare, NULL };
+        hosts_run(init, NULL);
+        run_git(bare, "symbolic-ref", "HEAD", "refs/heads/main", NULL, NULL);
+    }
+    Buf base = {0};
+    buf_adds(&base, sd);
+    buf_adds(&base, "/");
+    Buf key = {0};
+    buf_adds(&key, "url.");
+    buf_adds(&key, base.s);
+    buf_adds(&key, ".insteadOf");
+    run_git(a->root, "config", key.s, "practice:", NULL, NULL);
+    buf_free(&key);
+    buf_free(&base);
+    free(head);
+    free(bare);
+    free(gitdir);
+    free(sd);
+}
+
 static void prep_tls(App *a)
 {
     write_if_missing(a, "hosts/tls-practice.md",
@@ -1411,6 +1680,9 @@ static const Lesson LESSONS[] = {
           prep_lab, "`:change ID HOSTS`, `--close`, the diff", L38),
     ADMIN(NULL, "Publish a folder", "Guide/05 Link two notes.md", NULL, R39, ENV_NONE, NULL,
           "`:publish FOLDER --to DIR`, `publish: false`", L39),
+    ADMIN("Everywhere", "Your notes on every computer", "Guide/14 Using it with Obsidian.md",
+          "git", R40, ENV_NONE, prep_sync,
+          "`:sync setup`, `:sync`, a second computer, a conflict and its copy", L40),
 };
 #define NLESSONS ((int)(sizeof LESSONS / sizeof LESSONS[0]))
 _Static_assert(sizeof LESSONS / sizeof LESSONS[0] <= 64, "the done mask is 64 bits");
@@ -2560,6 +2832,8 @@ static void close_box(App *a)
     clearok(stdscr, TRUE);
 }
 
+static int step_acts(App *a);
+
 /* Enter on a step with nothing to do, or at the end of a lesson. */
 static void go_on(App *a)
 {
@@ -2694,6 +2968,7 @@ int tut_key(App *a, int ch)
     }
     if ((ch == '\n' || ch == KEY_ENTER) && a->mode == MODE_NORMAL && waits_for_enter()) {
         go_on(a);
+        step_acts(a);
         return 1;
     }
     if (card() != CARD_NONE && a->mode == MODE_NORMAL)
@@ -2789,6 +3064,7 @@ void tut_after(App *a, int ch)
     if (s && s->before != 1 && s->done(a, ch)) {
         advance();
         T.tick = 1;
+        step_acts(a);
         return;
     }
     const Step *at = step_at();
@@ -2812,11 +3088,30 @@ void tut_after(App *a, int ch)
              : away ? " (`Esc` goes back.)" : "");
 }
 
+/* A step that does something when it comes up (the laptop's side of a
+ * sync, say): once, the first time it is seen. 1 if it did. */
+static int step_acts(App *a)
+{
+    static int al = -1, as = -1;
+    const Step *s = step_at();
+    void (*act)(App *) = NULL;
+    for (size_t i = 0; s && !K.on && i < sizeof ACTS / sizeof ACTS[0]; i++)
+        if (LS[T.p.lesson].steps == ACTS[i].steps && T.p.step == ACTS[i].step)
+            act = ACTS[i].act;
+    if (!act || card() != CARD_NONE || (al == T.p.lesson && as == T.p.step))
+        return 0;
+    al = T.p.lesson;
+    as = T.p.step;
+    act(a);
+    reload(a, current(a) ? current(a)->rel : NULL);
+    return 1;
+}
+
 /* No key for a second: a step done somewhere else (on disk, in another
  * window) goes on by itself. 1: the box changed. */
 int tut_idle(App *a)
 {
-    int changed = 0;
+    int changed = step_acts(a);
     if (K.on && K.dirty) {                  /* (a lesson done: its solutions, all) */
         K.dirty = 0;
         course_notes(a, NULL);

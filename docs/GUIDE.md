@@ -130,6 +130,8 @@ and TLS server run on this computer while their lesson does.
 | 37. The handoff | `:handoff`, `--save` | [The shift's handoff](#the-shifts-handoff) |
 | 38. A change, recorded | `:change ID HOSTS`, `--close` | [Change records](#change-records) |
 | 39. Publish a folder | `:publish FOLDER --to DIR`, `publish: false` | [Publishing a folder as a website](#publishing-a-folder-as-a-website) |
+| **Everywhere** | | |
+| 40. Your notes on every computer | `:sync setup`, `:sync`, a second computer, a conflict and its copy (needs git) | [The same notes on every computer](#the-same-notes-on-every-computer) |
 
 `cnotes tutorial --lesson 8` starts at lesson 8; `--restart` starts again
 from lesson 1 with the practice notes as new (notes you added there stay).
@@ -1028,7 +1030,12 @@ If a note was changed on two computers between syncs, this computer's text
 stays in the note and the other one becomes a note beside it, `Title (conflict
 HOST DATE)`: compare them, keep what you want, delete the copy. A note deleted
 on one computer and changed on the other is kept. Without a network, changes
-wait here and go with the next sync.
+wait here and go with the next sync. The computer's name in those copies is
+its host name; `CNOTES_SYNC_HOST=laptop` in its environment names it.
+
+> **Practice it:** lesson 40 (`cnotes tutorial --lesson 40`), with a practice
+> GitHub on your computer and a second computer the tutorial works for you,
+> a conflict included. It needs git.
 
 One thing Obsidian does that cnotes doesn't: showing images. Image links such as
 `![[photo.png]]` are recognised and listed, just not displayed. Embeds of notes

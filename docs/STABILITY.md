@@ -43,7 +43,7 @@ session ends; read anything after the date and time as free text),
 `.trash/`. A newer cnotes always reads what an older one wrote.
 
 **Environment variables.** `CNOTES_VAULT`, `CNOTES_CONFIG`,
-`CNOTES_EDITOR`, `CNOTES_LOG` keep their meaning.
+`CNOTES_EDITOR`, `CNOTES_LOG`, `CNOTES_SYNC_HOST` keep their meaning.
 
 **System files.** `/etc/cnotes/config` and `/etc/cnotes/policy` (under
 `SYSCONFDIR`) keep their place, format and order (see the man page).
