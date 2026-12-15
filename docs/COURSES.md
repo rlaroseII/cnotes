@@ -72,6 +72,18 @@ cnotes runs it, here, three ways:
 A course has `device:` or `ssh_config:`, not both. Notes say
 `lab/device console R1` where they would say `ssh R1`.
 
+### The lab's drawing: diagram:
+
+`diagram: lab/diagram` names a script in the pack that prints a drawing of
+the lab as it is now. `M` shows it over the screen during a lesson, and
+runs it again every two seconds while it is up, so a link going down
+shows at once; `j` and `k` scroll it, `q` (or `M`, or `Esc`) closes it.
+Its colours are kept: SGR 32 (green) for what is up, 31 (red) for what is
+down, 33 (yellow) and bold; other escape sequences are dropped. Without
+colours (`NO_COLOR`) red is drawn reversed. ccna-practice's runs `netsim
+diagram --color`. Like `device:`, the script is shown when cnotes asks
+whether to run the course, and a change to it asks again.
+
 ### A lesson
 
 ```markdown

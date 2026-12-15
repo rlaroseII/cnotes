@@ -403,6 +403,7 @@ mkdir -p %(s)s
 ## Make the folder `%(s)s/q1` on server.
 
 ```check
+# why: there is no folder q1
 test -d %(s)s/q1
 ```
 
@@ -454,6 +455,8 @@ check("tasks: the lab reset first (lab: clean), then its setup",
       open(tmp + "/resets").read().count("reset") == before + 1, r.stdout)
 check("tasks not done: 0%, said so", "0 of 2 right (0%)" in r.stdout and "not yet" in r.stdout and
       "not done" in r.stdout, r.stdout)
+check("  a task's check says why, in its own words", "not done: there is no folder q1" in r.stdout,
+      r.stdout)
 lab_run("mkdir -p %s/q1" % labstate)
 # (the quiz resets the lab first: do q1 between Enter and the grading, as a learner would)
 r = subprocess.Popen([cnotes, "course", pack, "--quiz", "--exam", "tasks"], env=env,
@@ -544,8 +547,15 @@ run) cat >> "%(s)s/$2" ;;
 esac
 """ % {"s": devstate})
 os.chmod(dev + "/lab/device", 0o755)
-dput("course.md", "---\ncourse: devdemo\ntitle: Devices\nhosts: [R1, SW1]\ndevice: lab/device\n---\n"
-     "# Devices\n\nFor the tests.\n")
+dput("lab/diagram", """#!/bin/sh
+# the lab's drawing: one link up (green), one down (red), and a counter
+n=$(cat "%(s)s/drawn" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "%(s)s/drawn"
+printf 'R1 \\033[32m----\\033[39m SW1   drawn %%s\\n' "$n"
+printf 'R1 \\033[31m----\\033[39m SW2\\n'
+""" % {"s": devstate})
+os.chmod(dev + "/lab/diagram", 0o755)
+dput("course.md", "---\ncourse: devdemo\ntitle: Devices\nhosts: [R1, SW1]\ndevice: lab/device\n"
+     "diagram: lab/diagram\n---\n# Devices\n\nFor the tests.\n")
 dput("lessons/01-names.md", """---
 title: Names
 host: R1
@@ -583,6 +593,8 @@ time.sleep(0.2)
 tm("new-session", "-d", "-s", "s", "-x", "110", "-y", "34", cnotes, "course", dev)
 tm("set-option", "-t", "s", "remain-on-exit", "on")
 time.sleep(0.6)
+check("it shows the drawing's script too", "the lab's drawing (M)" in flat() and
+      "lab/diagram" in flat(), flat())
 check("it shows the device script, and no remote shell", has("Run this course? [y/N]") and
       "reached through" in flat() and "lab/device console|check|run DEVICE" in flat() and
       "checks there run" not in flat(), flat())
@@ -594,6 +606,22 @@ check("a check runs through the script's check", wait_for(
       lambda: "check R1" in open(devstate + "/calls").read() if os.path.exists(devstate + "/calls") else False),
       "")
 check("and says why", has("R1 has no name", 10), boxed())
+check("the box's foot offers the lab's drawing", "M the lab" in flat(), flat())
+keys("M")
+check("M: the lab's drawing over the screen", has("The lab, now", 5) and
+      has("R1 ---- SW1", 5) and "R1 ---- SW2" in flat(), flat())
+check("  its colours: the down link in red, the up one in green",
+      "31m" in tm("capture-pane", "-p", "-e", "-t", "s") and
+      "32m" in tm("capture-pane", "-p", "-e", "-t", "s"), tm("capture-pane", "-p", "-e", "-t", "s"))
+first = open(devstate + "/drawn").read().strip()
+check("  drawn again while it is up", wait_for(
+      lambda: open(devstate + "/drawn").read().strip() != first, 8), first)
+keys("q")
+check("  q closes it, and the lesson is back", wait_for(lambda: "The lab, now" not in flat(), 3)
+      and "R1 has no name" in boxed(), flat())
+n = open(devstate + "/drawn").read()
+time.sleep(3)
+check("  and it is not drawn any more", open(devstate + "/drawn").read() == n, n)
 devvault = os.path.join(state, "cnotes", "courses", "devdemo", "vault")
 note = open(os.path.join(devvault, "Lessons/01 Names.md")).read()
 check("the note: its console, not ssh", "`lab/device console R1` in the course's folder" in note and

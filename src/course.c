@@ -977,6 +977,7 @@ void course_free(Course *c)
     free(c->ssh_config);
     free(c->reset);
     free(c->device);
+    free(c->diagram);
     sv_free(&c->hosts);
     free(c->start);
     for (size_t i = 0; i < c->nlessons; i++)
@@ -1012,6 +1013,7 @@ int course_load(const char *dir, Course *c, char *err, size_t errlen)
     const char *shell = prop_text(&pv, "check_shell"), *cfg = prop_text(&pv, "ssh_config");
     const char *reset = prop_text(&pv, "reset");
     const char *device = prop_text(&pv, "device");
+    const char *diagram = prop_text(&pv, "diagram");
     const Property *hp = props_get(&pv, "hosts");
     int rc = 0;
     if (!name || !plain_name(name, 64) || strchr(name, '.')) {
@@ -1032,6 +1034,9 @@ int course_load(const char *dir, Course *c, char *err, size_t errlen)
     } else if (device && !inside_path(device)) {
         fail(err, errlen, "course.md: device: is a file inside the course's folder");
         rc = -1;
+    } else if (diagram && !inside_path(diagram)) {
+        fail(err, errlen, "course.md: diagram: is a file inside the course's folder");
+        rc = -1;
     } else if (device && cfg) {
         fail(err, errlen, "course.md: a course has device: or ssh_config:, not both");
         rc = -1;
@@ -1043,6 +1048,7 @@ int course_load(const char *dir, Course *c, char *err, size_t errlen)
         c->ssh_config = cfg ? join2(real, cfg) : NULL;
         c->reset = dup_or_null(reset);
         c->device = device ? join2(real, device) : NULL;
+        c->diagram = diagram ? join2(real, diagram) : NULL;
         for (size_t i = 0; hp && i < hp->values.len && rc == 0; i++) {
             if (!plain_name(hp->values.items[i], 63)) {
                 fail(err, errlen, "course.md: hosts: \"%s\" is not a host's name",
@@ -1173,6 +1179,16 @@ char *course_trust_text(const Course *c)
         buf_adds(&b, c->device);
         buf_adds(&b, " console|check|run DEVICE\n");
         char *t = read_file(c->device);
+        buf_adds(&b, t ? t : "(not there yet)\n");
+        if (t && *t && t[strlen(t) - 1] != '\n')
+            buf_adds(&b, "\n");
+        free(t);
+    }
+    if (c->diagram) {
+        buf_adds(&b, "the lab's drawing (M), on this computer: ");
+        buf_adds(&b, c->diagram);
+        buf_adds(&b, "\n");
+        char *t = read_file(c->diagram);
         buf_adds(&b, t ? t : "(not there yet)\n");
         if (t && *t && t[strlen(t) - 1] != '\n')
             buf_adds(&b, "\n");

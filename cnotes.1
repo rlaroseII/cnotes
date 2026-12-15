@@ -590,7 +590,13 @@ solutions and a record of each step are kept in a vault of its own under
 .BR $XDG_STATE_HOME/cnotes/courses/ .
 In a course,
 .B $
-opens ssh to the lesson's host beside the notes.
+opens ssh to the lesson's host beside the notes,
+.B h
+gives a step's hint and then its solution, and
+.B M
+draws the lab over the screen, live, when the pack names a
+.B diagram:
+script.
 .B \-\-verify
 runs each step's solution and its check, without the screen, and exits
 non-zero if a check does not pass after its solution.

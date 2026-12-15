@@ -16,6 +16,7 @@
 #include "hosts.h"
 #include "course.h"
 
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -1492,8 +1493,168 @@ static void course_build(void)
     }
 }
 
+/* --- the lab's drawing (M) ------------------------------------------------
+ * A course with diagram: shows what that script prints over the screen,
+ * run again every two seconds while it is up, so links going up and down
+ * show as they happen. The script's colours (SGR 31 red, 32 green, 33
+ * yellow, 1 bold) become the screen's; anything else in it is dropped. */
+
+static struct {
+    int on;
+    CourseRun run;
+    int running;
+    char *text;             /* what it printed last (with its colours) */
+    time_t next;
+    int top;                /* the first line shown */
+} DG = { .run = { .pid = -1, .fd = -1 } };
+
+static void diagram_close(void)
+{
+    if (DG.running)
+        course_run_stop(&DG.run);
+    DG.running = 0;
+    DG.on = 0;
+    free(DG.text);
+    DG.text = NULL;
+}
+
+static int diagram_tick(void)
+{
+    if (!DG.on || !K.on || !K.c.diagram)
+        return 0;
+    int changed = 0;
+    if (DG.running) {
+        int st = -1;
+        if (course_run_poll(&DG.run, 0, &st)) {
+            DG.running = 0;
+            free(DG.text);
+            if (st == 0) {
+                DG.text = buf_take(&DG.run.out);
+            } else {
+                char m[200];
+                snprintf(m, sizeof m, "(%s %s)\n", K.c.diagram,
+                         st == -2 ? "took too long" : "did not work: is the lab running?");
+                DG.text = xstrdup(m);
+            }
+            buf_free(&DG.run.out);
+            DG.next = time(NULL) + 2;
+            changed = 1;
+        }
+    } else if (time(NULL) >= DG.next) {
+        char *argv[] = { K.c.diagram, NULL };
+        if (course_run_start(&DG.run, argv, K.c.dir, NULL, 10) == 0)
+            DG.running = 1;
+        else
+            DG.next = time(NULL) + 2;
+    }
+    return changed;
+}
+
+static int diagram_key(int ch)
+{
+    if (ch == ERR || ch == KEY_RESIZE || ch == KEY_MOUSE)
+        return 1;
+    if (ch == 'q' || ch == 27 || ch == 'M') {
+        diagram_close();
+    } else if (ch == 'j' || ch == KEY_DOWN) {
+        DG.top++;
+    } else if ((ch == 'k' || ch == KEY_UP) && DG.top > 0) {
+        DG.top--;
+    } else if (ch == 'g' || ch == KEY_HOME) {
+        DG.top = 0;
+    }
+    return 1;
+}
+
+/* An SGR sequence's parameters to an attribute. */
+static attr_t sgr_attr(const char *p, size_t n, attr_t cur)
+{
+    char tmp[64];
+    snprintf(tmp, sizeof tmp, "%.*s", (int)(n < 63 ? n : 63), p);
+    if (!*tmp)
+        return A_NORMAL;
+    for (char *t = strtok(tmp, ";"); t; t = strtok(NULL, ";")) {
+        int v = atoi(t);
+        if (v == 0)
+            cur = A_NORMAL;
+        else if (v == 1)
+            cur |= A_BOLD;
+        else if (v == 2)
+            cur |= A_DIM;
+        else if (v == 31)
+            cur = (cur & ~A_COLOR) | (g_color ? COLOR_PAIR(CP_MISSING) : A_REVERSE);
+        else if (v == 32)
+            cur = (cur & ~A_COLOR) | (g_color ? COLOR_PAIR(CP_CODE) : 0);
+        else if (v == 33)
+            cur = (cur & ~A_COLOR) | (g_color ? COLOR_PAIR(CP_HEAD) : A_UNDERLINE);
+        else if (v == 39 || v == 22)
+            cur &= v == 39 ? ~(attr_t)A_COLOR : ~(attr_t)(A_BOLD | A_DIM);
+    }
+    return cur;
+}
+
+static void diagram_draw(int rows, int cols)
+{
+    if (rows < 4 || cols < 20)
+        return;
+    attron(A_BOLD);
+    mvhline(0, 0, ' ', cols);
+    mvaddstr(0, 1, "The lab, now");
+    attroff(A_BOLD);
+    const char *keys = g_color ? "green: up \xC2\xB7 red: down \xC2\xB7 j k scroll \xC2\xB7 q closes "
+                               : "reverse: down \xC2\xB7 j k scroll \xC2\xB7 q closes ";
+    attron(A_DIM);
+    if ((int)strlen(keys) < cols - 16)
+        mvaddstr(0, cols - (int)strlen(keys) - 1, keys);
+    attroff(A_DIM);
+    const char *p = DG.text ? DG.text : "(drawing it...)\n";
+    int line = 0, y = 1;
+    for (int k = 1; k < rows; k++) {
+        move(k, 0);
+        clrtoeol();
+    }
+    while (*p && y < rows) {
+        const char *e = strchr(p, '\n');
+        size_t len = e ? (size_t)(e - p) : strlen(p);
+        if (line >= DG.top) {
+            attr_t at = A_NORMAL;
+            int x = 1;
+            move(y, x);
+            for (size_t i = 0; i < len && x < cols - 1; ) {
+                if (p[i] == 27 && i + 1 < len && p[i + 1] == '[') {
+                    size_t j = i + 2;
+                    while (j < len && (isdigit((unsigned char)p[j]) || p[j] == ';'))
+                        j++;
+                    if (j < len && p[j] == 'm')
+                        at = sgr_attr(p + i + 2, j - i - 2, at);
+                    i = j < len ? j + 1 : len;
+                    continue;
+                }
+                if ((unsigned char)p[i] < 32) {
+                    i++;
+                    continue;
+                }
+                size_t cl = 1;                  /* (a whole UTF-8 character) */
+                while (i + cl < len && ((unsigned char)p[i + cl] & 0xC0) == 0x80)
+                    cl++;
+                attrset(at);
+                addnstr(p + i, (int)cl);
+                attrset(A_NORMAL);
+                i += cl;
+                x++;
+            }
+            y++;
+        }
+        line++;
+        p = e ? e + 1 : p + len;
+    }
+    if (DG.top > 0 && DG.top >= line)
+        DG.top = line > 0 ? line - 1 : 0;
+}
+
 static void course_drop(void)
 {
+    diagram_close();
     course_run_stop(&K.run);
     K.running = 0;
     free(K.ls);
@@ -2494,6 +2655,15 @@ int tut_key(App *a, int ch)
             key_menu_t(a, ch);
         return 1;
     }
+    if (DG.on)
+        return diagram_key(ch);
+    if (K.on && K.c.diagram && ch == 'M' && a->mode == MODE_NORMAL) {
+        DG.on = 1;
+        DG.top = 0;
+        DG.next = 0;
+        diagram_tick();
+        return 1;
+    }
     if (T.leaving) {                        /* q asked: y leaves */
         if (ch == KEY_MOUSE || ch == KEY_RESIZE)
             return 1;
@@ -2654,6 +2824,7 @@ int tut_idle(App *a)
     }
     if (K.on && T.on && !T.menu && !T.leaving && card() == CARD_NONE)
         changed |= course_tick(a);
+    changed |= diagram_tick();
     const Step *s = step_now();
     if (!s || s->before != 2 || card() != CARD_NONE || T.menu || T.leaving)
         return changed;
@@ -2968,6 +3139,8 @@ void tut_draw(App *a, int *cy, int *cx)
     int h = tut_box_rows(rows), y = rows - h;
     if (h <= 0 || y < 0 || cols < 20)
         return;
+    if (DG.on)
+        diagram_draw(y, cols);
     char title[160], buf[1200];
     int c = card();
     if (T.p.lesson < NL) {            /* (the intro is the card, not a step) */
@@ -3017,8 +3190,9 @@ void tut_draw(App *a, int *cy, int *cx)
         const char *on = cs && cs->kind != CHECK_LOCAL && cs->kind != CHECK_NONE ? cs->host : lab;
         if (on && K.up >= 0)
             snprintf(up, sizeof up, "%s %s \xC2\xB7 ", on, K.up ? "up" : "not answering");
-        snprintf(footb, sizeof footb, " %s%sCtrl-T lessons ",
-                 cs && cs->kind != CHECK_NONE && !K.passed ? "h hint \xC2\xB7 " : "", up);
+        snprintf(footb, sizeof footb, " %s%s%sCtrl-T lessons ",
+                 cs && cs->kind != CHECK_NONE && !K.passed ? "h hint \xC2\xB7 " : "",
+                 K.c.diagram ? "M the lab \xC2\xB7 " : "", up);
         foot = footb;
     }
     if ((int)strlen(foot) + 4 < cols) {
@@ -3026,7 +3200,7 @@ void tut_draw(App *a, int *cy, int *cx)
         mvaddstr(y + h - 1, cols - (int)strlen(foot) - 2, foot);
         attroff(A_DIM);
     }
-    if (c != CARD_NONE && a->mode == MODE_NORMAL) {
+    if (c != CARD_NONE && a->mode == MODE_NORMAL && !DG.on) {
         draw_card(rows - h, cols, c);
         *cy = -1;
         *cx = -1;

@@ -4,6 +4,12 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added
+- `M` in a course whose course.md names `diagram:`: the lab's drawing over
+  the screen, as the script prints it (links green when up, red when
+  down), drawn again every two seconds while it is up. ccna-practice draws
+  netsim's lab with it.
+
 ### Changed
 - The tutorial teaches instead of only directing: each of its 235 steps
   says what the key or command is for, exactly what to type, and what to

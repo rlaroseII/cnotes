@@ -88,6 +88,7 @@ typedef struct {
     char *ssh_config;       /* absolute, or NULL */
     char *reset;            /* as written, or NULL */
     char *device;           /* absolute: devices are reached through it (device:), or NULL */
+    char *diagram;          /* absolute: prints the lab's drawing (diagram:), or NULL */
     StrVec hosts;
     char *start;            /* course.md without its frontmatter */
     CourseLesson *lessons;
