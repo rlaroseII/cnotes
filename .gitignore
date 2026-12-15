@@ -10,3 +10,4 @@
 fuzz-crash.md
 /stage/
 /.build-flags
+a.out
