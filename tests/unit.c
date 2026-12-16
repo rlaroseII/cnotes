@@ -2291,21 +2291,25 @@ static void test_inventory(void)
         CHECK(system(cmd) == 0, "clean up");
     }
 
-    /* status: a port that listens, one that does not, a name that is not */
-    int ls = socket(AF_INET, SOCK_STREAM, 0);
-    struct sockaddr_in sa;
+    /* status: a port that listens, one that does not, a name that is not. The closed
+     * one is a port this test holds, bound but not listening: the kernel refuses it
+     * everywhere (port 1 can be filtered instead, by a firewall or WSL) */
+    int ls = socket(AF_INET, SOCK_STREAM, 0), cs = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in sa, ca;
     memset(&sa, 0, sizeof sa);
     sa.sin_family = AF_INET;
     sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    socklen_t sl = sizeof sa;
-    if (ls >= 0 && bind(ls, (struct sockaddr *)&sa, sizeof sa) == 0 && listen(ls, 4) == 0 &&
-        getsockname(ls, (struct sockaddr *)&sa, &sl) == 0) {
+    ca = sa;
+    socklen_t sl = sizeof sa, cl = sizeof ca;
+    if (ls >= 0 && cs >= 0 && bind(ls, (struct sockaddr *)&sa, sizeof sa) == 0 && listen(ls, 4) == 0 &&
+        getsockname(ls, (struct sockaddr *)&sa, &sl) == 0 && bind(cs, (struct sockaddr *)&ca, sizeof ca) == 0 &&
+        getsockname(cs, (struct sockaddr *)&ca, &cl) == 0) {
         Probe pr[4];
         memset(pr, 0, sizeof pr);
         snprintf(pr[0].host, sizeof pr[0].host, "127.0.0.1");
         pr[0].port = ntohs(sa.sin_port);
         snprintf(pr[1].host, sizeof pr[1].host, "127.0.0.1");
-        pr[1].port = 1;
+        pr[1].port = ntohs(ca.sin_port);
         snprintf(pr[2].host, sizeof pr[2].host, "no-such-host.invalid");
         pr[2].port = 22;
         pr[3].port = 0;                     /* a serial console */
@@ -2318,6 +2322,8 @@ static void test_inventory(void)
     }
     if (ls >= 0)
         close(ls);
+    if (cs >= 0)
+        close(cs);
     StrVec sn = {0}, st = {0};
     inv_seen_set(&sn, &st, "r1", 100);
     inv_seen_set(&sn, &st, "r2", 200);

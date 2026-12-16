@@ -36,6 +36,10 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   can be up to 500 characters (220).
 
 ### Fixed
+- The unit test for a refused port used port 1, which a firewall, an
+  endpoint agent or WSL can filter instead of refusing (it failed with
+  "probe: refused is closed (3)"); it now uses a port it holds, bound but
+  not listening, which the kernel always refuses.
 - CI was red since 1.1.0's later changes: the tutorial's practice vault
   (src/tutorial_data.c) had not been regenerated from the guide (sync's
   section and the prompt keys were missing from it), and the tutorial's
