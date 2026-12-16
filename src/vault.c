@@ -237,9 +237,12 @@ long vault_resolve_link(const Vault *v, const char *from_rel, const char *target
 {
     if (shown)
         *shown = NULL;
-    if (md && from_rel) {                   /* the note's own folder first */
-        int strict = !strncmp(target, "./", 2) || !strncmp(target, "../", 3) ||
-                     !strcmp(target, ".") || !strcmp(target, "..");
+    int dotted = !strncmp(target, "./", 2) || !strncmp(target, "../", 3) ||
+                 !strcmp(target, ".") || !strcmp(target, "..");
+    /* Markdown links are relative to the note's folder; so are [[wikilinks]]
+     * that start with ./ or ../ (Obsidian's "Relative path to file"). */
+    if ((md || dotted) && from_rel) {       /* the note's own folder first */
+        int strict = dotted;
         char *r = rel_join(from_rel, target);
         long found = LINK_MISSING;
         if (r) {

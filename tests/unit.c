@@ -739,7 +739,7 @@ static void test_casefold(void)
     CHECK(str_ifind("ab", "abc", &n) == NULL, "needle longer than haystack");
 
     CHECK(fuzzy_score("\xC3\x89t\xC3\xA9 2026", "\xC3\xA9t") != FUZZY_NONE, "fuzzy: ét finds Été");
-    CHECK(fuzzy_score("\xC3\x89t\xC3\xA9 2026", "ete") == FUZZY_NONE, "fuzzy: accents matter");
+    CHECK(fuzzy_score("\xC3\x89t\xC3\xA9 2026", "ete") != FUZZY_NONE, "fuzzy: accents are ignored, so ete finds \xC3\x89t\xC3\xA9");
 
     StrVec v = {0};
     links_parse("[[Caf\xC3\xA9]] and [[CAF\xC3\x89]]", &v);
@@ -1370,6 +1370,65 @@ static void test_markdown_links(void)
     CHECK(now && !strcmp(now, "met [Ann Smith (CEO)](Ann%20Smith%20%28CEO%29.md) today\n"),
           "as a Markdown link: %s", now ? now : "");
     free(now);
+    vault_free(&v);
+    snprintf(path, sizeof path, "rm -rf '%s'", dir);
+    CHECK(system(path) == 0, "cleanup");
+}
+
+/* Relative [[../wikilinks]], names in either Unicode form, links hidden in
+ * comments or escaped, and the quick switcher ignoring accents. */
+static void test_review_fixes(void)
+{
+    links_are("%%[[hidden]]%% [[shown]]", "shown");
+    links_are("%%\n[[hidden]]\n%% [[after]]", "after");
+    links_are("<!-- [[hidden]]\n[[too]] --> [[after]]", "after");
+    links_are("50% and 20% [[kept]]", "kept");
+    links_are("\\[[escaped]] \\\\[[link]]", "link");
+    links_are("`%%` [[after code]]", "after code");
+
+    unsigned cp;
+    CHECK(utf8_decode_nfc("e\xCC\x81x", &cp) == 3 && cp == 0xE9, "e + acute is \xC3\xA9");
+    CHECK(utf8_decode_nfc("\xE1\x84\x80\xE1\x85\xA1", &cp) == 6 && cp == 0xAC00,
+          "Hangul jamo compose");
+    CHECK(str_ieq("Na\xC3\xAFve", "nai\xCC\x88ve"), "precomposed equals decomposed");
+    CHECK(str_istr("a nai\xCC\x88ve note", "na\xC3\xAFve") != NULL, "found across forms");
+    CHECK(fuzzy_score("Caf\xC3\xA9", "cafe") != FUZZY_NONE, "cafe finds Caf\xC3\xA9");
+    CHECK(fuzzy_score("Cafe\xCC\x81", "caf\xC3\xA9") != FUZZY_NONE, "and the other forms");
+
+    char dir[] = "/tmp/cnotes-unit-XXXXXX";
+    if (!mkdtemp(dir)) {
+        CHECK(0, "mkdtemp");
+        return;
+    }
+    char path[600];
+    snprintf(path, sizeof path, "mkdir -p '%s/p/sub'", dir);
+    CHECK(system(path) == 0, "mkdir");
+    write_note(dir, "p/Alpha", "# Alpha\n");
+    write_note(dir, "Alpha", "# another Alpha\n");
+    write_note(dir, "p/sub/Beta", "up [[../Alpha]] and [[../../Alpha|root]] and [[../../../out]]\n");
+    write_note(dir, "nai\xCC\x88ve", "decomposed name\n");
+    write_note(dir, "Home", "[[na\xC3\xAFve]]\n");
+    Vault v;
+    CHECK(vault_load(&v, dir) == 0, "load");
+    long beta = vault_find_rel(&v, "p/sub/Beta");
+    long pa = vault_find_rel(&v, "p/Alpha"), ra = vault_find_rel(&v, "Alpha");
+    CHECK(vault_resolve_link(&v, "p/sub/Beta", "../Alpha", 0, NULL) == pa,
+          "[[../Alpha]] is the one in the folder above");
+    CHECK(vault_resolve_link(&v, "p/sub/Beta", "../../Alpha", 0, NULL) == ra,
+          "[[../../Alpha]] the one at the top");
+    CHECK(vault_resolve_link(&v, "p/sub/Beta", "../../../out", 0, NULL) == LINK_MISSING,
+          "climbing out of the vault is missing");
+    CHECK(vault_resolve_link(&v, "Home", "na\xC3\xAFve", 0, NULL) >= 0,
+          "a precomposed link finds a decomposed name");
+    RenameReport rep;
+    char err[400] = "";
+    int rc = ops_rename(&v, (size_t)pa, "Gamma", 0, &rep, err, sizeof err);
+    snprintf(path, sizeof path, "%s/p/sub/Beta.md", dir);
+    char *b = read_file(path);
+    CHECK(rc == 0 && beta >= 0 && b &&
+          !strcmp(b, "up [[../Gamma]] and [[../../Alpha|root]] and [[../../../out]]\n"),
+          "rename rewrites the relative link to it alone: %s", b ? b : err);
+    free(b);
     vault_free(&v);
     snprintf(path, sizeof path, "rm -rf '%s'", dir);
     CHECK(system(path) == 0, "cleanup");
@@ -3670,6 +3729,7 @@ int main(void)
     test_publish();
     test_printout();
     test_spell();
+    test_review_fixes();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }

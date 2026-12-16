@@ -501,7 +501,8 @@ void search_hits(const char *text, const char *query, IdxVec *out)
     sv_free(&terms);
 }
 
-/* Decodes `s` into code points: *orig as written, *low case-folded.
+/* Decodes `s` into code points: *orig as written, *low case-folded and
+ * without accents (for the fuzzy match).
  * With skip_spaces, spaces are dropped. Returns the count; caller frees. */
 static size_t to_cps(const char *s, unsigned **orig, unsigned **low, int skip_spaces)
 {
@@ -509,12 +510,14 @@ static size_t to_cps(const char *s, unsigned **orig, unsigned **low, int skip_sp
     unsigned cp;
     *orig = xmalloc(cap * sizeof **orig);
     *low = xmalloc(cap * sizeof **low);
-    while ((k = utf8_decode(s, &cp)) != 0) {
+    while ((k = utf8_decode_nfc(s, &cp)) != 0) {
         s += k;
         if (skip_spaces && cp == ' ')
             continue;
+        if (cp >= 0x300 && cp < 0x370)      /* a stray accent mark: ignored */
+            continue;
         (*orig)[n] = cp;
-        (*low)[n] = fold_cp(cp);
+        (*low)[n] = fold_cp(unaccent_cp(fold_cp(cp)));   /* "cafe" finds "Café" */
         n++;
     }
     return n;
@@ -814,7 +817,7 @@ size_t search_common_prefix(const StrVec *v)
         const char *p = a, *q = v->items[k];
         while (*p && *q) {
             unsigned x, y;
-            size_t lx = utf8_decode(p, &x), ly = utf8_decode(q, &y);
+            size_t lx = utf8_decode_nfc(p, &x), ly = utf8_decode_nfc(q, &y);
             if (!lx || !ly || fold_cp(x) != fold_cp(y))
                 break;
             p += lx;

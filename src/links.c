@@ -49,6 +49,7 @@ void links_scan_init(LinkScan *s, const char *text)
     s->line_start = 1;
     s->fence_ch = 0;
     s->fence_len = 0;
+    s->comment = 0;
 }
 
 /* If the line at p is a code fence (up to 3 spaces, then 3+ ` or ~), returns
@@ -81,6 +82,27 @@ int links_scan_next(LinkScan *s, LinkSpan *out)
 {
     const char *p = s->p;
     while (*p) {
+        if (s->line_start && s->comment) {
+            s->line_start = 0;
+            s->line = p;
+        }
+        if (s->comment) {           /* a comment hides its links, as Obsidian */
+            const char *cl = s->comment == '%' ? "%%" : "-->";
+            size_t cn = strlen(cl);
+            const char *q = p;
+            while (*q && *q != '\n' && strncmp(q, cl, cn) != 0)
+                q++;
+            if (*q && *q != '\n') {
+                p = q + cn;
+                s->comment = 0;
+            } else if (*q == '\n') {
+                p = q + 1;
+                s->line_start = 1;
+            } else {
+                p = q;
+            }
+            continue;
+        }
         if (s->line_start) {
             s->line_start = 0;
             s->line = p;
@@ -103,9 +125,25 @@ int links_scan_next(LinkScan *s, LinkSpan *out)
                 continue;
             }
         }
-        p += strcspn(p, "\n`[");            /* straight to what can matter */
+        p += strcspn(p, "\n`[%<\\");        /* straight to what can matter */
         if (!*p)
             break;
+        if (*p == '\\') {                   /* \[ is a bracket, not a link */
+            p += p[1] && ispunct((unsigned char)p[1]) ? 2 : 1;
+            continue;
+        }
+        if (*p == '%' || *p == '<') {
+            if (p[0] == '%' && p[1] == '%') {
+                s->comment = '%';
+                p += 2;
+            } else if (!strncmp(p, "<!--", 4)) {
+                s->comment = '<';
+                p += 4;
+            } else {
+                p++;
+            }
+            continue;
+        }
         if (*p == '\n') {
             p++;
             s->line_start = 1;

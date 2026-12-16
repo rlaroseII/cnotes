@@ -46,6 +46,15 @@ size_t utf8_decode(const char *s, unsigned *cp);
  * equals "café" and "ΟΔΟΣ" equals "οδος". "ß" does not equal "SS".
  */
 unsigned fold_cp(unsigned cp);                   /* folded code point */
+/* As utf8_decode, but a character followed by combining marks that compose
+ * with it (as in normalization form C) comes back as the one composed
+ * character, and the bytes counted include the marks: "e" + U+0301 is "é".
+ * So a name stored decomposed (macOS) matches the same name precomposed. */
+size_t utf8_decode_nfc(const char *s, unsigned *cp);
+unsigned compose_pair(unsigned a, unsigned b);    /* 0: they don't combine */
+/* A precomposed Latin, Greek or Cyrillic letter's base letter ("é" -> "e");
+ * anything else as it is. */
+unsigned unaccent_cp(unsigned cp);
 int str_icmp(const char *a, const char *b);      /* <0, 0, >0 */
 /* A sort key: strcmp of two keys orders as str_icmp of their strings, so a
  * sort can fold each string once instead of at every comparison. */

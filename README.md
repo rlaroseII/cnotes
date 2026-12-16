@@ -126,10 +126,9 @@ Writing one: [docs/COURSES.md](docs/COURSES.md).
 
 ## Install
 
-**From a package repository**, which keeps it up to date:
-
-    sudo dnf copr enable rlarose/cnotes && sudo dnf install cnotes    # Fedora, RHEL 9/10
-    sudo add-apt-repository ppa:rlaroseii/cnotes && sudo apt install cnotes   # Ubuntu
+**From a package repository:** a Fedora COPR and an Ubuntu PPA are
+planned but not live yet (see [ROADMAP.md](ROADMAP.md)). Until then, use
+a release file or build from source.
 
 **From a release file.** Each [release](https://github.com/rlaroseII/cnotes/releases)
 has an RPM (Fedora, RHEL and similar) and a .deb (Debian, Ubuntu), with

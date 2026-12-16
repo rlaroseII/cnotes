@@ -385,7 +385,7 @@ static char *rewrite_links(const Vault *v, size_t target, const char *from_rel,
             continue;
 
         char *clean = links_clean_target(ts, (size_t)(tz - ts));
-        long r = clean ? vault_resolve(v, clean) : -1;
+        long r = clean ? vault_resolve_link(v, from_rel, clean, 0, NULL) : -1;
         free(clean);
         if (r != (long)target)
             continue;

@@ -43,6 +43,23 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   can be up to 500 characters (220).
 
 ### Fixed
+- Wikilinks that start with `./` or `../` (Obsidian's "Relative path to
+  file" link format) resolve from the note's own folder, and renaming the
+  note they point to rewrites them. Before, `[[../Alpha]]` showed as
+  missing and a rename left it behind.
+- Note names match whether a character is stored composed or decomposed
+  (é as one character or as e plus an accent, as macOS often names
+  files): links, backlinks, search and the quick switcher. A generated
+  table (tools/gen_unorm.py, Unicode 15.1) does the composing.
+- Links inside comments (`%%...%%`, including over several lines, and
+  `<!-- -->`) and escaped links (`\[[x]]`) are no longer counted, so
+  `check` no longer reports them as broken.
+- The quick switcher and fuzzy search ignore accents on Latin, Greek and
+  Cyrillic letters, so `cafe` finds Café instead of offering to create a
+  second note.
+- README: the COPR and PPA install lines said they worked; they are marked
+  as planned. A compiled Python file left in tools/ is removed and
+  `__pycache__/` is ignored.
 - The unit test for a refused port used port 1, which a firewall, an
   endpoint agent or WSL can filter instead of refusing (it failed with
   "probe: refused is closed (3)"); it now uses a port it holds, bound but

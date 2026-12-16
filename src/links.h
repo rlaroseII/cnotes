@@ -23,6 +23,7 @@ typedef struct {
     int line_start;
     char fence_ch;      /* 0 outside a fenced block */
     size_t fence_len;
+    char comment;       /* inside %%...%% ('%') or <!-- ... --> ('<'), else 0 */
 } LinkScan;
 
 typedef struct {

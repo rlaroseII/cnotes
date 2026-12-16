@@ -11,3 +11,4 @@ fuzz-crash.md
 /stage/
 /.build-flags
 a.out
+__pycache__/

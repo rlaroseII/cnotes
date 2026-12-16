@@ -2,6 +2,7 @@
 #include "util.h"
 
 #include "casefold.h"
+#include "unorm.h"
 
 #include <ctype.h>
 #ifdef __APPLE__
@@ -684,6 +685,59 @@ unsigned fold_cp(unsigned c)
     return c;
 }
 
+/* The character a and the mark b make together in normalization form C,
+ * or 0 if they don't combine (Hangul jamo by arithmetic, the rest by table). */
+unsigned compose_pair(unsigned a, unsigned b)
+{
+    if (b < 0x300 || b >= UTF8_INVALID || a >= UTF8_INVALID)
+        return 0;
+    if (a >= 0x1100 && a < 0x1100 + 19 && b >= 0x1161 && b < 0x1161 + 21)
+        return 0xAC00 + ((a - 0x1100) * 21 + (b - 0x1161)) * 28;
+    if (a >= 0xAC00 && a <= 0xD7A3 && (a - 0xAC00) % 28 == 0 && b > 0x11A7 && b < 0x11A7 + 28)
+        return a + (b - 0x11A7);
+    size_t lo = 0, hi = sizeof COMPOSE / sizeof COMPOSE[0];
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+        const unsigned *e = COMPOSE[mid];
+        if (e[0] == a && e[1] == b)
+            return e[2];
+        if (e[0] < a || (e[0] == a && e[1] < b))
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return 0;
+}
+
+size_t utf8_decode_nfc(const char *s, unsigned *cp)
+{
+    size_t n = utf8_decode(s, cp);
+    while (n) {
+        unsigned m, c;
+        size_t k = utf8_decode(s + n, &m);
+        if (!k || !(c = compose_pair(*cp, m)))
+            break;
+        *cp = c;
+        n += k;
+    }
+    return n;
+}
+
+unsigned unaccent_cp(unsigned c)
+{
+    size_t lo = 0, hi = sizeof UNACCENT / sizeof UNACCENT[0];
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+        if (UNACCENT[mid][0] == c)
+            return UNACCENT[mid][1];
+        if (UNACCENT[mid][0] < c)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return c;
+}
+
 /* Appends code point cp (or the raw byte of an invalid one) as UTF-8. */
 static void put_cp(Buf *b, unsigned cp)
 {
@@ -719,7 +773,7 @@ char *str_lower(const char *s)
     Buf b = {0};
     unsigned cp;
     size_t n;
-    while ((n = utf8_decode(s, &cp)) != 0) {
+    while ((n = utf8_decode_nfc(s, &cp)) != 0) {
         put_cp(&b, fold_cp(cp));
         s += n;
     }
@@ -731,7 +785,7 @@ char *str_lower(const char *s)
 static unsigned next_fold(const char **s)
 {
     unsigned cp;
-    size_t n = utf8_decode(*s, &cp);
+    size_t n = utf8_decode_nfc(*s, &cp);
     *s += n;
     return n ? fold_cp(cp) : 0;
 }
@@ -816,7 +870,8 @@ const char *str_ifind(const char *h, const char *q, size_t *len)
         const char *s = p;
         unsigned char ch = (unsigned char)*p;
         unsigned c;
-        if (ch < 0x80) {                    /* ASCII folds to itself, A-Z to a-z */
+        if (ch < 0x80 && (unsigned char)p[1] < 0x80) {  /* ASCII folds to itself, */
+                                            /* A-Z to a-z (unless a mark follows) */
             c = ch >= 'A' && ch <= 'Z' ? ch + 32u : ch;   /* (other bytes may fold */
             s = p + 1;                                      /* to ASCII: K, so */
         } else {                                            /* they are decoded) */

@@ -10,9 +10,10 @@ Obsidian vaults: your notes stay plain Markdown files that any editor,
 Obsidian, git or a sync tool can share. It runs as you, on your machine,
 and never touches the network on its own.
 
-## 1.0 (next)
+## 1.x: what's left
 
-What makes it something an IT department can approve:
+1.0 shipped (v1.0.0 to v1.2.0 are tagged). What makes it something an IT
+department can approve, and what is still open:
 
 - [x] Packages (RPM, .deb, Arch, Homebrew), signed release builds,
       checksums and an SBOM; a written promise of what stays compatible
@@ -22,11 +23,12 @@ What makes it something an IT department can approve:
       a system policy file administrators control
 - [x] macOS and musl builds in CI; colour-blind and no-colour themes; key
       remapping; tested at 100,000 notes
-- [ ] A Fedora COPR repository, so `dnf upgrade` brings new versions
+- [ ] A Fedora COPR repository and an Ubuntu PPA, so `dnf upgrade` and
+      `apt upgrade` bring new versions
 - [ ] The macOS CI job green and made blocking
 - [ ] A second maintainer with commit rights
 
-## After 1.0
+## Later
 
 Being considered; nothing here is promised:
 
