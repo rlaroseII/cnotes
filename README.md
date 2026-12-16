@@ -20,83 +20,26 @@ no other dependencies.
 <td align="center">Quick switcher (<code>o</code> or <code>Ctrl-P</code>) fuzzy-finds any note</td>
 </tr></table>
 
-**Notes while you SSH:** `cnotes ssh web01` opens the session in tmux with the
-host's note beside it, a dated entry per visit; `c` keeps the server's screen
-in the note, `!` runs a command block from a runbook note in the session
-(after showing it), and `--record` keeps the whole session as plain text.
-Every host note is also a saved session, MobaXterm style: `S` lists them
-(last used first), and `Enter`, `C` or a right-click connects, with the
-user, port, key and jump host the note remembers. A note's `protocol` makes
-it a serial console, a telnet console server, or an RDP or VNC desktop in a
-window of its own, and `F` opens sftp in a pane under the session.
-See [the guide](docs/GUIDE.md#15-notes-while-you-ssh).
+**What it does with your notes:**
+- Links both ways: `[[wikilinks]]` (relative ones too), Markdown links,
+  aliases, headings and block ids; backlinks and unlinked mentions beside
+  every note; `R` renames a note and `cnotes move` moves it, rewriting every
+  link to it.
+- The quick switcher (`o`) fuzzy-finds any note, ignoring case and accents.
+- Search with Obsidian's query language: phrases, `-word`, `OR`, `#tag`,
+  `path:`, `task:`, `[property:value]` and more.
+- Tags, properties, daily notes and templates, read from the vault's own
+  `.obsidian` settings.
+- Tasks in the Obsidian Tasks format, with due dates, repeats and desktop
+  reminders.
+- Deleting goes to the vault's `.trash`, and `u` undoes it.
+- `cnotes check` finds broken links and orphans, and commands take `--json`
+  for scripts and editor plugins.
 
-**Your inventory:** `cnotes import` makes host notes from `~/.ssh/config`,
-a CSV asset list, an Ansible inventory or an nmap scan; `S` shows which
-hosts are up or down, with their model and site; `cnotes fanout lab --
-uptime` runs a command on many hosts at once, each one's output into its
-note; and `cnotes backup` keeps each switch's, router's and firewall's
-configuration beside its note whenever it changes, for `cnotes backup-diff`.
-See [the guide](docs/GUIDE.md#your-inventory-hosts-in-bulk).
-
-**For the help desk:** `cnotes log "called Ann"` adds a timestamped line
-to today's note, and with `--ticket 4521 --spent 20m` to the ticket's note
-too; `cnotes ticket 4521 --copy` puts its summary (timeline, time spent)
-on the clipboard for the ticketing system. Snippets are canned replies
-with blanks: `cnotes snip password reset user=jdoe --copy`.
-
-**Network tools:** with no session open, `!` on a code block in a note runs
-it on your own computer (`ping`, `dig`, `traceroute`, `nmap`...), and the
-output lands in the note. `cnotes subnet 10.20.0.0/22` gives the netmask,
-wildcard, broadcast and host range, for IPv4 and IPv6, and `--split 24`
-cuts a network into smaller ones. `cnotes scan 10.20.0.0/24 --add` finds
-what answers and makes host notes; `cnotes snapshot` keeps any command's
-output (disk, routes, ...) when it changes; `cnotes certs` warns before
-TLS certificates end; `:runbook` steps through a note's commands and
-records the run.
-
-**Spreadsheets and reports:** `--xlsx FILE` writes any list as an Excel
-workbook, built in with no library (a frozen header with filters, dates as
-dates, what needs you in red or amber): `cnotes inventory --xlsx
-hosts.xlsx`. `cnotes inventory --template` is a blank sheet to fill in,
-and `cnotes import csv --replace` brings an edited one back. `cnotes
-report --xlsx` puts hosts, warranties, status, certificates, backups,
-tickets and the week's hours in one workbook; `cnotes timesheet` adds up
-the work log; `cnotes table` turns a folder of notes, or a note's tables,
-into a sheet. See [the guide](docs/GUIDE.md#spreadsheets-and-reports).
-
-**Databases:** a database is a host note too (`protocol: postgres`, mysql,
-mssql, mongo, redis or sqlite), and `C` opens its client beside the note,
-where `!` sends its ```` ```sql ```` blocks. Notes are read-only unless they
-say otherwise, down to the client's own session. `cnotes sql db01 --
-"select ..."` runs a query (`--save` keeps the rows in the note), `cnotes
-import schema db01` makes a note per table with its foreign keys as links,
-and `snapshot: schema` keeps the schema when it changes, for
-`snapshot-diff --with staging`. Passwords stay with the clients
-(`~/.pgpass`, `~/.my.cnf`), never in a note.
-See [the guide](docs/GUIDE.md#databases).
-
-**The shift's handoff:** `cnotes handoff` puts what is down, the open
-tickets, tasks due, warranties and certificates ending soon, configurations
-that changed since yesterday and today's work log on one page; `--save`
-keeps it in today's note, `--xlsx` makes a workbook of it.
-
-**Publish runbooks:** `cnotes publish runbooks` makes a folder of notes a
-static website: a page per note with working links and "Linked from", an
-index with a filter, the images copied, light and dark. Open it as files or
-copy it to any web server; no cnotes needed to read it.
-
-**Change records:** `cnotes change CHG0042 sw01 sw02` opens a change's note
-(plan, steps, rollback, checks) and keeps each host's configuration and
-snapshots; `--close` keeps them again and writes what changed, as diffs,
-into the note. The evidence a change board asks for.
-
-**Passwords stay in your password manager:** `secret: pass:network/sw01`
-(or keepassxc, bw, op, secret-tool) in a host note, and `C` logs in by
-itself: ssh asks cnotes, cnotes asks the manager, and the password goes to
-ssh alone, never through tmux. `:secret` puts it on the clipboard for 30
-seconds. cnotes keeps nothing.
-See [the guide](docs/GUIDE.md#passwords-from-your-password-manager).
+**Also an IT toolkit:** host notes that double as saved SSH, serial, RDP and
+VNC sessions, an inventory, configuration backups, network tools, database
+clients, help desk logging, change records and course packs. See
+[The IT toolkit](#the-it-toolkit).
 
 **New to cnotes?** The [beginner's guide](docs/GUIDE.md) goes from install to a
 set of linked notes in about fifteen minutes.
@@ -110,19 +53,6 @@ and offering to install the missing ones (`cnotes setup` runs it again, and
 short lessons, done for real in a vault of practice notes, that
 pick up where you left off (`cnotes tutorial`; Ctrl-T lists the lessons).
 The practice vault holds the guide too, a note per chapter: `cnotes guide`.
-
-**Courses.** `cnotes course PATH` runs a course pack: lessons kept in their
-own folder, in the same box, whose steps are checked on real machines over
-ssh, with timed practice exams (`--quiz`) whose tasks are graded on the
-machines too. Three exist: [ex200-practice](https://github.com/rlaroseII/ex200-practice)
-(RHCSA, RHEL 10) and [nginx-practice](https://github.com/rlaroseII/nginx-practice)
-(F5 Certified Administrator, NGINX), each with its lab of two virtual
-machines on your own computer, and [ccna-practice](https://github.com/rlaroseII/ccna-practice)
-(Cisco CCNA), whose routers and switches are simulated by
-[netsim](https://github.com/rlaroseII/netsim), so it needs no machines.
-`contrib/course-labs/install-labs.sh` sets up cnotes, the courses and
-their labs in one go, asking at each step.
-Writing one: [docs/COURSES.md](docs/COURSES.md).
 
 ## Install
 
@@ -226,6 +156,7 @@ new-note boxes, Tab completes tags, operators, folders and file names.
       daily                      create today's daily note if needed, print path
       new NAME [--template T]    create (or find) a note, print path
       rename OLD NEW [--dry-run] rename and rewrite links
+      move NOTE FOLDER [--dry-run]   move into another folder and rewrite links
       delete NOTE [--dry-run]    move to the vault's .trash (delete_mode = permanent: remove)
       trash                      deleted notes, newest first: when, path, place in .trash
       restore NOTE [AS]          put a deleted note back where it was, or at AS [--dry-run]
@@ -233,36 +164,10 @@ new-note boxes, Tab completes tags, operators, folders and file names.
       tasks [--all]              open tasks by due date (--all adds done ones)
       remind                     desktop notification of tasks due today or overdue
       remind --scheduled         the reminder timer's per-minute check
-      ssh [HOST [ssh args]]      SSH to HOST in tmux, its note beside it (needs tmux);
-                                 no HOST: hosts from ~/.ssh/config and host notes
-                                 [--record | --no-record] [--dry-run]
-      connect HOST               the same, for telnet, serial, RDP and VNC hosts too
-      sftp [--pane %N] HOST      sftp with the host note's user, port, key, jump
-      import KIND [FILE]         host notes from ssh-config, csv, ansible, nmap
-      status [HOSTS]             which hosts answer; exit 1 if one does not
-      inventory [HOSTS] [--csv | --xlsx F] [--template F]   the hosts; a blank sheet
-      fanout HOSTS -- COMMAND    run COMMAND over ssh on each host at once
-      backup [HOSTS]             keep each device's configuration when it changes
-      backups HOST / backup-diff HOST    the kept versions / what changed
-      subnet ADDR/PREFIX [--split N]     netmask, broadcast, hosts (IPv4, IPv6)
-      scan NET/PREFIX [--add]    which addresses answer, on which ports
-      snapshot [HOSTS]           keep each host's snapshots (disk, routes...)
-      snapshots HOST / snapshot-diff HOST NAME   the kept ones / what changed
-      certs [HOSTS]              when TLS certificates end; renewal tasks
-      log TEXT [--ticket ID]     a timestamped line in today's (and a ticket's) note
-      ticket ID [TITLE] / tickets   a ticket's note and summary / the open ones
-      snip NAME [BLANK=TEXT]     a canned reply, filled in (--copy)
-      sql HOST -- QUERY          a query on a database's note (--save, --write, --json)
-      change ID HOSTS / --close  a change's note, configurations kept before and after
       spell NOTE                 words hunspell or aspell does not know (--add WORD)
       print NOTE                 the note on paper: lp, lpr, or Windows under WSL (--browser)
       playground [--reset]       the practice vault, every lab ready, no lessons
       publish FOLDER [--to DIR]  a folder of notes as a website, for people without cnotes
-      handoff [--save]           down, open tickets, due, ending, changed, today's log
-      secret HOST                its password, from your password manager, to the clipboard
-      import schema HOST         a note per table, foreign keys as links
-      report [--xlsx F]          hosts, warranties, status, certs, tickets, hours
-      timesheet [--from D --to D]   the work log by day and ticket (--xlsx F)
       table FOLDER|NOTE          notes as rows and properties as columns; a note's tables
       config                     settings in effect and where they came from
 Tab completion for bash and zsh (commands, options, note names, tags) is
@@ -395,6 +300,133 @@ settings, key by key. A vault you configured in Obsidian keeps its settings;
 the file covers vaults without them. `cnotes config` shows the result. Unknown
 keys are an error, so typos are caught.
 
+## The IT toolkit
+
+Most of it works on host notes: a note per server, switch, console or
+database, kept in `ssh_folder` (default `hosts`). None of it is needed for
+notes alone.
+
+**Notes while you SSH:** `cnotes ssh web01` opens the session in tmux with the
+host's note beside it, a dated entry per visit; `c` keeps the server's screen
+in the note, `!` runs a command block from a runbook note in the session
+(after showing it), and `--record` keeps the whole session as plain text.
+Every host note is also a saved session, MobaXterm style: `S` lists them
+(last used first), and `Enter`, `C` or a right-click connects, with the
+user, port, key and jump host the note remembers. A note's `protocol` makes
+it a serial console, a telnet console server, or an RDP or VNC desktop in a
+window of its own, and `F` opens sftp in a pane under the session.
+See [the guide](docs/GUIDE.md#15-notes-while-you-ssh).
+
+**Your inventory:** `cnotes import` makes host notes from `~/.ssh/config`,
+a CSV asset list, an Ansible inventory or an nmap scan; `S` shows which
+hosts are up or down, with their model and site; `cnotes fanout lab --
+uptime` runs a command on many hosts at once, each one's output into its
+note; and `cnotes backup` keeps each switch's, router's and firewall's
+configuration beside its note whenever it changes, for `cnotes backup-diff`.
+See [the guide](docs/GUIDE.md#your-inventory-hosts-in-bulk).
+
+**For the help desk:** `cnotes log "called Ann"` adds a timestamped line
+to today's note, and with `--ticket 4521 --spent 20m` to the ticket's note
+too; `cnotes ticket 4521 --copy` puts its summary (timeline, time spent)
+on the clipboard for the ticketing system. Snippets are canned replies
+with blanks: `cnotes snip password reset user=jdoe --copy`.
+
+**Network tools:** with no session open, `!` on a code block in a note runs
+it on your own computer (`ping`, `dig`, `traceroute`, `nmap`...), and the
+output lands in the note. `cnotes subnet 10.20.0.0/22` gives the netmask,
+wildcard, broadcast and host range, for IPv4 and IPv6, and `--split 24`
+cuts a network into smaller ones. `cnotes scan 10.20.0.0/24 --add` finds
+what answers and makes host notes; `cnotes snapshot` keeps any command's
+output (disk, routes, ...) when it changes; `cnotes certs` warns before
+TLS certificates end; `:runbook` steps through a note's commands and
+records the run.
+
+**Spreadsheets and reports:** `--xlsx FILE` writes any list as an Excel
+workbook, built in with no library (a frozen header with filters, dates as
+dates, what needs you in red or amber): `cnotes inventory --xlsx
+hosts.xlsx`. `cnotes inventory --template` is a blank sheet to fill in,
+and `cnotes import csv --replace` brings an edited one back. `cnotes
+report --xlsx` puts hosts, warranties, status, certificates, backups,
+tickets and the week's hours in one workbook; `cnotes timesheet` adds up
+the work log; `cnotes table` turns a folder of notes, or a note's tables,
+into a sheet. See [the guide](docs/GUIDE.md#spreadsheets-and-reports).
+
+**Databases:** a database is a host note too (`protocol: postgres`, mysql,
+mssql, mongo, redis or sqlite), and `C` opens its client beside the note,
+where `!` sends its ```` ```sql ```` blocks. Notes are read-only unless they
+say otherwise, down to the client's own session. `cnotes sql db01 --
+"select ..."` runs a query (`--save` keeps the rows in the note), `cnotes
+import schema db01` makes a note per table with its foreign keys as links,
+and `snapshot: schema` keeps the schema when it changes, for
+`snapshot-diff --with staging`. Passwords stay with the clients
+(`~/.pgpass`, `~/.my.cnf`), never in a note.
+See [the guide](docs/GUIDE.md#databases).
+
+**The shift's handoff:** `cnotes handoff` puts what is down, the open
+tickets, tasks due, warranties and certificates ending soon, configurations
+that changed since yesterday and today's work log on one page; `--save`
+keeps it in today's note, `--xlsx` makes a workbook of it.
+
+**Publish runbooks:** `cnotes publish runbooks` makes a folder of notes a
+static website: a page per note with working links and "Linked from", an
+index with a filter, the images copied, light and dark. Open it as files or
+copy it to any web server; no cnotes needed to read it.
+
+**Change records:** `cnotes change CHG0042 sw01 sw02` opens a change's note
+(plan, steps, rollback, checks) and keeps each host's configuration and
+snapshots; `--close` keeps them again and writes what changed, as diffs,
+into the note. The evidence a change board asks for.
+
+**Passwords stay in your password manager:** `secret: pass:network/sw01`
+(or keepassxc, bw, op, secret-tool) in a host note, and `C` logs in by
+itself: ssh asks cnotes, cnotes asks the manager, and the password goes to
+ssh alone, never through tmux. `:secret` puts it on the clipboard for 30
+seconds. cnotes keeps nothing.
+See [the guide](docs/GUIDE.md#passwords-from-your-password-manager).
+
+**Courses.** `cnotes course PATH` runs a course pack: lessons kept in their
+own folder, in the same box, whose steps are checked on real machines over
+ssh, with timed practice exams (`--quiz`) whose tasks are graded on the
+machines too. Three exist: [ex200-practice](https://github.com/rlaroseII/ex200-practice)
+(RHCSA, RHEL 10) and [nginx-practice](https://github.com/rlaroseII/nginx-practice)
+(F5 Certified Administrator, NGINX), each with its lab of two virtual
+machines on your own computer, and [ccna-practice](https://github.com/rlaroseII/ccna-practice)
+(Cisco CCNA), whose routers and switches are simulated by
+[netsim](https://github.com/rlaroseII/netsim), so it needs no machines.
+`contrib/course-labs/install-labs.sh` sets up cnotes, the courses and
+their labs in one go, asking at each step.
+Writing one: [docs/COURSES.md](docs/COURSES.md).
+
+Its commands:
+
+    cnotes [--vault DIR] COMMAND [args] [--json]
+      ssh [HOST [ssh args]]      SSH to HOST in tmux, its note beside it (needs tmux);
+                                 no HOST: hosts from ~/.ssh/config and host notes
+                                 [--record | --no-record] [--dry-run]
+      connect HOST               the same, for telnet, serial, RDP and VNC hosts too
+      sftp [--pane %N] HOST      sftp with the host note's user, port, key, jump
+      import KIND [FILE]         host notes from ssh-config, csv, ansible, nmap
+      status [HOSTS]             which hosts answer; exit 1 if one does not
+      inventory [HOSTS] [--csv | --xlsx F] [--template F]   the hosts; a blank sheet
+      fanout HOSTS -- COMMAND    run COMMAND over ssh on each host at once
+      backup [HOSTS]             keep each device's configuration when it changes
+      backups HOST / backup-diff HOST    the kept versions / what changed
+      subnet ADDR/PREFIX [--split N]     netmask, broadcast, hosts (IPv4, IPv6)
+      scan NET/PREFIX [--add]    which addresses answer, on which ports
+      snapshot [HOSTS]           keep each host's snapshots (disk, routes...)
+      snapshots HOST / snapshot-diff HOST NAME   the kept ones / what changed
+      certs [HOSTS]              when TLS certificates end; renewal tasks
+      log TEXT [--ticket ID]     a timestamped line in today's (and a ticket's) note
+      ticket ID [TITLE] / tickets   a ticket's note and summary / the open ones
+      snip NAME [BLANK=TEXT]     a canned reply, filled in (--copy)
+      sql HOST -- QUERY          a query on a database's note (--save, --write, --json)
+      change ID HOSTS / --close  a change's note, configurations kept before and after
+      handoff [--save]           down, open tickets, due, ending, changed, today's log
+      secret HOST                its password, from your password manager, to the clipboard
+      import schema HOST         a note per table, foreign keys as links
+      report [--xlsx F]          hosts, warranties, status, certs, tickets, hours
+      timesheet [--from D --to D]   the work log by day and ticket (--xlsx F)
+
 ## Layout
     src/util.*     vectors, string builder, file helpers       } no UI code in
     src/vault.*    scan folder, notes, attachments, name index } these files, so
@@ -407,11 +439,12 @@ keys are an error, so typos are caught.
     src/datefmt.*  moment.js date formatting                   }
     src/hosts.*    cnotes ssh: host notes, visits, runbooks    }
     src/casefold.h Unicode case folding table (generated)      }
+    src/unorm.h    Unicode composition, accent table (generated) }
     src/ui_*       ncurses interface (the only files that know about ncurses)
     src/main.c     command line
     cnotes.1       man page
     packaging/     RPM spec, Debian, Arch and Homebrew recipes
-    tools/         gen_casefold.py (regenerates src/casefold.h), release helpers
+    tools/         gen_casefold.py and gen_unorm.py (the generated tables), release helpers
     tests/         unit.c, test_core.sh (CLI), drive_tui.py (TUI via a pty)
 
 ## Privacy

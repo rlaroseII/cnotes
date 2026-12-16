@@ -405,9 +405,12 @@ static void parse_links(Note *n)
     }
 }
 
+static int names_only;                      /* vault_load_names: read no note */
+
 static void add_note(Vault *v, char *path, const char *filename)
 {
-    char *text = read_file(path);
+    char *text = names_only ? (access(path, R_OK) == 0 ? xstrdup("") : NULL)
+                            : read_file(path);
     if (!text) {
         free(path);
         return;
@@ -592,7 +595,7 @@ unsigned long long vault_fingerprint(const char *root)
     return sum;
 }
 
-int vault_load(Vault *v, const char *root)
+static int load(Vault *v, const char *root, int names)
 {
     memset(v, 0, sizeof *v);
     struct stat st;
@@ -600,8 +603,11 @@ int vault_load(Vault *v, const char *root)
         return -1;
     v->root = xstrdup(root);
     v->recovered = journal_recover(root);   /* a change cut short: finish it */
-    v->stamp = vault_fingerprint(root);     /* before reading: a change made */
-    scan_dir(v, root, 0);                      /* meanwhile shows up next time */
+    if (!names)
+        v->stamp = vault_fingerprint(root); /* before reading: a change made */
+    names_only = names;                        /* meanwhile shows up next time */
+    scan_dir(v, root, 0);
+    names_only = 0;
     if (v->count && v->count < v->cap) {    /* the doubling's room, given back */
         v->notes = xrealloc(v->notes, v->count * sizeof *v->notes);
         v->cap = v->count;
@@ -629,6 +635,16 @@ int vault_load(Vault *v, const char *root)
         }
     }
     return 0;
+}
+
+int vault_load(Vault *v, const char *root)
+{
+    return load(v, root, 0);
+}
+
+int vault_load_names(Vault *v, const char *root)
+{
+    return load(v, root, 1);
 }
 
 void vault_free(Vault *v)

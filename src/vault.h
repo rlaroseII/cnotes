@@ -58,6 +58,11 @@ typedef struct {
 /* Recursively loads every .md file under `root`, skipping hidden entries
  * (.obsidian, .git, .trash) and symlinks. Returns 0 on success. */
 int vault_load(Vault *v, const char *root);
+
+/* vault_load, but reads no note: each Note has its path, rel and title and
+ * empty text, so no links, tags or aliases. For commands that only need
+ * names (cnotes list), which then skip reading every file. */
+int vault_load_names(Vault *v, const char *root);
 void vault_free(Vault *v);
 
 /*

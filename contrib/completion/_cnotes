@@ -82,6 +82,7 @@ _cnotes() {
     "daily:create today's daily note, print its path"
     'new:create a note, print its path'
     'rename:rename a note and rewrite links to it'
+    'move:move a note to another folder and rewrite links'
     'delete:move a note to the trash'
     'check:broken links and orphan notes'
     'tasks:open tasks by due date'
@@ -152,6 +153,8 @@ _cnotes() {
           _arguments $common '--dry-run[show what would change]' '1:note:_cnotes_notes' ;;
         rename)
           _arguments $common '--dry-run[show what would change]' '1:note:_cnotes_notes' '2:new name: ' ;;
+        move)
+          _arguments $common '--dry-run[show what would change]' '1:note:_cnotes_notes' '2:folder:_files -/' ;;
         done)
           _arguments $common '1:note:_cnotes_notes' '2:line number: ' ;;
         new)

@@ -2,7 +2,7 @@
 # ~/.bashrc:  . /path/to/cnotes/contrib/completion/cnotes.bash
 # Completes commands, options, note names, tags and the vault directory.
 
-_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff snapshot snapshots snapshot-diff certs scan log ticket tickets snip report timesheet table sql secret handoff change changes publish spell print sync subnet config setup tutorial guide playground course dump"
+_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename move delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff snapshot snapshots snapshot-diff certs scan log ticket tickets snip report timesheet table sql secret handoff change changes publish spell print sync subnet config setup tutorial guide playground course dump"
 
 # The --vault given so far on the line, as arguments for cnotes.
 _cnotes_vault_args() {
@@ -67,7 +67,7 @@ _cnotes() {
     if [[ $cur == -* ]]; then
         local opts="--vault --json --xlsx --help --version"
         case $cmd in
-            rename|delete|rename-property|restore) opts+=" --dry-run" ;;
+            rename|move|delete|rename-property|restore) opts+=" --dry-run" ;;
             ssh|connect) ((nargs == 0)) && opts+=" --record --no-record --dry-run" ;;
             sftp) ((nargs == 0)) && opts+=" --pane --dry-run" ;;
             setup) opts+=" --check" ;;
@@ -132,7 +132,7 @@ _cnotes() {
                 _cnotes_add "$(cnotes "${vault[@]}" ssh 2>/dev/null)" "${cur#*@}"
                 COMPREPLY=("${COMPREPLY[@]/#/$user}")
             fi ;;
-        rename|done)
+        rename|move|done)
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" list 2>/dev/null)" "$cur" ;;
         search)
             if [[ ${cur#\\} == \#* ]]; then

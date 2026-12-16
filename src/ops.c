@@ -414,6 +414,109 @@ static char *rewrite_links(const Vault *v, size_t target, const char *from_rel,
     return buf_take(&b);
 }
 
+/* Writes the notes in `fresh` (NULL: unchanged) and moves notes[idx] to
+ * new_rel at newpath, all or nothing, under a journal: what rename and move
+ * share. `verb` goes in the message when a note changed on disk meanwhile. */
+static int apply_move(const Vault *v, size_t idx, char **fresh, const char *new_rel,
+                      const char *newpath, const char *verb, char *err, size_t errlen)
+{
+    const Note *old = &v->notes[idx];
+    int rc = 0;
+    /* nothing written over edits made since */
+    for (size_t i = 0; i < v->count && rc == 0; i++) {
+        if (!fresh[i])
+            continue;
+        char *disk = read_file(v->notes[i].path);
+        if (!disk || strcmp(disk, v->notes[i].text) != 0) {
+            seterr(err, errlen, "%s changed on disk since it was read; reload "
+                   "(r) and %s again (nothing was changed)", v->notes[i].rel, verb);
+            rc = -1;
+        }
+        free(disk);
+    }
+    /* All or nothing: every changed note is written beside itself first;
+     * only when all of those worked do they replace the notes, and if the
+     * rename itself then fails, the notes get their old text back. */
+    char **staged = xmalloc((v->count + 1) * sizeof *staged);
+    char *committed = xmalloc(v->count + 1);
+    memset(staged, 0, (v->count + 1) * sizeof *staged);
+    memset(committed, 0, v->count + 1);
+    for (size_t i = 0; i < v->count && rc == 0; i++)
+        if (fresh[i] && !(staged[i] = write_file_stage(v->notes[i].path, fresh[i],
+                                                         strlen(fresh[i])))) {
+            seterr(err, errlen, "could not write %s: %s (nothing was changed)",
+                   v->notes[i].path, strerror(errno));
+            rc = -1;
+        }
+    /* Everything new is on disk: a journal of the steps left, so a crash
+     * from here on is finished at the next start instead of leaving
+     * links to a name that does not exist yet. */
+    Journal jn = {0};
+    for (size_t i = 0; i < v->count; i++)
+        if (staged[i])
+            journal_commit_note(&jn, v->notes[i].rel);
+    journal_move_note(&jn, old->rel, new_rel);
+    if (rc == 0 && journal_begin(v->root, &jn) != 0) {
+        seterr(err, errlen, "could not write the journal in %s: %s (nothing was changed)",
+               v->root, strerror(errno));
+        rc = -1;
+    }
+    size_t done = 0;
+    for (size_t i = 0; i < v->count && rc == 0; i++) {
+        if (!staged[i])
+            continue;
+        char *t = staged[i];
+        staged[i] = NULL;
+        if (write_file_commit_unsynced(t) != 0) {   /* (the journal covers them; */
+            seterr(err, errlen, "could not replace %s: %s", v->notes[i].path,   /* their */
+                   strerror(errno));                /* folders are flushed below) */
+            rc = -1;
+        } else {
+            committed[i] = 1;           /* to undo, if what follows fails */
+            done++;
+        }
+    }
+    if (rc == 0) {
+        cn_crash_point();
+        if (rename(old->path, newpath) != 0) {
+            seterr(err, errlen, "could not rename file: %s", strerror(errno));
+            rc = -1;
+        }
+    }
+    if (rc == 0) {                      /* all of it on disk before the journal goes */
+        const char **dirs = xmalloc((v->count + 1) * sizeof *dirs);
+        size_t nd = 0;
+        for (size_t i = 0; i < v->count; i++)
+            if (committed[i])
+                dirs[nd++] = v->notes[i].path;
+        dirs[nd++] = newpath;
+        fsync_dirs_of(dirs, nd);
+        free(dirs);
+    }
+    journal_end(&jn);                   /* done, or undone below */
+    if (rc != 0) {                      /* put back what was already changed */
+        size_t restored = 0;
+        for (size_t i = 0; i < v->count; i++) {
+            write_file_discard(staged[i]);
+            if (committed[i] &&
+                write_file_atomic(v->notes[i].path, v->notes[i].text,
+                                  strlen(v->notes[i].text)) == 0)
+                restored++;
+        }
+        if (restored < done) {
+            size_t el = strlen(err);
+            snprintf(err + el, errlen - el, " (%zu note%s could not be put back)",
+                     done - restored, done - restored == 1 ? "" : "s");
+        } else {
+            size_t el = strlen(err);
+            snprintf(err + el, errlen - el, " (nothing was changed)");
+        }
+    }
+    free(staged);
+    free(committed);
+    return rc;
+}
+
 int ops_rename(const Vault *v, size_t idx, const char *raw, int dry_run,
                RenameReport *rep, char *err, size_t errlen)
 {
@@ -477,105 +580,206 @@ int ops_rename(const Vault *v, size_t idx, const char *raw, int dry_run,
             rep->notes_changed++;
     }
 
-    int rc = 0;
-    if (!dry_run) {                         /* nothing written over edits made since */
-        for (size_t i = 0; i < v->count && rc == 0; i++) {
-            if (!fresh[i])
-                continue;
-            char *disk = read_file(v->notes[i].path);
-            if (!disk || strcmp(disk, v->notes[i].text) != 0) {
-                seterr(err, errlen, "%s changed on disk since it was read; reload "
-                       "(r) and rename again (nothing was changed)", v->notes[i].rel);
-                rc = -1;
-            }
-            free(disk);
-        }
-        /* All or nothing: every changed note is written beside itself first;
-         * only when all of those worked do they replace the notes, and if the
-         * rename itself then fails, the notes get their old text back. */
-        char **staged = xmalloc((v->count + 1) * sizeof *staged);
-        char *committed = xmalloc(v->count + 1);
-        memset(staged, 0, (v->count + 1) * sizeof *staged);
-        memset(committed, 0, v->count + 1);
-        for (size_t i = 0; i < v->count && rc == 0; i++)
-            if (fresh[i] && !(staged[i] = write_file_stage(v->notes[i].path, fresh[i],
-                                                             strlen(fresh[i])))) {
-                seterr(err, errlen, "could not write %s: %s (nothing was changed)",
-                       v->notes[i].path, strerror(errno));
-                rc = -1;
-            }
-        /* Everything new is on disk: a journal of the steps left, so a crash
-         * from here on is finished at the next start instead of leaving
-         * links to a name that does not exist yet. */
-        Journal jn = {0};
-        for (size_t i = 0; i < v->count; i++)
-            if (staged[i])
-                journal_commit_note(&jn, v->notes[i].rel);
-        journal_move_note(&jn, old->rel, rep->new_rel);
-        if (rc == 0 && journal_begin(v->root, &jn) != 0) {
-            seterr(err, errlen, "could not write the journal in %s: %s (nothing was changed)",
-                   v->root, strerror(errno));
-            rc = -1;
-        }
-        size_t done = 0;
-        for (size_t i = 0; i < v->count && rc == 0; i++) {
-            if (!staged[i])
-                continue;
-            char *t = staged[i];
-            staged[i] = NULL;
-            if (write_file_commit_unsynced(t) != 0) {   /* (the journal covers them; */
-                seterr(err, errlen, "could not replace %s: %s", v->notes[i].path,   /* their */
-                       strerror(errno));                /* folders are flushed below) */
-                rc = -1;
-            } else {
-                committed[i] = 1;           /* to undo, if what follows fails */
-                done++;
-            }
-        }
-        if (rc == 0) {
-            cn_crash_point();
-            if (rename(old->path, newpath) != 0) {
-                seterr(err, errlen, "could not rename file: %s", strerror(errno));
-                rc = -1;
-            }
-        }
-        if (rc == 0) {                      /* all of it on disk before the journal goes */
-            const char **dirs = xmalloc((v->count + 1) * sizeof *dirs);
-            size_t nd = 0;
-            for (size_t i = 0; i < v->count; i++)
-                if (committed[i])
-                    dirs[nd++] = v->notes[i].path;
-            dirs[nd++] = newpath;
-            fsync_dirs_of(dirs, nd);
-            free(dirs);
-        }
-        journal_end(&jn);                   /* done, or undone below */
-        if (rc != 0) {                      /* put back what was already changed */
-            size_t restored = 0;
-            for (size_t i = 0; i < v->count; i++) {
-                write_file_discard(staged[i]);
-                if (committed[i] &&
-                    write_file_atomic(v->notes[i].path, v->notes[i].text,
-                                      strlen(v->notes[i].text)) == 0)
-                    restored++;
-            }
-            if (restored < done) {
-                size_t el = strlen(err);
-                snprintf(err + el, errlen - el, " (%zu note%s could not be put back)",
-                         done - restored, done - restored == 1 ? "" : "s");
-            } else {
-                size_t el = strlen(err);
-                snprintf(err + el, errlen - el, " (nothing was changed)");
-            }
-        }
-        free(staged);
-        free(committed);
-    }
+    int rc = dry_run ? 0 : apply_move(v, idx, fresh, rep->new_rel, newpath, "rename",
+                                      err, errlen);
     for (size_t i = 0; i < v->count; i++)
         free(fresh[i]);
     free(fresh);
     free(newpath);
     free(name);
+    return rc;
+}
+
+/* ------------------------------------------------------------------ move */
+
+/* `to` (a vault path) as written from the folder of the note at `from_rel`:
+ * "projects/Plan" to "people/Ann" -> "../people/Ann". */
+static char *rel_path_from(const char *from_rel, const char *to)
+{
+    const char *fs = strrchr(from_rel, '/');
+    size_t flen = fs ? (size_t)(fs - from_rel) + 1 : 0;   /* the folder, with '/' */
+    size_t common = 0;                     /* folders the two share, with '/' */
+    for (size_t i = 0; i < flen && from_rel[i] == to[i]; i++)
+        if (from_rel[i] == '/')
+            common = i + 1;
+    Buf b = {0};
+    for (size_t i = common; i < flen; i++)
+        if (from_rel[i] == '/')
+            buf_adds(&b, "../");
+    buf_adds(&b, to + common);
+    return buf_take(&b);
+}
+
+static int is_dotted(const char *t, size_t n)
+{
+    return (n >= 2 && !strncmp(t, "./", 2)) || (n >= 3 && !strncmp(t, "../", 3));
+}
+
+/* Copy of note `i`'s text with its links fixed for notes[idx] moving to
+ * new_rel: in other notes, links to it written with a folder (and plain
+ * [[Title]] links when another note shares its title); in the note itself,
+ * links written relative to its folder. NULL if nothing changed. */
+static char *rewrite_for_move(const Vault *v, size_t idx, size_t i, const char *new_rel,
+                              size_t *count)
+{
+    const Note *n = &v->notes[i], *moved = &v->notes[idx];
+    const char *text = n->text;
+    Buf b = {0};
+    const char *copied = text;
+    size_t changes = 0;
+    LinkScan sc;
+    LinkSpan sp;
+
+    links_scan_init(&sc, text);
+    while (links_scan_next(&sc, &sp)) {
+        const char *ts, *tz;                /* the target as written */
+        if (sp.md) {
+            ts = sp.dest;
+            tz = sp.dest;
+            while (tz < sp.dest_end && *tz != '#')
+                tz++;
+            if (tz == ts || memchr(ts, ':', (size_t)(tz - ts)))
+                continue;                   /* #heading only, or a web address */
+        } else {
+            ts = sp.inner;
+            tz = sp.inner;
+            while (tz < sp.inner_end && *tz != '|' && *tz != '#')
+                tz++;
+            if (tz < sp.inner_end && *tz == '|' && tz > sp.inner && tz[-1] == '\\')
+                tz--;
+            while (ts < tz && isspace((unsigned char)*ts))
+                ts++;
+            while (tz > ts && isspace((unsigned char)tz[-1]))
+                tz--;
+            if (tz == ts)
+                continue;
+        }
+        char *t = sp.md ? links_span_target(&sp) : links_clean_target(ts, (size_t)(tz - ts));
+        if (!t)
+            continue;
+        char *shown;
+        long r = vault_resolve_link(v, n->rel, t, sp.md, &shown);
+        int dotted = is_dotted(t, strlen(t));
+        int has_slash = strchr(t, '/') != NULL;
+        int ext = (tz - ts > 3 && strncasecmp(tz - 3, ".md", 3) == 0) || sp.md;
+        free(t);
+
+        char *dest = NULL;                  /* the vault path it should point at */
+        int relative = 0;                   /* write it relative to the note */
+        if (i != idx && r == (long)idx) {
+            if (has_slash || moved->dup_title) {
+                dest = xstrdup(new_rel);
+                relative = dotted || shown != NULL;
+            }
+        } else if (i == idx && (dotted || sp.md) && shown && r != LINK_MISSING) {
+            dest = xstrdup(r == (long)idx ? new_rel : r >= 0 ? v->notes[r].rel : shown);
+            if (r < 0)
+                ext = 0;                    /* an attachment: its name is its path */
+            relative = 1;
+        }
+        free(shown);
+        if (!dest)
+            continue;
+
+        char *w = relative ? rel_path_from(i == idx ? new_rel : n->rel, dest) : xstrdup(dest);
+        if (relative && !sp.md && !is_dotted(w, strlen(w))) {
+            free(w);                        /* [[./Name]] is [[Name]] here: */
+            w = xstrdup(dest);              /* the vault path can't be mistaken */
+        }
+        free(dest);
+        Buf nb = {0};
+        if (sp.md)
+            md_encode(&nb, w, sp.angle);
+        else
+            buf_adds(&nb, w);
+        if (ext && r >= 0)
+            buf_adds(&nb, ".md");
+        free(w);
+        char *nw = buf_take(&nb);
+        size_t nl = strlen(nw);
+        if (nl != (size_t)(tz - ts) || memcmp(nw, ts, nl) != 0) {
+            buf_add(&b, copied, (size_t)(ts - copied));
+            buf_adds(&b, nw);
+            copied = tz;
+            changes++;
+        }
+        free(nw);
+    }
+    if (!changes) {
+        buf_free(&b);
+        return NULL;
+    }
+    buf_adds(&b, copied);
+    *count += changes;
+    return buf_take(&b);
+}
+
+int ops_move(const Vault *v, size_t idx, const char *folder, int dry_run,
+             RenameReport *rep, char *err, size_t errlen)
+{
+    memset(rep, 0, sizeof *rep);
+    rep->dry_run = dry_run;
+
+    while (*folder == ' ' || *folder == '/')
+        folder++;
+    size_t len = strlen(folder);
+    while (len && (folder[len - 1] == ' ' || folder[len - 1] == '/'))
+        len--;
+    for (size_t k = 0; k < len; k++) {      /* no ., .. or hidden folders */
+        if ((k == 0 || folder[k - 1] == '/') && folder[k] == '.') {
+            seterr(err, errlen, "invalid folder name");
+            return -1;
+        }
+        if ((unsigned char)folder[k] < 32 || (folder[k] == '/' && folder[k + 1] == '/')) {
+            seterr(err, errlen, "invalid folder name");
+            return -1;
+        }
+    }
+    const Note *old = &v->notes[idx];
+    size_t tl = strlen(old->title);
+    if (len + 1 + tl >= sizeof rep->new_rel) {
+        seterr(err, errlen, "the folder makes the path too long");
+        return -1;
+    }
+    size_t at = 0;                          /* fits: checked just above */
+    if (len) {
+        memcpy(rep->new_rel, folder, len);
+        rep->new_rel[len] = '/';
+        at = len + 1;
+    }
+    memcpy(rep->new_rel + at, old->title, tl + 1);
+    if (strcmp(rep->new_rel, old->rel) == 0) {
+        seterr(err, errlen, "%s is already in that folder", old->rel);
+        return -1;
+    }
+    for (size_t j = 0; j < v->count; j++)
+        if (j != idx && str_ieq(v->notes[j].rel, rep->new_rel)) {
+            seterr(err, errlen, "%s already exists", rep->new_rel);
+            return -1;
+        }
+    char *newpath = ops_note_path(v->root, rep->new_rel);
+    if (!str_ieq(rep->new_rel, old->rel) && access(newpath, F_OK) == 0) {
+        seterr(err, errlen, "%s already exists", newpath);
+        free(newpath);
+        return -1;
+    }
+
+    char **fresh = xmalloc((v->count + 1) * sizeof *fresh);
+    for (size_t i = 0; i < v->count; i++) {
+        size_t before = rep->links_changed;
+        fresh[i] = rewrite_for_move(v, idx, i, rep->new_rel, &rep->links_changed);
+        if (rep->links_changed != before)
+            rep->notes_changed++;
+    }
+    int rc = 0;
+    if (!dry_run)
+        rc = make_dirs(v->root, rep->new_rel, err, errlen);
+    if (!dry_run && rc == 0)
+        rc = apply_move(v, idx, fresh, rep->new_rel, newpath, "move", err, errlen);
+    for (size_t i = 0; i < v->count; i++)
+        free(fresh[i]);
+    free(fresh);
+    free(newpath);
     return rc;
 }
 

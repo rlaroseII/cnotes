@@ -5,6 +5,13 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 ## [Unreleased]
 
 ### Added
+- `cnotes move NOTE FOLDER` (and `:move` in the UI) moves a note into
+  another folder, made if need be (`/` is the top of the vault), and
+  rewrites links so they still reach it: links written with its folder,
+  relative links, and plain `[[Name]]` links when another note has the
+  same name. The note's own relative links are rewritten to reach the
+  same notes and attachments from its new folder. `--dry-run` and
+  `--json` as for `rename`.
 - The task list (`a`) changes tasks as well as ticking them off: `n` adds
   one (its words, then its due date) to today's daily note under
   `## Tasks`, in the template's empty `- [ ]` if there is one; `e` edits a
@@ -33,6 +40,9 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - The man page documents `cnotes sync`, `sync = on` and `CNOTES_SYNC_HOST`.
 
 ### Changed
+- `cnotes list` reads only the names of notes, not what is in them:
+  four times faster on a 30,000-note vault (0.53 s to 0.13 s), the same
+  output. `list --json` still reads them, for their tags and properties.
 - The tutorial teaches instead of only directing: each of its 235 steps
   says what the key or command is for, exactly what to type, and what to
   look for once it is done (where it was a bare "Press `k`."). The
@@ -47,6 +57,8 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   file" link format) resolve from the note's own folder, and renaming the
   note they point to rewrites them. Before, `[[../Alpha]]` showed as
   missing and a rename left it behind.
+  `[[./Alpha]]` is the Alpha in the note's own folder, where it was any
+  note named Alpha.
 - Note names match whether a character is stored composed or decomposed
   (é as one character or as e plus an accent, as macOS often names
   files): links, backlinks, search and the quick switcher. A generated
@@ -73,6 +85,9 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   conflict copies; it is "this-computer" now.
 
 ### Documentation
+- The README puts notes first: what cnotes does with your notes, then a
+  short pointer to the IT toolkit, which has its own section and command
+  list further down.
 - The guide, the man page and the tutorial's lesson on `$` say how to copy
   from the shell beside cnotes with the mouse: the terminal's selection
   crosses both tmux panes; `set -g mouse on` (and the guide's lines that

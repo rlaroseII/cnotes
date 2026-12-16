@@ -72,6 +72,18 @@ typedef struct {
 int ops_rename(const Vault *v, size_t idx, const char *new_name, int dry_run,
                RenameReport *rep, char *err, size_t errlen);
 
+/*
+ * Moves notes[idx] into `folder` (a vault path; "" or "/" is the top),
+ * keeping its name, made if need be. Links to it that name a folder, and
+ * plain [[Title]] links when another note has the same title, are
+ * rewritten to its new path; its own links written relative to its folder
+ * are rewritten to point at the same notes and files from the new one.
+ * All or nothing, under the same journal as ops_rename. Reload the vault
+ * afterwards. rep->new_rel gets where it went.
+ */
+int ops_move(const Vault *v, size_t idx, const char *folder, int dry_run,
+             RenameReport *rep, char *err, size_t errlen);
+
 typedef struct {
     size_t backlinks;       /* notes that link to it: those links will break */
     int permanent;          /* removed for good rather than moved to .trash */

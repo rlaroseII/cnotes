@@ -82,6 +82,7 @@ static const Cmd CMDS[] = {
     { "new",             C_CHANGE, 0, "a new note (no editor)" },
     { "daily",           C_CHANGE, 0, "today's note, made if need be (no editor)" },
     { "rename",          C_CHANGE, 0, "rename NOTE NEW, links follow" },
+    { "move",            C_CHANGE, 0, "move NOTE FOLDER, links follow" },
     { "delete",          C_CHANGE, 0, "move NOTE to the trash" },
     { "restore",         C_CHANGE, 0, "bring NOTE back from the trash" },
     { "done",            C_CHANGE, 0, "tick the task on NOTE:LINE" },

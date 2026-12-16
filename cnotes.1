@@ -128,6 +128,20 @@ folders,
 and table-escaped
 .BR \e| .
 .TP
+.BI move " note folder"
+Moves a note into
+.I folder
+(a path from the vault root, made if need be; an empty
+.I folder
+or
+.B /
+means the top of the vault) and rewrites links so they still reach it:
+path links, relative links, and links that were only unique because of
+its folder. Its own relative links are rewritten so they still reach
+the same notes and attachments.
+.B \-\-dry\-run
+prints what would change.
+.TP
 .BI delete " note"
 Deletes a note. By default it moves to the hidden
 .I .trash

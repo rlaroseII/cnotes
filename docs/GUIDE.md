@@ -989,6 +989,7 @@ cnotes properties                # every property, its type and how often used
 cnotes properties Groceries      # one note's properties and values
 cnotes check                     # broken links, and notes nothing links to
 cnotes rename Groceries "Shopping list"
+cnotes move Groceries Home       # into the Home folder; links follow
 cnotes delete "Call the plumber" # moves it to .trash
 cnotes tasks                     # open tasks, overdue and today's first
 cnotes done Chores 3             # tick off the task on line 3 of Chores

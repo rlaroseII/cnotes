@@ -50,6 +50,7 @@ static void usage(FILE *f)
           "  daily                     create today's daily note if needed, print path\n"
           "  new NAME [--template T]   create a note (or find it), print path\n"
           "  rename OLD NEW [--dry-run]  rename a note and rewrite links to it\n"
+          "  move NOTE FOLDER [--dry-run]  move a note to another folder and rewrite links\n"
           "  delete NOTE [--dry-run]   move a note to the vault's .trash folder\n"
           "  check                     broken links and orphan notes (exit 1 if broken)\n"
           "  tasks [--all]             open tasks (- [ ] lines), by due date; --all adds done\n"
@@ -195,9 +196,9 @@ static void jstrv(const StrVec *v)
 
 /* ------------------------------------------------------------------ util */
 
-static int open_vault(Vault *v, const char *root, const Settings *s)
+static int open_vault(Vault *v, const char *root, const Settings *s, int names)
 {
-    if (vault_load(v, root) != 0) {
+    if ((names ? vault_load_names(v, root) : vault_load(v, root)) != 0) {
         fprintf(stderr, "cnotes: cannot open vault '%s'\n", root);
         return -1;
     }
@@ -876,6 +877,35 @@ static int cmd_rename(const Ctx *c, const Vault *v)
     } else {
         printf("%s: %s -> %s (%zu link%s in %zu note%s)\n",
                c->dry ? "would rename" : "renamed", from, rep.new_rel,
+               rep.links_changed, rep.links_changed == 1 ? "" : "s",
+               rep.notes_changed, rep.notes_changed == 1 ? "" : "s");
+    }
+    free(from);
+    return rc ? 1 : 0;
+}
+
+static int cmd_move(const Ctx *c, const Vault *v)
+{
+    if (need_args(c, 2, "move") != 0)
+        return 2;
+    long i = need_note(v, c->argv[0]);
+    if (i < 0)
+        return 1;
+    char err[400] = "";
+    RenameReport rep;
+    char *from = xstrdup(v->notes[i].rel);
+    int rc = ops_move(v, (size_t)i, c->argv[1], c->dry, &rep, err, sizeof err);
+    if (rc != 0) {
+        fprintf(stderr, "cnotes: %s\n", err);
+    } else if (c->json) {
+        putchar('{');
+        jkey("from", 1); jstr(from);
+        jkey("to", 0);   jstr(rep.new_rel);
+        printf(",\"links_changed\":%zu,\"notes_changed\":%zu,\"dry_run\":%s}\n",
+               rep.links_changed, rep.notes_changed, c->dry ? "true" : "false");
+    } else {
+        printf("%s: %s -> %s (%zu link%s in %zu note%s)\n",
+               c->dry ? "would move" : "moved", from, rep.new_rel,
                rep.links_changed, rep.links_changed == 1 ? "" : "s",
                rep.notes_changed, rep.notes_changed == 1 ? "" : "s");
     }
@@ -2449,7 +2479,7 @@ static const struct {
     { "properties", cmd_properties }, { "rename-property", cmd_rename_property },
     { "trash", cmd_trash },       { "restore", cmd_restore },
     { "tags", cmd_tags },         { "daily", cmd_daily },
-    { "new", cmd_new },           { "rename", cmd_rename },
+    { "new", cmd_new },           { "rename", cmd_rename }, { "move", cmd_move },
     { "delete", cmd_delete },
     { "check", cmd_check },       { "dump", cmd_dump },
     { "tasks", cmd_tasks },       { "remind", cmd_remind },
@@ -3573,7 +3603,9 @@ int main(int argc, char **argv)
             stdout = safe_stream(1, stdout);
         stderr = safe_stream(2, stderr);
 #endif
-        if (open_vault(&v, root, &set) != 0) {
+        /* a plain list needs names only, not every note read and parsed */
+        int names = !strcmp(COMMANDS[cmd].name, "list") && !json && !xlsx_opt;
+        if (open_vault(&v, root, &set, names) != 0) {
             rc = 1;
         } else {
             const char *name = COMMANDS[cmd].name;

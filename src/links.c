@@ -28,18 +28,28 @@ char *links_clean_target(const char *s, size_t len)
         len--;
     if (len > 3 && strncmp(s + len - 3, ".md", 3) == 0)
         len -= 3;
+    int dot = 0;                            /* [[./Name]]: this folder's Name */
     for (;;) {
         if (len > 0 && s[0] == '/') {
             s++;
             len--;
         } else if (len >= 2 && s[0] == '.' && s[1] == '/') {
+            dot = 1;
             s += 2;
             len -= 2;
         } else {
             break;
         }
     }
-    return len ? xstrndup(s, len) : NULL;
+    if (!len)
+        return NULL;
+    if (!dot || (len >= 3 && !strncmp(s, "../", 3)))
+        return xstrndup(s, len);
+    char *out = xmalloc(len + 3);           /* kept, so it resolves from the */
+    memcpy(out, "./", 2);                   /* note's own folder */
+    memcpy(out + 2, s, len);
+    out[len + 2] = '\0';
+    return out;
 }
 
 void links_scan_init(LinkScan *s, const char *text)

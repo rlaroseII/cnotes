@@ -172,7 +172,7 @@ static void test_links(void)
     links_are("~~~md\n[[tilde]]\n```\n[[still in]]\n~~~\n[[out]]", "out");
     links_are("````\n```\n[[inner]]\n````\n[[out]]", "out");
     links_are("    ```\n[[indented 4 is not a fence]]", "indented 4 is not a fence");
-    links_are("![[embed.png]] [[./rel]] [[/abs]]", "embed.png,rel,abs");
+    links_are("![[embed.png]] [[./rel]] [[/abs]]", "embed.png,./rel,abs");
     links_are("[[a\nb]] [[ok]]", "ok");
     links_are("| [[Table Note\\|alias]] | [[img.png\\|200]] |", "Table Note,img.png");
     links_are("[[a\\b]]", "a\\b");          /* a backslash elsewhere stays */
@@ -1377,6 +1377,70 @@ static void test_markdown_links(void)
 
 /* Relative [[../wikilinks]], names in either Unicode form, links hidden in
  * comments or escaped, and the quick switcher ignoring accents. */
+static void test_move(void)
+{
+    char dir[] = "/tmp/cnotes-unit-XXXXXX";
+    if (!mkdtemp(dir)) {
+        CHECK(0, "mkdtemp");
+        return;
+    }
+    char cmd[600], path[600];
+    snprintf(cmd, sizeof cmd, "mkdir -p '%s/a' '%s/b' '%s/img' && echo x > '%s/img/p.png'",
+             dir, dir, dir, dir);
+    CHECK(system(cmd) == 0, "move: folders");
+    write_note(dir, "a/Target", "[[./Sib]] [s](Sib.md) ![](../img/p.png) [[../b/Sib]]\n");
+    write_note(dir, "a/Sib", "# Sib\n");
+    write_note(dir, "b/Sib", "# Other Sib\n");
+    write_note(dir, "Top", "[[Target]] [[a/Target|t]] [m](a/Target.md#H) [w](https://a/b)\n");
+    write_note(dir, "b/Rel", "[[../a/Target]] [r](../a/Target.md)\n");
+
+    Vault v;
+    CHECK(vault_load_names(&v, dir) == 0 && v.count == 5, "names-only load finds every note");
+    long t = vault_find_rel(&v, "a/Target");
+    CHECK(t >= 0 && v.notes[t].text && !*v.notes[t].text, "names-only load reads no text");
+    vault_free(&v);
+
+    CHECK(vault_load(&v, dir) == 0, "move: load");
+    CHECK(vault_resolve_link(&v, "b/Rel", "./Sib", 0, NULL) == vault_find_rel(&v, "b/Sib"),
+          "[[./Sib]] is the Sib in the note's own folder");
+    t = vault_find_rel(&v, "a/Target");
+    RenameReport rep;
+    char err[400] = "";
+    CHECK(ops_move(&v, (size_t)t, ".git", 1, &rep, err, sizeof err) == -1, "move: no hidden folder");
+    CHECK(ops_move(&v, (size_t)t, "a/", 1, &rep, err, sizeof err) == -1, "move: same folder");
+    long s = vault_find_rel(&v, "a/Sib");
+    CHECK(ops_move(&v, (size_t)s, "b", 1, &rep, err, sizeof err) == -1 && strstr(err, "exists"),
+          "move: not over another note");
+    CHECK(ops_move(&v, (size_t)t, "b", 1, &rep, err, sizeof err) == 0, "move: dry run");
+    snprintf(path, sizeof path, "%s/a/Target.md", dir);
+    CHECK(access(path, F_OK) == 0, "move: a dry run moves nothing");
+    CHECK(ops_move(&v, (size_t)t, "/c/d/", 0, &rep, err, sizeof err) == 0 &&
+          !strcmp(rep.new_rel, "c/d/Target"), "move: %s", err);
+    vault_free(&v);
+
+    struct { const char *note, *want; } want[] = {
+        { "c/d/Target", "[[../../a/Sib]] [s](../../a/Sib.md) ![](../../img/p.png) [[../../b/Sib]]\n" },
+        { "Top", "[[Target]] [[c/d/Target|t]] [m](c/d/Target.md#H) [w](https://a/b)\n" },
+        { "b/Rel", "[[../c/d/Target]] [r](../c/d/Target.md)\n" },
+    };
+    for (size_t i = 0; i < sizeof want / sizeof *want; i++) {
+        snprintf(path, sizeof path, "%s/%s.md", dir, want[i].note);
+        char *got = read_file(path);
+        CHECK(got && !strcmp(got, want[i].want), "move rewrites %s: %s", want[i].note,
+              got ? got : "(none)");
+        free(got);
+    }
+    CHECK(vault_load(&v, dir) == 0, "move: load again");
+    size_t broken = 0;
+    for (size_t i = 0; i < v.count; i++)
+        for (size_t k = 0; k < v.notes[i].links.len; k++)
+            broken += v.notes[i].link_idx[k] == LINK_MISSING;
+    CHECK(broken == 0, "move: no link broken (%zu)", broken);
+    vault_free(&v);
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+    CHECK(system(cmd) == 0, "cleanup");
+}
+
 static void test_review_fixes(void)
 {
     links_are("%%[[hidden]]%% [[shown]]", "shown");
@@ -3730,6 +3794,7 @@ int main(void)
     test_printout();
     test_spell();
     test_review_fixes();
+    test_move();
     printf("unit: %d passed, %d failed\n", passes, fails);
     return fails ? 1 : 0;
 }
