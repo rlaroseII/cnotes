@@ -53,6 +53,8 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   can be up to 500 characters (220).
 
 ### Fixed
+- In the tutorial, `Ctrl-T` then `s` on the last lesson (sync, when git
+  is not installed) did nothing; it now goes to the end of the tutorial.
 - Wikilinks that start with `./` or `../` (Obsidian's "Relative path to
   file" link format) resolve from the note's own folder, and renaming the
   note they point to rewrites them. Before, `[[../Alpha]]` showed as

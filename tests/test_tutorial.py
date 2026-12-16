@@ -762,8 +762,10 @@ if shutil.which("git"):
           tree)
     step("Enter", ["Enter"], "That is the tutorial")
 else:
+    step("lesson 40", ["Enter"], "Lesson 40/40: Your notes on every computer")
+    check("lesson 40 without git: says so", "needs git" in box(), box())
     keys("C-t", "s")
-    check("lesson 40 without git: skipped", says("That is the tutorial"), box())
+    check("  skipped", says("That is the tutorial"), box())
 if shutil.which("sqlite3") and shutil.which("pass") and shutil.which("git"):
     check("  every lesson ticked", "done ffffffffff" in open(progress).read(),
           open(progress).read())

@@ -2511,8 +2511,9 @@ static void test_inventory(void)
     }
 
     /* status: a port that listens, one that does not, a name that is not. The closed
-     * one is a port this test holds, bound but not listening: the kernel refuses it
-     * everywhere (port 1 can be filtered instead, by a firewall or WSL) */
+     * one is a free port this test found by binding to it and letting it go: the
+     * kernel refuses it everywhere (port 1 can be filtered instead, by a firewall or
+     * WSL, and macOS drops a connection to a port bound but not listening) */
     int ls = socket(AF_INET, SOCK_STREAM, 0), cs = socket(AF_INET, SOCK_STREAM, 0);
     struct sockaddr_in sa, ca;
     memset(&sa, 0, sizeof sa);
@@ -2523,6 +2524,8 @@ static void test_inventory(void)
     if (ls >= 0 && cs >= 0 && bind(ls, (struct sockaddr *)&sa, sizeof sa) == 0 && listen(ls, 4) == 0 &&
         getsockname(ls, (struct sockaddr *)&sa, &sl) == 0 && bind(cs, (struct sockaddr *)&ca, sizeof ca) == 0 &&
         getsockname(cs, (struct sockaddr *)&ca, &cl) == 0) {
+        close(cs);
+        cs = -1;
         Probe pr[4];
         memset(pr, 0, sizeof pr);
         snprintf(pr[0].host, sizeof pr[0].host, "127.0.0.1");
@@ -2534,7 +2537,8 @@ static void test_inventory(void)
         pr[3].port = 0;                     /* a serial console */
         inv_probe(pr, 4, 2000);
         CHECK(pr[0].state == PROBE_UP, "probe: listening is up (%d)", pr[0].state);
-        CHECK(pr[1].state == PROBE_CLOSED, "probe: refused is closed (%d)", pr[1].state);
+        CHECK(pr[1].state == PROBE_CLOSED, "probe: refused is closed (%d: %s)", pr[1].state,
+              pr[1].why);
         CHECK(pr[2].state == PROBE_NONAME, "probe: no such name (%d)", pr[2].state);
         CHECK(pr[3].state == PROBE_LOCAL && !strcmp(inv_probe_word(PROBE_LOCAL), "local"),
               "probe: a serial console is not checked");

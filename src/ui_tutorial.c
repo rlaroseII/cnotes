@@ -2903,10 +2903,18 @@ static void key_menu_t(App *a, int ch)
         break;
     case 's':                               /* skip: on to the next */
         T.menu = 0;
-        if (T.p.lesson + 1 < NL)
+        if (T.p.lesson + 1 < NL) {
             start_lesson(a, T.p.lesson + 1);
-        else
+        } else if (T.p.lesson < NL) {       /* the last: to the end, not done */
+            T.p.lesson = NL;
+            T.p.step = 0;
+            T.missing = 0;
+            T.said[0] = '\0';
+            env_start(ENV_NONE);            /* its practice servers stop */
+            save();
+        } else {
             go_on(a);
+        }
         break;
     case 'r':
         T.menu = 0;
