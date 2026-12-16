@@ -432,9 +432,16 @@ Other ways to write a link:
 | `[[Groceries#^milk]]` | the line in `Groceries` that ends with `^milk` | Groceries#^milk |
 | `[[#Monday]]` | the `## Monday` heading in this note | #Monday |
 | `[[recipes/Soup]]` | `Soup` in the `recipes` folder | recipes/Soup |
+| `[[../recipes/Soup]]` | `Soup` in the `recipes` folder beside this note's folder | ../recipes/Soup |
+| `[[./Soup]]` | the `Soup` in this note's own folder, not another one | ./Soup |
 
 Inside a Markdown table, write the `|` as `\|` so it doesn't end the table
 cell: `[[Groceries\|shopping list]]`. cnotes understands both forms.
+
+A link inside a comment (`%%[[Draft]]%%`, or `<!-- -->`), inside `code`, or
+written `\[[Draft]]` is not a link, so `check` doesn't call it broken.
+Names match without their accents in the quick switcher: `cafe` finds
+`Café`.
 
 **Markdown links work too.** Obsidian can write links the standard Markdown
 way instead (Settings → Files and links → "Use [[Wikilinks]]" off), and
