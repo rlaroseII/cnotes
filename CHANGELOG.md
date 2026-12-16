@@ -44,6 +44,12 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   computer", and the space cut the name short in the next merge's
   conflict copies; it is "this-computer" now.
 
+### Documentation
+- The guide, the man page and the tutorial's lesson on `$` say how to copy
+  from the shell beside cnotes with the mouse: the terminal's selection
+  crosses both tmux panes; `set -g mouse on` (and the guide's lines that
+  send tmux's selection to the clipboard) keep it to one, `Ctrl-b z` until then.
+
 ## [1.2.0] - 2026-12-10
 
 Course packs, and the same notes everywhere: `cnotes course` runs

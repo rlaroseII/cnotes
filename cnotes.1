@@ -1326,6 +1326,16 @@ its window closes once it has been shown and left.
 A shell beside cnotes, in the vault's folder (a tmux pane; outside tmux,
 cnotes moves into tmux first, as with
 .BR C ).
+In a shell pane the terminal selects with the mouse across both panes;
+with
+.B set -g mouse on
+in
+.I ~/.tmux.conf
+tmux selects within the pane instead (the guide's
+.I Reading and copying
+section has the lines that copy that selection to the clipboard), and
+.B Ctrl-b z
+makes one pane fill the window meanwhile.
 .TP
 .B F
 SFTP: in the cnotes beside a session, opens

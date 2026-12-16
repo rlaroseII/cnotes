@@ -319,6 +319,28 @@ open it, and use the wheel to scroll whatever is under the pointer.
 
 Your terminal's own selection is still there: hold **Shift** while you drag,
 and Shift+right-click opens the terminal's menu.
+
+**Beside a shell.** When a shell shares the window (`$`, or a session's
+terminal), the two sides are tmux panes. On the cnotes side the mouse works
+as above. On the shell side the terminal does the selecting, and it knows
+nothing of panes: a drag takes whole rows, across both sides. Give tmux the
+mouse and a drag stays inside its own side, copied when you let go. Make
+`~/.tmux.conf` read:
+
+```
+set -g mouse on
+set -g set-clipboard on
+bind -T copy-mode    MouseDragEnd1Pane send -X copy-pipe-and-cancel 'if command -v wl-copy >/dev/null; then wl-copy; elif command -v xclip >/dev/null; then xclip -selection clipboard; else clip.exe; fi'
+bind -T copy-mode-vi MouseDragEnd1Pane send -X copy-pipe-and-cancel 'if command -v wl-copy >/dev/null; then wl-copy; elif command -v xclip >/dev/null; then xclip -selection clipboard; else clip.exe; fi'
+```
+
+then run `tmux source-file ~/.tmux.conf` (or start tmux again).
+`tmux show -g mouse` says whether it is on. The copy goes to `wl-copy`,
+`xclip` or, under WSL, Windows' `clip.exe`, whichever is there. With it, the
+wheel scrolls the shell's history, and Shift-drag still gives you the
+terminal's selection. Without it, `Ctrl-b z` makes the shell's side fill the
+window for a moment, so a drag takes only its text; `Ctrl-b z` again to come
+back.
 If you prefer the terminal to have the mouse all the time, set `mouse = off`
 ([section 12](#12-settings)).
 
@@ -1601,10 +1623,12 @@ a script you're writing up, anything. `exit` closes it.
 
 tmux keys you will want: `Ctrl-b` then an arrow moves between the two sides,
 and `Ctrl-b z` makes one side fill the window (again to go back). For the
-mouse, put `set -g mouse on` in `~/.tmux.conf`: then a click moves between the
-sides, the wheel scrolls back through the SSH output, and dragging in cnotes
-selects and copies as usual. Without it, move to the cnotes side first
-(`Ctrl-b` and an arrow) before using the mouse there. When you
+mouse, give tmux the mouse ([Reading and copying](#reading-and-copying-without-opening-the-editor)
+has the lines for `~/.tmux.conf`): then a click moves between the sides, the
+wheel scrolls back through the SSH output, dragging on the SSH side selects
+only its text and copies it, and dragging in cnotes selects and copies as
+usual. Without it, the terminal selects across both sides; move to the
+cnotes side first (`Ctrl-b` and an arrow) before using the mouse there. When you
 log out, the SSH side closes and your notes stay; `q` closes them. While
 ssh connects, its side says "Connecting to web01..."; a server that doesn't
 answer at all (often a firewall) makes ssh give up after 15 seconds, unless

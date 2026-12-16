@@ -641,8 +641,10 @@ static const Step L12[] = {
       x_shell, 1, NULL, 0, "$" },
     { "The window is split: notes on the left, a shell on the right. `Ctrl-b`, then "
       "`\xE2\x86\x90` or `\xE2\x86\x92`, moves between the sides (press `Ctrl-b`, let go, "
-      "then the arrow). Typing `exit` in the shell closes it. Come back to the notes side "
-      "and press `Enter`.", NULL, 0, NULL, 0, NULL },
+      "then the arrow). Typing `exit` in the shell closes it. To copy from the shell side "
+      "with the mouse, tmux needs the mouse: the guide's Reading and copying section has "
+      "the lines for ~/.tmux.conf (until then, `Ctrl-b` then `z` makes a side fill the "
+      "window). Come back to the notes side and press `Enter`.", NULL, 0, NULL, 0, NULL },
 };
 
 static const Step L13[] = {
