@@ -261,8 +261,10 @@ step("Enter", ["Enter"], "Lesson done")
 step("lesson 10", ["Enter"], "Lesson 10/40: Tasks")
 step("Enter", ["Enter"], "a lists every open task")
 step("a", ["a"], "Put the bar on garlic")
-step("j, x ticks garlic (the second task now)", ["j", "x"], "(or q) to close the list")
+step("j, x ticks garlic (the second task now)", ["j", "x"], "adds a task from the list")
 check("  ticked in Groceries", "- [x] garlic" in (read("Groceries.md") or ""), read("Groceries.md"))
+step("n adds one", ["n", ("Call the plumber",), "Enter", ("tomorrow",), "Enter"], "(or q) to close the list")
+check("  in today's daily note", "Call the plumber" in screen(), screen()[-800:])
 step("Esc", ["Escape"], "Lesson done")
 
 # --- lesson 11: templates ------------------------------------------------------------

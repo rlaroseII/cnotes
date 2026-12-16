@@ -113,6 +113,15 @@ static int in_list(const App *a)
     return normal(a) && a->focus == FOCUS_LIST && !a->zoom;
 }
 
+/* a note in the vault has this text (the vault as cnotes last loaded it) */
+static int vault_has(const App *a, const char *text)
+{
+    for (size_t i = 0; i < a->vault.count; i++)
+        if (a->vault.notes[i].text && strstr(a->vault.notes[i].text, text))
+            return 1;
+    return 0;
+}
+
 #define KEY_STEP(name, cond)                                        \
     static int name(const App *a, int ch) { (void)a; (void)ch; return cond; }
 
@@ -185,6 +194,7 @@ KEY_STEP(d_daily,    normal(a) && is_key(ch, "d"))
 /* 8. Tasks */
 KEY_STEP(t_agenda,   a->mode == MODE_AGENDA)
 KEY_STEP(t_ticked,   file_has(a, "Groceries.md", "- [x] garlic"))
+KEY_STEP(t_added,    a->mode == MODE_AGENDA && vault_has(a, "- [ ] Call the plumber [due:: "))
 
 /* 9. Templates */
 KEY_STEP(tp_pick,    a->mode == MODE_PICK)
@@ -575,7 +585,12 @@ static const Step L8[] = {
       "Groceries) and press `x`: it is ticked, the line in Groceries becomes - [x], and it "
       "drops off the list of open ones.", t_ticked, 0, NULL,
       0, NULL },
-    { "Press `Esc` (or `q`) to close the list.", m_normal, 0, NULL, 0, NULL },
+    { "`n` adds a task from the list, without opening a note. Press `n`, type `Call the "
+      "plumber` and press `Enter`; then type `tomorrow` for when it is due and press "
+      "`Enter`. It goes into today's daily note, under ## Tasks.", t_added, 0, NULL, 0, "n" },
+    { "There it is, due tomorrow. With the bar on a task, `e` edits its words, `d` its due "
+      "date (`+3`, `fri`, `12-24`, or nothing for none), and `Del` deletes it after asking. "
+      "Press `Esc` (or `q`) to close the list.", m_normal, 0, NULL, 0, NULL },
 };
 
 static const char *const R9[] = { "Today's plan.md", "templates/Today's plan.md",

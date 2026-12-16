@@ -522,3 +522,156 @@ int tasks_complete(const Vault *v, const Task *t, int today, int *next,
     free(disk);
     return rc;
 }
+
+/* --- adding, editing, deleting ---------------------------------------------------------------- */
+
+int tasks_parse_due(const char *s, int today)
+{
+    while (*s == ' ')
+        s++;
+    char w[32];
+    size_t n = strlen(s);
+    while (n && s[n - 1] == ' ')
+        n--;
+    if (n >= sizeof w)
+        return -1;
+    for (size_t i = 0; i < n; i++)
+        w[i] = (char)tolower((unsigned char)s[i]);
+    w[n] = '\0';
+    if (!n || !strcmp(w, "none") || !strcmp(w, "-"))
+        return 0;
+    if (!strcmp(w, "today"))
+        return today;
+    if (!strcmp(w, "tomorrow"))
+        return ymd_add_days(today, 1);
+    if (w[0] == '+' && n > 1 && n < 6) {
+        for (size_t i = 1; i < n; i++)
+            if (!isdigit((unsigned char)w[i]))
+                return -1;
+        return ymd_add_days(today, atoi(w + 1));
+    }
+    static const char *days[] = { "sun", "mon", "tue", "wed", "thu", "fri", "sat" };
+    for (int d = 0; d < 7; d++)
+        if (n >= 3 && !strncmp(w, days[d], 3)) {
+            struct tm tm;
+            time_t t = tasks_local_time(today, 12 * 60);
+            localtime_r(&t, &tm);
+            int ahead = (d - tm.tm_wday + 7) % 7;
+            return ymd_add_days(today, ahead ? ahead : 7);
+        }
+    if (n == 10) {
+        int d = parse_date(w);
+        return d ? d : -1;
+    }
+    if (n == 5 && w[2] == '-') {                /* MM-DD: this year, or next if it has passed */
+        char full[48];
+        snprintf(full, sizeof full, "%04d-%.5s", today / 10000, w);
+        int d = parse_date(full);
+        if (!d)
+            return -1;
+        if (d < today) {
+            snprintf(full, sizeof full, "%04d-%.5s", today / 10000 + 1, w);
+            d = parse_date(full);
+        }
+        return d ? d : -1;
+    }
+    return -1;
+}
+
+void tasks_new_line(Buf *out, const char *text, int due)
+{
+    buf_adds(out, "- [ ] ");
+    buf_adds(out, text);
+    if (due > 0) {
+        char d[16];
+        tasks_fmt_date(due, d);
+        buf_adds(out, " [due:: ");
+        buf_adds(out, d);
+        buf_adds(out, "]");
+    }
+}
+
+/* The note's text as on disk, if it is still what the vault loaded. */
+static char *unchanged(const Vault *v, const Task *t, char *err, size_t errlen)
+{
+    const Note *n = &v->notes[t->note];
+    char *disk = read_file(n->path);
+    if (!disk) {
+        snprintf(err, errlen, "cannot read %s", n->path);
+        return NULL;
+    }
+    if (strcmp(disk, n->text) != 0 || t->line_end > strlen(disk) || t->off + 1 >= t->line_end ||
+        disk[t->off + 1] != ']') {
+        snprintf(err, errlen, "%s changed since it was loaded; reload and try again", n->title);
+        free(disk);
+        return NULL;
+    }
+    return disk;
+}
+
+static int splice(const Vault *v, const Task *t, char *disk, size_t from, size_t to, const char *with,
+                  char *err, size_t errlen)
+{
+    Buf b = {0};
+    buf_add(&b, disk, from);
+    buf_adds(&b, with);
+    buf_adds(&b, disk + to);
+    int rc = write_file_atomic(v->notes[t->note].path, b.s, b.len);
+    if (rc != 0)
+        snprintf(err, errlen, "could not write %s", v->notes[t->note].path);
+    buf_free(&b);
+    free(disk);
+    return rc;
+}
+
+int tasks_edit(const Vault *v, const Task *t, const char *text, int due, char *err, size_t errlen)
+{
+    char *disk = unchanged(v, t, err, errlen);
+    if (!disk)
+        return -1;
+    const char *ls = disk + t->line_off, *le = disk + t->line_end;
+    int emoji_due = 0, emoji_rep = 0;
+    for (const char *p = ls; p + 4 <= le; p++) {
+        emoji_due |= !memcmp(p, CALENDAR, 4);
+        emoji_rep |= !memcmp(p, REPEAT, 4);
+    }
+    Buf b = {0};
+    buf_add(&b, ls, t->off + 2 - t->line_off);  /* indent, marker, [status] */
+    buf_adds(&b, " ");
+    buf_adds(&b, text);
+    if (due > 0) {
+        char d[16];
+        tasks_fmt_date(due, d);
+        buf_adds(&b, emoji_due ? " " CALENDAR " " : " [due:: ");
+        buf_adds(&b, d);
+        if (!emoji_due)
+            buf_adds(&b, "]");
+    }
+    if (t->remind >= 0) {
+        char hm[8];
+        tasks_fmt_time(t->remind, hm);
+        buf_adds(&b, " [remind:: ");
+        buf_adds(&b, hm);
+        buf_adds(&b, "]");
+    }
+    if (t->repeat) {
+        buf_adds(&b, emoji_rep ? " " REPEAT " " : " [repeat:: ");
+        buf_adds(&b, t->repeat);
+        if (!emoji_rep)
+            buf_adds(&b, "]");
+    }
+    int rc = splice(v, t, disk, t->line_off, t->line_end, b.s, err, errlen);
+    buf_free(&b);
+    return rc;
+}
+
+int tasks_delete(const Vault *v, const Task *t, char *err, size_t errlen)
+{
+    char *disk = unchanged(v, t, err, errlen);
+    if (!disk)
+        return -1;
+    size_t to = t->line_end;
+    if (disk[to] == '\n')
+        to++;
+    return splice(v, t, disk, t->line_off, to, "", err, errlen);
+}

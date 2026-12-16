@@ -56,7 +56,8 @@ static const char *const HELP[] = {
     "  e                edit in your editor",
     "  n, N             new note, new note from a template",
     "  d                today's daily note",
-    "  a                tasks: overdue, today, upcoming; x ticks one off",
+    "  a                tasks: overdue, today, upcoming; x ticks one off, n adds one,",
+    "                   e edits, d due date, Del deletes",
     "                   (a repeating task then comes back with its next date)",
     "  R                rename and update links to it",
     "  D                delete (moves it to the vault's .trash folder)",
@@ -731,14 +732,20 @@ static void draw_agenda(const App *a, int rows, int cols)
     char title[80];
     snprintf(title, sizeof title, " Tasks (%zu open) ", a->agenda.len);
     draw_box(y, x, h, w, title);
-    int shown = h - 3;
-    attron(A_DIM);
-    put(y + h - 2, x + 2, w - 4, "j/k move  x done  Enter open the note  Esc close");
-    attroff(A_DIM);
+    int asking = a->mode == MODE_TASKIN || a->mode == MODE_TASKDEL;
+    int shown = h - (asking ? 6 : 3);
+    if (!asking) {
+        attron(A_DIM);
+        put(y + h - 2, x + 2, w - 4, a->agenda.len
+            ? "j/k move  x done  n new  e edit  d due date  Del delete  Enter open the note  Esc close"
+            : "n new task  Esc close");
+        attroff(A_DIM);
+    }
     if (a->agenda.len == 0) {
-        put(y + 2, x + 3, w - 6, "No open tasks. A task is a line like:");
+        put(y + 2, x + 3, w - 6, "No open tasks. n adds one (to today's daily note, under ## Tasks).");
+        put(y + 4, x + 3, w - 6, "Or write one in any note: a task is a line like");
         attron(COLOR_PAIR(CP_CODE));
-        put(y + 4, x + 5, w - 8, "- [ ] Call the plumber [due:: 2026-12-01]");
+        put(y + 6, x + 5, w - 8, "- [ ] Call the plumber [due:: 2026-12-01]");
         attroff(COLOR_PAIR(CP_CODE));
         return;
     }
@@ -896,6 +903,72 @@ static void draw_text_pane(App *a, const IdxVec *hits, int y0, int x0, int w, in
         if (r >= a->pscroll && r < a->pscroll + (size_t)h)
             mvchgat(y0 + (int)(r - a->pscroll), x0, w, a->selecting ? A_REVERSE : A_REVERSE | A_DIM,
                     0, NULL);
+}
+
+/* The task list's question, at the foot of its box: a field (new task, its
+ * words, its due date) or the delete question. */
+static void draw_task_ask(App *a, int rows, int cols, int *cy, int *cx)
+{
+    int w = cols - 4 < 96 ? cols - 4 : 96;
+    int h = rows - 4;
+    int y = 1, x = (cols - w) / 2, fy = y + h - 4;
+    mvhline(fy - 1, x + 1, ACS_HLINE, w - 2);
+    for (int r = fy; r < y + h - 1; r++)
+        mvprintw(r, x + 1, "%*s", w - 2, "");
+    if (a->mode == MODE_TASKDEL) {
+        const Task *t = a->agsel < a->agenda.len ? &a->agenda.items[a->agsel] : NULL;
+        Buf q = {0};
+        buf_adds(&q, "Delete the task \"");
+        buf_adds(&q, t ? t->text : "");
+        buf_adds(&q, "\" from its note?");
+        attron(COLOR_PAIR(CP_MISSING) | A_BOLD);
+        put(fy, x + 3, w - 6, q.s);
+        attroff(COLOR_PAIR(CP_MISSING) | A_BOLD);
+        buf_free(&q);
+        attron(A_DIM);
+        put(y + h - 2, x + 3, w - 6, "y  delete        any other key  keep it");
+        attroff(A_DIM);
+        return;
+    }
+    static const char *label[] = { "", "New task: ", "Due: ", "Task: ", "Due: " };
+    const char *lab = label[a->taskq >= 1 && a->taskq <= 4 ? a->taskq : 0];
+    int lw = ulen(lab);
+    put(fy, x + 3, lw, lab);
+    int fw = w - 6 - lw;
+    if (fw < 2)
+        return;
+    const char *s = a->input;
+    size_t pos = input_cursor(a);
+    int cells = cells_n(s, pos);
+    while (cells > fw - 1 && *s) {
+        int c;
+        s += char_cells(s, &c);
+        cells -= c;
+    }
+    attron(A_REVERSE);
+    mvprintw(fy, x + 3 + lw, "%*s", fw, "");
+    put(fy, x + 3 + lw, fw, s);
+    attroff(A_REVERSE);
+    a->fld_y = fy;
+    a->fld_x = x + 3 + lw;
+    a->fld_from = (size_t)(s - a->input);
+    const char *info = a->taskq == TQ_NEW_TEXT ? "What to do. It goes into today's daily note, under ## Tasks."
+                     : a->taskq == TQ_EDIT_TEXT ? "Its words; the due date, reminder and repeat stay."
+                     : "today, tomorrow, +3 (days), fri, 12-24 or 2026-12-24; empty for none";
+    if (a->taskq == TQ_NEW_DUE) {
+        static char buf[400];
+        snprintf(buf, sizeof buf, "For \"%s\": %s", a->tasknew, info);
+        info = buf;
+    }
+    attron(COLOR_PAIR(CP_LINK));
+    put(fy + 1, x + 3, w - 6, info);
+    attroff(COLOR_PAIR(CP_LINK));
+    attron(A_DIM);
+    put(y + h - 2, x + 3, w - 6, a->taskq == TQ_NEW_TEXT ? "Enter  next: the due date        Esc  cancel"
+                                                        : "Enter  save        Esc  cancel");
+    attroff(A_DIM);
+    *cy = fy;
+    *cx = x + 3 + lw + cells;
 }
 
 /* Centred box with a one-line text field, for new note and rename. Puts the
@@ -1226,6 +1299,17 @@ static void status_text(const App *a, char *bar, size_t n)
     case MODE_RENAME:
         snprintf(bar, n, " Rename: edit the name  Enter rename  Esc cancel");
         return;
+    case MODE_TASKIN:
+        if (a->msg[0])
+            snprintf(bar, n, " %s", a->msg);
+        else
+            snprintf(bar, n, " %s  Enter %s  Esc cancel", a->taskq == TQ_NEW_TEXT ? "New task: type what to do"
+                     : a->taskq == TQ_EDIT_TEXT ? "Edit the task" : "Due date",
+                     a->taskq == TQ_NEW_TEXT ? "next" : "save");
+        return;
+    case MODE_TASKDEL:
+        snprintf(bar, n, " Delete the task? y deletes, any other key keeps it");
+        return;
     case MODE_PICK:
         snprintf(bar, n, " Template: j/k move  Enter choose  Esc cancel");
         return;
@@ -1348,6 +1432,10 @@ static void draw_overlay(App *a, const char *bar, int rows, int cols, int *cy, i
     case MODE_SWITCH: draw_switch(a, rows, cols, cy, cx); break;
     case MODE_HELP:   draw_help(a, rows, cols); break;
     case MODE_AGENDA: draw_agenda(a, rows, cols); break;
+    case MODE_TASKIN: case MODE_TASKDEL:
+        draw_agenda(a, rows, cols);
+        draw_task_ask(a, rows, cols, cy, cx);
+        break;
     case MODE_DELETE: draw_delete(a, rows, cols); break;
     case MODE_RUN: case MODE_RUNBOOK: draw_run(a, rows, cols); break;
     case MODE_MENU:   draw_menu(a, rows, cols); break;

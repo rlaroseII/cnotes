@@ -545,6 +545,127 @@ void tick_task(App *a)
 }
 
 
+/* the task at (note rel, line) after a reload, as the list's selection */
+static void agenda_select(App *a, const char *rel, size_t line, const char *text)
+{
+    for (size_t i = 0; i < a->agenda.len; i++) {
+        const Task *t = &a->agenda.items[i];
+        if (!strcmp(a->vault.notes[t->note].rel, rel) && (t->line == line || (text && !strcmp(t->text, text)))) {
+            a->agsel = i;
+            return;
+        }
+    }
+}
+
+void task_prompt(App *a, int q)
+{
+    const Task *t = a->agsel < a->agenda.len ? &a->agenda.items[a->agsel] : NULL;
+    if ((q == TQ_EDIT_TEXT || q == TQ_EDIT_DUE) && !t)
+        return;
+    a->taskq = q;
+    a->iback = 0;
+    a->input[0] = '\0';
+    if (q == TQ_EDIT_TEXT)
+        snprintf(a->input, sizeof a->input, "%s", t->text);
+    else if (q == TQ_EDIT_DUE && t->due)
+        tasks_fmt_date(t->due, a->input);
+    if (q == TQ_NEW_TEXT)
+        a->tasknew[0] = '\0';
+    a->mode = MODE_TASKIN;
+}
+
+void task_prompt_done(App *a, int r)
+{
+    a->mode = MODE_AGENDA;
+    int q = a->taskq;
+    a->taskq = 0;
+    if (r != 1)
+        return;
+    const char *in = a->input + strspn(a->input, " ");
+    int today = tasks_today(cn_now()), due = 0;
+    if (q == TQ_NEW_DUE || q == TQ_EDIT_DUE) {
+        due = tasks_parse_due(in, today);
+        if (due < 0) {                      /* asked again, with what was typed */
+            snprintf(a->msg, sizeof a->msg, "'%s' is not a date: today, tomorrow, +3, fri, 12-24, "
+                     "2026-12-24, or empty for none", in);
+            a->taskq = q;
+            a->mode = MODE_TASKIN;
+            return;
+        }
+    }
+    char err[400] = "";
+    if (q == TQ_NEW_TEXT) {
+        if (!*in)
+            return;
+        snprintf(a->tasknew, sizeof a->tasknew, "%s", in);
+        a->input[0] = '\0';
+        a->iback = 0;
+        a->taskq = TQ_NEW_DUE;
+        a->mode = MODE_TASKIN;
+        return;
+    }
+    if (q == TQ_NEW_DUE) {
+        Buf line = {0};
+        tasks_new_line(&line, a->tasknew, due);
+        char rel[512];
+        if (ops_add_task(&a->vault, a->set, cn_now(), line.s, rel, sizeof rel, err, sizeof err) != 0) {
+            snprintf(a->msg, sizeof a->msg, "%s", err);
+        } else {
+            reload(a, NULL);
+            agenda_load(a);
+            agenda_select(a, rel, 0, a->tasknew);
+            snprintf(a->msg, sizeof a->msg, "added to %s: %s", rel, a->tasknew);
+        }
+        buf_free(&line);
+        return;
+    }
+    if (a->agsel >= a->agenda.len)
+        return;
+    const Task *t = &a->agenda.items[a->agsel];
+    if (q == TQ_EDIT_TEXT && !*in) {
+        snprintf(a->msg, sizeof a->msg, "a task needs words; Del removes one");
+        return;
+    }
+    char *rel = xstrdup(a->vault.notes[t->note].rel);
+    size_t line = t->line;
+    char *words = xstrdup(q == TQ_EDIT_TEXT ? in : t->text);
+    if (tasks_edit(&a->vault, t, words, q == TQ_EDIT_DUE ? due : t->due, err, sizeof err) != 0) {
+        snprintf(a->msg, sizeof a->msg, "%s", err);
+    } else {
+        reload(a, NULL);
+        agenda_load(a);
+        agenda_select(a, rel, line, NULL);
+        if (q == TQ_EDIT_DUE && due) {
+            char d[16];
+            tasks_fmt_date(due, d);
+            snprintf(a->msg, sizeof a->msg, "due %s: %s", d, words);
+        } else if (q == TQ_EDIT_DUE) {
+            snprintf(a->msg, sizeof a->msg, "no due date now: %s", words);
+        } else {
+            snprintf(a->msg, sizeof a->msg, "changed in %s", rel);
+        }
+    }
+    free(words);
+    free(rel);
+}
+
+void task_delete(App *a)
+{
+    if (a->agsel >= a->agenda.len)
+        return;
+    const Task *t = &a->agenda.items[a->agsel];
+    char err[400] = "", *text = xstrdup(t->text), *rel = xstrdup(a->vault.notes[t->note].rel);
+    if (tasks_delete(&a->vault, t, err, sizeof err) != 0) {
+        snprintf(a->msg, sizeof a->msg, "%s", err);
+    } else {
+        reload(a, NULL);
+        agenda_load(a);
+        snprintf(a->msg, sizeof a->msg, "deleted from %s: %s", rel, text);
+    }
+    free(text);
+    free(rel);
+}
+
 /* Puts text on the system clipboard: a program for it (clip.c), else the
  * terminal's OSC 52. Sets *via to what was used; returns 0 if a program
  * took it, 1 if the terminal was asked, -1 if the clipboard setting failed. */

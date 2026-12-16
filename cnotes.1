@@ -1173,6 +1173,21 @@ Clear the search or close the tag pane.
 Task list: overdue, today's, upcoming and undated open tasks.
 .B x
 ticks the selected one off, Enter opens its note.
+.B n
+adds a task (its words, then its due date) to today's daily note under
+.BR "## Tasks" ,
+in place of an empty
+.B "- [ ]"
+there if the template left one;
+.B e
+edits the selected task's words (its due date, reminder and repeat stay);
+.B d
+changes its due date (empty: none);
+.BR Del " or " X
+deletes its line, after
+.BR y .
+A due date is
+.BR today ", " tomorrow ", " +N " (days), a weekday (" fri "), " MM-DD " or " YYYY-MM-DD .
 .TP
 .BR \(-> " (or " l )
 Moves into the preview. A bar marks the current line; the arrow keys move it

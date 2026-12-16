@@ -32,7 +32,10 @@ enum { FOCUS_LIST, FOCUS_PREVIEW, FOCUS_BACK, FOCUS_LINKS, FOCUS_COUNT };
 #define KEY_PASTE_END   (KEY_MAX + 2)
 
 enum { MODE_NORMAL, MODE_SEARCH, MODE_NEW, MODE_RENAME, MODE_PICK, MODE_SWITCH,
-       MODE_HELP, MODE_DELETE, MODE_AGENDA, MODE_GOTO, MODE_RUN, MODE_MENU, MODE_RUNBOOK };
+       MODE_HELP, MODE_DELETE, MODE_AGENDA, MODE_GOTO, MODE_RUN, MODE_MENU, MODE_RUNBOOK,
+       MODE_TASKIN, MODE_TASKDEL };
+/* what the task list's prompt is asking (MODE_TASKIN) */
+enum { TQ_NEW_TEXT = 1, TQ_NEW_DUE, TQ_EDIT_TEXT, TQ_EDIT_DUE };
 
 /* A choice in the right-click menu: what it says, and the key it presses. */
 typedef struct {
@@ -159,6 +162,8 @@ typedef struct {
     size_t delback;         /* how many notes link to it */
     TaskVec agenda;         /* open tasks, while the task list is open */
     size_t agsel;
+    int taskq;              /* the task list's prompt: TQ_* */
+    char tasknew[256];      /* a new task's words, while its due date is asked */
     size_t swsel;
     int focus, mode;
     char query[256];        /* active search filter */
@@ -323,6 +328,9 @@ void switch_refresh(App *a);
 void agenda_load(App *a);
 void due_summary(App *a, char *out, size_t n);
 void tick_task(App *a);
+void task_prompt(App *a, int q);            /* n, e, d in the task list */
+void task_prompt_done(App *a, int r);       /* Enter (1) or Esc (-1) in it */
+void task_delete(App *a);
 int copy_text(const App *a, const char *s, const char **via);
 const char *clip_hint(void);
 void link_mention(App *a);

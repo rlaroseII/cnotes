@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "datefmt.h"
+#include "worklog.h"
 #include "json.h"
 #include "links.h"
 
@@ -1094,4 +1095,25 @@ int ops_trash_purge(const char *root, const char *trash_rel, char *err, size_t e
         fsync_dir(path), prune_trash_dirs(root, trash_rel);
     free(path);
     return rc ? -1 : 0;
+}
+
+int ops_add_task(const Vault *v, const Settings *s, time_t now, const char *line,
+                 char *rel_out, size_t rel_len, char *err, size_t errlen)
+{
+    int created;
+    char warn[400] = "";
+    if (ops_daily_note(v, s, now, rel_out, rel_len, &created, warn, sizeof warn) != 0) {
+        seterr(err, errlen, "%s", warn);
+        return -1;
+    }
+    char *path = ops_note_path(v->root, rel_out);
+    char *text = read_file(path);
+    char *with = wl_add_item(text ? text : "", "Tasks", line);
+    int rc = write_file_atomic(path, with, strlen(with));
+    if (rc != 0)
+        seterr(err, errlen, "cannot write %s.md", rel_out);
+    free(with);
+    free(text);
+    free(path);
+    return rc;
 }

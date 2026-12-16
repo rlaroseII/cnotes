@@ -695,6 +695,25 @@ without a date. `j`/`k` move, `x` ticks a task off (it becomes `- [x]` in the
 note), `Enter` opens the note it is in, `Esc` closes the list. When you open
 cnotes and something is due, the bottom line says so.
 
+**Add and change tasks from the list**, without opening a note:
+
+- `n` adds one: type what to do and press `Enter`, then when it is due and
+  `Enter` again (or `Enter` alone for no date). It goes into today's daily
+  note, under `## Tasks`: in place of an empty `- [ ]` if the daily template
+  left one there, else after the tasks already in that section; the daily
+  note and the heading are made if they aren't there yet.
+- `e` edits the words of the task under the bar. Its due date, reminder and
+  repeat rule stay as they are.
+- `d` changes its due date; an empty one removes it.
+- `Del` (or `X`) deletes the task's line from its note, after you press `y`.
+
+A due date can be typed as `today`, `tomorrow`, `+3` (three days from
+today), a weekday (`fri`: the next Friday, never today), `12-24` (this year,
+or next if that date has passed) or `2026-12-24`. cnotes writes it as
+`[due:: 2026-12-24]`; a task written with `📅` keeps the `📅`. A note
+changed on disk since cnotes read it is not touched: cnotes says so, and the
+next try works on the new version.
+
 From the command line, `cnotes tasks` prints the same list.
 
 ### Things that repeat
@@ -1835,7 +1854,7 @@ what you expected, and what happened.
 | `n` | new note (`folder/Name` makes the folder; `Tab` completes folders) |
 | `N` | new note from a template |
 | `d` | today's daily note |
-| `a` | tasks; `x` ticks one off |
+| `a` | tasks; `x` ticks one off, `n` adds one, `e` edits, `d` due date, `Del` deletes |
 | `o` or `Ctrl-P` | jump to a note by name |
 | Backspace, `]` | back to the note you came from, forward again |
 | `Y` | copy a `[[link]]` to the note (again: its path) |

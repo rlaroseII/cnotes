@@ -24,6 +24,19 @@ void key_agenda(App *a, int ch)
     case 'x':
         tick_task(a);
         break;
+    case 'n':
+        task_prompt(a, TQ_NEW_TEXT);
+        break;
+    case 'e':
+        task_prompt(a, TQ_EDIT_TEXT);
+        break;
+    case 'd':
+        task_prompt(a, TQ_EDIT_DUE);
+        break;
+    case KEY_DC: case 'X':
+        if (a->agsel < a->agenda.len)
+            a->mode = MODE_TASKDEL;
+        break;
     case '\n': case KEY_ENTER:
         if (a->agsel < a->agenda.len) {
             size_t note = a->agenda.items[a->agsel].note;
@@ -367,6 +380,10 @@ void key_prompt(App *a, int ch)
         return;
     int m = a->mode;
     a->mode = MODE_NORMAL;
+    if (m == MODE_TASKIN) {
+        task_prompt_done(a, r);
+        return;
+    }
     if (m == MODE_GOTO) {
         const char *in = a->input + strspn(a->input, " :");
         if (r != 1 || !*in)

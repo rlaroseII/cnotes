@@ -5,6 +5,13 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 ## [Unreleased]
 
 ### Added
+- The task list (`a`) changes tasks as well as ticking them off: `n` adds
+  one (its words, then its due date) to today's daily note under
+  `## Tasks`, in the template's empty `- [ ]` if there is one; `e` edits a
+  task's words, keeping its due date, reminder and repeat rule; `d` changes
+  its due date; `Del` (or `X`) deletes it after `y`. A due date can be
+  `today`, `tomorrow`, `+3`, `fri`, `12-24` or `2026-12-24`. The tutorial's
+  Tasks lesson adds one.
 - `M` in a course whose course.md names `diagram:`: the lab's drawing over
   the screen, as the script prints it (links green when up, red when
   down), drawn again every two seconds while it is up. ccna-practice draws

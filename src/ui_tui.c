@@ -331,6 +331,13 @@ static int dispatch_key(App *a, int ch)
     switch (a->mode) {
     case MODE_HELP:   key_help(a, ch); break;
     case MODE_AGENDA: key_agenda(a, ch); break;
+    case MODE_TASKDEL:
+        a->mode = MODE_AGENDA;
+        if (ch == 'y' || ch == 'Y')
+            task_delete(a);
+        else
+            snprintf(a->msg, sizeof a->msg, "not deleted");
+        break;
     case MODE_DELETE:
         a->mode = MODE_NORMAL;
         if ((ch == 'y' || ch == 'Y') && a->purging)
@@ -380,7 +387,7 @@ static void paste(App *a)
             buf[n++] = (char)ch;
     buf[n] = '\0';
     int prompt = a->mode == MODE_SEARCH || a->mode == MODE_NEW || a->mode == MODE_RENAME ||
-                 a->mode == MODE_GOTO;
+                 a->mode == MODE_GOTO || a->mode == MODE_TASKIN;
     if (!prompt) {
         snprintf(a->msg, sizeof a->msg, "a paste is not keys here: `:` or `/` first to paste "
                  "into a line");
@@ -487,7 +494,7 @@ int tui_run(const char *root, const Settings *set)
         if (running)
             tut_after(&a, ch);
         if (a.mode != MODE_SEARCH && a.mode != MODE_NEW && a.mode != MODE_RENAME && a.mode != MODE_GOTO &&
-            a.mode != MODE_SWITCH)
+            a.mode != MODE_SWITCH && a.mode != MODE_TASKIN)
             a.iback = 0;                    /* (the next prompt starts with it at the end) */
     }
 

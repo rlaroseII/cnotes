@@ -30,6 +30,7 @@
 #include "publish.h"
 #include "printout.h"
 #include "spell.h"
+#include "tasks.h"
 #include "course.h"
 #include <dirent.h>
 
@@ -1803,6 +1804,101 @@ static int mdt_sane(const Buf *d, const IdxVec *m, int width)
     return 1;
 }
 
+/* the task list's edits: due dates typed, a line rewritten or removed, a new one placed */
+static void test_task_edits(void)
+{
+    int today = 20261216;                       /* a Wednesday */
+    struct { const char *in; int want; } due[] = {
+        { "", 0 }, { "none", 0 }, { " today ", 20261216 }, { "Tomorrow", 20261217 },
+        { "+3", 20261219 }, { "+20", 20270105 }, { "fri", 20261218 }, { "wednesday", 20261223 },
+        { "2027-02-28", 20270228 }, { "12-24", 20261224 }, { "01-02", 20270102 },
+        { "2026-02-30", -1 }, { "soon", -1 }, { "+", -1 }, { "13-01", -1 },
+    };
+    for (size_t k = 0; k < sizeof due / sizeof due[0]; k++)
+        CHECK(tasks_parse_due(due[k].in, today) == due[k].want, "due '%s': %d", due[k].in,
+              tasks_parse_due(due[k].in, today));
+    Buf l = {0};
+    tasks_new_line(&l, "Order toner", 20261217);
+    CHECK(!strcmp(l.s, "- [ ] Order toner [due:: 2026-12-17]"), "new line (%s)", l.s);
+    l.len = 0;
+    tasks_new_line(&l, "Call Ann", 0);
+    CHECK(!strcmp(l.s, "- [ ] Call Ann"), "new line, no date (%s)", l.s);
+    buf_free(&l);
+
+    /* where a new task goes */
+    struct { const char *in, *want; } add[] = {
+        { "# D\n\n## Tasks\n- [ ]\n\nCreated 15:47\n", "# D\n\n## Tasks\n- [ ] X\n\nCreated 15:47\n" },
+        { "## Tasks\n- [ ] a\n- [x] b\n\nnotes\n## Log\n", "## Tasks\n- [ ] a\n- [x] b\n- [ ] X\n\nnotes\n## Log\n" },
+        { "## Tasks\nnothing yet\n", "## Tasks\n- [ ] X\nnothing yet\n" },
+        { "# D\n", "# D\n\n## Tasks\n- [ ] X\n" },
+        { "## Tasks\n```\n- [ ]\n```\n", "## Tasks\n- [ ] X\n```\n- [ ]\n```\n" },
+    };
+    for (size_t k = 0; k < sizeof add / sizeof add[0]; k++) {
+        char *o = wl_add_item(add[k].in, "Tasks", "- [ ] X");
+        CHECK(!strcmp(o, add[k].want), "add case %zu:\n%s", k, o);
+        free(o);
+    }
+
+    char dir[] = "/tmp/cnotes-unit-XXXXXX";
+    if (!mkdtemp(dir)) {
+        CHECK(0, "mkdtemp");
+        return;
+    }
+    write_note(dir, "T", "# T\n  * [ ] Renew \xF0\x9F\x93\x85 2026-12-20 [remind:: 09:00] \xF0\x9F\x94\x81 every year\n"
+                         "- [ ] Plain [due:: 2026-12-18]\n- [ ] Gone\nend\n");
+    Vault v;
+    vault_load(&v, dir);
+    TaskVec tv = {0};
+    tasks_collect(&v, "", 0, &tv);
+    CHECK(tv.len == 3, "three tasks (%zu)", tv.len);
+    char err[300] = "";
+    const Task *renew = NULL, *plain = NULL, *gone = NULL;
+    for (size_t i = 0; i < tv.len; i++) {
+        const char *t = tv.items[i].text;
+        if (!strcmp(t, "Renew"))
+            renew = &tv.items[i];
+        else if (!strcmp(t, "Plain"))
+            plain = &tv.items[i];
+        else if (!strcmp(t, "Gone"))
+            gone = &tv.items[i];
+    }
+    CHECK(renew && plain && gone, "the three found");
+    if (renew && plain && gone) {
+        CHECK(tasks_edit(&v, renew, "Renew the domain", 20261221, err, sizeof err) == 0, "edit (%s)", err);
+        char *t = slurp(dir, "T");
+        CHECK(t && strstr(t, "  * [ ] Renew the domain \xF0\x9F\x93\x85 2026-12-21 [remind:: 09:00] "
+                             "\xF0\x9F\x94\x81 every year\n"), "edit keeps the indent, marker, styles, reminder:\n%s", t);
+        CHECK(tasks_edit(&v, plain, "Plain", 0, err, sizeof err) != 0 && strstr(err, "changed since"),
+              "a stale view is refused (%s)", err);
+        free(t);
+        tasks_free(&tv);
+        vault_free(&v);
+        vault_load(&v, dir);
+        tasks_collect(&v, "", 0, &tv);
+        for (size_t i = 0; i < tv.len; i++) {
+            if (!strcmp(tv.items[i].text, "Plain"))
+                CHECK(tasks_edit(&v, &tv.items[i], "Plain", 0, err, sizeof err) == 0, "no date (%s)", err);
+        }
+        tasks_free(&tv);
+        vault_free(&v);
+        vault_load(&v, dir);
+        tasks_collect(&v, "", 0, &tv);
+        for (size_t i = 0; i < tv.len; i++)
+            if (!strcmp(tv.items[i].text, "Gone"))
+                CHECK(tasks_delete(&v, &tv.items[i], err, sizeof err) == 0, "delete (%s)", err);
+        t = slurp(dir, "T");
+        CHECK(t && strstr(t, "\n- [ ] Plain\nend\n") && !strstr(t, "Gone"),
+              "the date cleared, the line deleted:\n%s", t);
+        free(t);
+    }
+    tasks_free(&tv);
+    vault_free(&v);
+    char p[512];
+    snprintf(p, sizeof p, "%s/T.md", dir);
+    unlink(p);
+    rmdir(dir);
+}
+
 static void test_worklog(void)
 {
     CHECK(wl_ticket_id_ok("4521") && wl_ticket_id_ok("INC0012345") && wl_ticket_id_ok("a.b_c-1") &&
@@ -3566,6 +3662,7 @@ int main(void)
     test_netcalc();
     test_mdtable();
     test_worklog();
+    test_task_edits();
     test_certs();
     test_xlsx();
     test_dbs();

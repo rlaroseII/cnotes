@@ -24,6 +24,15 @@ void wl_duration_str(int minutes, char *out, size_t n);
  * the end if there is none). Caller frees. */
 char *wl_add_line(const char *text, const char *line);
 
+/* The same under any heading ("Tasks": ## Tasks). Caller frees. */
+char *wl_add_under(const char *text, const char *heading, const char *line);
+
+/* A list item under `heading`: in place of an empty "- [ ]" there (a
+ * template's placeholder), else after the section's last list item, else
+ * straight under the heading; the heading is made if there is none. Caller
+ * frees. */
+char *wl_add_item(const char *text, const char *heading, const char *line);
+
 /* A log line: "- 14:02 text" (or "- 2026-12-03 14:02" with the date),
  * "(20 min)" after the time if `minutes` > 0. */
 void wl_line(Buf *out, time_t when, int with_date, int minutes, const char *text);

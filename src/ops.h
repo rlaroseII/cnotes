@@ -49,6 +49,12 @@ int ops_daily_note(const Vault *v, const Settings *s, time_t now,
                    char *rel_out, size_t rel_len, int *created,
                    char *err, size_t errlen);
 
+/* Adds `line` (a task's) under "## Tasks" in today's daily note, made
+ * if need be (filling the template's empty "- [ ]" if it has one); its
+ * name goes in rel_out. */
+int ops_add_task(const Vault *v, const Settings *s, time_t now, const char *line,
+                 char *rel_out, size_t rel_len, char *err, size_t errlen);
+
 typedef struct {
     size_t notes_changed;   /* notes whose text was (or would be) rewritten */
     size_t links_changed;

@@ -120,7 +120,7 @@ static int fence_step(const char *p, const char *e, char *ch, size_t *len)
 }
 
 /* Is the heading [p, e) "Log" (any level, any case)? */
-static int is_log_heading(const char *p, const char *e, int *level)
+static int is_heading_named(const char *p, const char *e, const char *name, int *level)
 {
     int l = heading_level(p, e);
     if (!l)
@@ -132,12 +132,13 @@ static int is_log_heading(const char *p, const char *e, int *level)
     while (z > t && (z[-1] == ' ' || z[-1] == '\r' || z[-1] == '#'))
         z--;
     *level = l;
-    return z - t == 3 && !strncasecmp(t, WL_HEADING, 3);
+    size_t nl = strlen(name);
+    return (size_t)(z - t) == nl && !strncasecmp(t, name, nl);
 }
 
 /* Where the Log section's text starts and ends (after its last line that
  * is not blank), or -1 if there is no Log section. */
-static int find_section(const char *text, size_t *start, size_t *end)
+static int find_section(const char *text, const char *name, size_t *start, size_t *end)
 {
     int level = 0, in = 0;
     char fch = 0;
@@ -153,7 +154,7 @@ static int find_section(const char *text, size_t *start, size_t *end)
                 *end = last;
                 return 0;
             }
-            if (!in && is_log_heading(p, le, &lv)) {
+            if (!in && is_heading_named(p, le, name, &lv)) {
                 in = 1;
                 level = lv;
                 *start = (size_t)((e ? e + 1 : le) - text);
@@ -179,9 +180,14 @@ static int find_section(const char *text, size_t *start, size_t *end)
 
 char *wl_add_line(const char *text, const char *line)
 {
+    return wl_add_under(text, WL_HEADING, line);
+}
+
+char *wl_add_under(const char *text, const char *heading, const char *line)
+{
     size_t start, end;
     Buf b = {0};
-    if (find_section(text, &start, &end) == 0) {
+    if (find_section(text, heading, &start, &end) == 0) {
         buf_add(&b, text, end);
         if (end > 0 && text[end - 1] != '\n')
             buf_adds(&b, "\n");
@@ -208,7 +214,9 @@ char *wl_add_line(const char *text, const char *line)
         buf_adds(&b, "\n");
     if (b.len && !(b.len >= 2 && b.s[b.len - 2] == '\n'))
         buf_adds(&b, "\n");                 /* a blank line before the heading */
-    buf_adds(&b, "## " WL_HEADING "\n");
+    buf_adds(&b, "## ");
+    buf_adds(&b, heading);
+    buf_adds(&b, "\n");
     buf_adds(&b, line);
     buf_adds(&b, "\n");
     return buf_take(&b);
@@ -276,7 +284,7 @@ static int paren_minutes(const char *p, const char **after)
 void wl_entries(const char *text, WlEntries *out)
 {
     size_t start, end;
-    if (find_section(text, &start, &end) != 0)
+    if (find_section(text, WL_HEADING, &start, &end) != 0)
         return;
     for (const char *p = text + start; p < text + end; ) {
         const char *e = memchr(p, '\n', (size_t)(text + end - p));
@@ -422,6 +430,67 @@ char *snip_fill(const char *tpl, const StrVec *names, const StrVec *values, cons
         }
         buf_add(&b, p, 1);
         p++;
+    }
+    return buf_take(&b);
+}
+
+/* a list item: "- ", "* ", "+ ", "1. " after any indent */
+static int list_item(const char *p, const char *e)
+{
+    while (p < e && (*p == ' ' || *p == '\t'))
+        p++;
+    if (p + 1 < e && (*p == '-' || *p == '*' || *p == '+') && p[1] == ' ')
+        return 1;
+    const char *d = p;
+    while (d < e && *d >= '0' && *d <= '9')
+        d++;
+    return d > p && d + 1 < e && (*d == '.' || *d == ')') && d[1] == ' ';
+}
+
+/* "- [ ]" and nothing else (spaces aside) */
+static int empty_box(const char *p, const char *e)
+{
+    while (p < e && (*p == ' ' || *p == '\t'))
+        p++;
+    while (e > p && (e[-1] == ' ' || e[-1] == '\r'))
+        e--;
+    return e - p == 5 && (*p == '-' || *p == '*' || *p == '+') && !memcmp(p + 1, " [ ]", 4);
+}
+
+char *wl_add_item(const char *text, const char *heading, const char *line)
+{
+    size_t start, end;
+    if (find_section(text, heading, &start, &end) != 0)
+        return wl_add_under(text, heading, line);
+    size_t at = start, from = start, to = start;    /* where it goes; [from, to): a line it replaces */
+    char fch = 0;
+    size_t flen = 0;
+    for (const char *p = text + start; p < text + end; ) {
+        const char *e = strchr(p, '\n');
+        const char *le = e && e < text + end ? e : text + end;
+        if (!fence_step(p, le, &fch, &flen) && !flen) {
+            if (empty_box(p, le)) {
+                from = (size_t)(p - text);
+                to = (size_t)(le - text);
+                break;
+            }
+            if (list_item(p, le))
+                at = (size_t)((le < text + end && *le == '\n' ? le + 1 : le) - text);
+        }
+        p = le < text + end ? le + 1 : le;
+    }
+    Buf b = {0};
+    if (to > from) {
+        buf_add(&b, text, from);
+        buf_adds(&b, line);
+        buf_adds(&b, text + to);
+    } else {
+        buf_add(&b, text, at);
+        if (at > 0 && text[at - 1] != '\n')
+            buf_adds(&b, "\n");
+        buf_adds(&b, line);
+        buf_adds(&b, "\n");
+        buf_adds(&b, text + at);
     }
     return buf_take(&b);
 }

@@ -289,6 +289,53 @@ for _ in range(30):                       # move to "Fix the gate"
 send(ENTER, 0.3)
 check("Enter opens the task's note", row(0)[37:].lstrip().startswith("Chores"), row(0))
 
+# the task list edits: n adds one to today's daily note, e changes its words,
+# d its due date, Del deletes it (after a y)
+send("a")
+send("n")
+check("n asks for a new task", "New task:" in text() and "today's daily note" in text(), text()[-600:])
+typ("Order toner")
+send(ENTER)
+check("then its due date", "Due:" in text() and 'For "Order toner"' in text(), text()[-600:])
+typ("someday")
+send(ENTER)
+check("a date it cannot read is asked again", "is not a date" in status() and "Due:" in text(), status())
+send("\x15")                               # Ctrl-U: clear the field
+typ("tomorrow")
+send(ENTER, 0.5)
+tomorrow = time.strftime("%Y-%m-%d", time.localtime(int(os.environ["CNOTES_NOW"]) + 86400))
+daily = os.path.join(vault, "daily", TODAY + ".md")     # (the sample vault's daily folder)
+check("n writes it under ## Tasks in today's daily note, in the template's empty - [ ]",
+      wait_file(daily, "## Tasks\n- [ ] Order toner [due:: %s]\n\nCreated" % tomorrow),
+      open(daily).read() if os.path.exists(daily) else "(no daily note)")
+check("the new task is selected in the list", any("Order toner" in row(y) and cell(y, "Order toner").reverse
+                                                   for y in range(ROWS)), text()[:900])
+send("e")
+check("e offers its words", "Task:" in text() and "Order toner" in text())
+send("\x15")
+typ("Order toner for the 3rd floor")
+send(ENTER, 0.5)
+check("e rewrites the words, keeping the due date",
+      wait_file(daily, "- [ ] Order toner for the 3rd floor [due:: %s]" % tomorrow), open(daily).read())
+send("d")
+send("\x15")
+send(ENTER, 0.5)
+check("d with nothing removes the due date",
+      wait_file(daily, "- [ ] Order toner for the 3rd floor\n"), open(daily).read())
+send("d")
+typ("+3")
+send(ENTER, 0.5)
+in3 = time.strftime("%Y-%m-%d", time.localtime(int(os.environ["CNOTES_NOW"]) + 3 * 86400))
+check("d +3 sets it three days on", wait_file(daily, "3rd floor [due:: %s]" % in3), open(daily).read())
+send("\x1b[3~")                              # Delete
+check("Del asks first", "Delete the task" in text(), text()[-600:])
+send("n", 0.3)
+check("anything but y keeps it", "Order toner" in open(daily).read() and "not deleted" in status(), status())
+send("X")
+send("y", 0.5)
+check("y deletes the line", "Order toner" not in open(daily).read() and "deleted from" in status(), status())
+send(ESC)
+
 # repeating task: x adds the next one; a routine refuses to be ticked off
 def pick(label):
     for _ in range(40):

@@ -5,6 +5,7 @@
 #include <time.h>
 
 #include "recur.h"
+#include "util.h"
 #include "vault.h"
 
 /*
@@ -90,5 +91,27 @@ int tasks_set_done(const Vault *v, const Task *t, int done, char *err, size_t er
  */
 int tasks_complete(const Vault *v, const Task *t, int today, int *next,
                    char *err, size_t errlen);
+
+/*
+ * What a due date typed into a prompt means: "today", "tomorrow", "+3"
+ * (days from today), a weekday ("fri": the next one, never today),
+ * "YYYY-MM-DD", or "MM-DD" (this year; next year if it has passed). Returns
+ * YYYYMMDD, 0 for "" or "none" (no date), -1 for anything else.
+ */
+int tasks_parse_due(const char *s, int today);
+
+/* A new task's line: "- [ ] text [due:: YYYY-MM-DD]" (no date if due is 0). */
+void tasks_new_line(Buf *out, const char *text, int due);
+
+/*
+ * Rewrites t's line with new words and due date (0: none), keeping its
+ * indent, list marker, status, reminder and repeat rule, and the due date's
+ * style (📅 or [due::]). Refuses, as tasks_set_done does, if the file
+ * changed since the vault was loaded. Reload the vault afterwards.
+ */
+int tasks_edit(const Vault *v, const Task *t, const char *text, int due, char *err, size_t errlen);
+
+/* Deletes t's line from its note (same refusal). Reload afterwards. */
+int tasks_delete(const Vault *v, const Task *t, char *err, size_t errlen);
 
 #endif
