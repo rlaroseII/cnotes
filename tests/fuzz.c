@@ -28,6 +28,7 @@
 #include "printout.h"
 #include "spell.h"
 #include "course.h"
+#include "help.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -685,9 +686,44 @@ static int dotdot_part(const char *path)
     return 0;
 }
 
+/* Help: an example into a mutated note, and the note as an example; the
+ * lines said to hold it are lines of the result. */
+static void run_help(const char *t)
+{
+    free(help_expand(t, 0));
+    char q[24];
+    snprintf(q, sizeof q, "%.23s", t);
+    help_find(q);
+    for (int c = 0; c < HELP_NCARDS; c++)
+        help_count(&HELP_CARDS[c], q);
+    static int k;
+    const HelpCard *c = &HELP_CARDS[k++ % HELP_NCARDS];
+    for (int i = 0; i < c->n; i++) {
+        if (c->ex[i].kind != HX_NOTE)
+            continue;
+        const char *pair[2][2] = { { t, c->ex[i].text }, { c->ex[i].text, t } };
+        for (int w = 0; w < 2; w++) {
+            size_t first = 0, last = 0;
+            char why[200];
+            char *r = help_insert(pair[w][0], pair[w][1], &first, &last, why, sizeof why);
+            if (r) {
+                size_t lines = 1;
+                for (const char *p = r; *p; p++)
+                    lines += *p == '\n' && p[1];
+                if (first < 1 || last < first || last > lines) {
+                    fprintf(stderr, "help_insert: lines %zu-%zu of %zu\n", first, last, lines);
+                    abort();
+                }
+                free(r);
+            }
+        }
+    }
+}
+
 static void run_text(const char *t)
 {
     size_t n = strlen(t);
+    run_help(t);
     JsonValue j;
     if (json_parse(t, &j) == 0) {
         json_object_get(&j, "a");

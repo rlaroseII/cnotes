@@ -88,7 +88,7 @@ static const Cmd CMDS[] = {
     { "done",            C_CHANGE, 0, "tick the task on NOTE:LINE" },
     { "rename-property", C_CHANGE, 0, "rename a property in every note" },
     { "runbook",         C_UI,     0, "step through this note's code blocks, a run recorded" },
-    { "help",            C_UI,     0, "the keys (?)" },
+    { "help",            C_UI,     0, "Help: examples by topic (:help tasks; ? too)" },
     { "q",               C_UI,     0, "quit (as q)" },
     { "quit",            C_UI,     0, "quit (as q)" },
 };
@@ -159,8 +159,8 @@ static int run_with_screen(StrVec *argv)
     return rc;
 }
 
-/* What a command printed, into the box (MODE_HELP shows a->out in place of
- * the keys). Escape sequences and control characters are dropped. */
+/* What a command printed, into the box (MODE_HELP shows a->out). Escape
+ * sequences and control characters are dropped. */
 static void show_output(App *a, const char *title, const char *text)
 {
     sv_free(&a->out);
@@ -274,9 +274,15 @@ int run_colon(App *a, const char *line)
     } else if (!c) {
         snprintf(a->msg, sizeof a->msg, "not a command: %.60s (: then Tab lists them)", name);
     } else if (c->kind == C_UI && !strcmp(c->name, "help")) {
-        sv_free(&a->out);
-        a->mode = MODE_HELP;
-        a->help_top = 0;
+        Buf topic = {0};                    /* :help tasks: that topic */
+        buf_add(&topic, "", 0);
+        for (size_t i = 1; i < w.len; i++) {
+            if (i > 1)
+                buf_adds(&topic, " ");
+            buf_adds(&topic, w.items[i]);
+        }
+        help_open(a, topic.s);
+        buf_free(&topic);
     } else if (c->kind == C_UI && !strcmp(c->name, "runbook")) {
         a->mode = MODE_NORMAL;
         runbook_start(a);

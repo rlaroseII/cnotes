@@ -2,7 +2,8 @@
 # ~/.bashrc:  . /path/to/cnotes/contrib/completion/cnotes.bash
 # Completes commands, options, note names, tags and the vault directory.
 
-_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename move delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff snapshot snapshots snapshot-diff certs scan log ticket tickets snip report timesheet table sql secret handoff change changes publish spell print sync subnet config setup tutorial guide playground course dump"
+_cnotes_help_topics="links tasks repeats search tags daily templates folders sessions ssh inventory subnet settings commands keys"
+_cnotes_commands="list search links backlinks mentions headings properties rename-property trash restore tags daily new rename move delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff snapshot snapshots snapshot-diff certs scan log ticket tickets snip report timesheet table sql secret handoff change changes publish spell print sync subnet config setup tutorial guide help playground course dump"
 
 # The --vault given so far on the line, as arguments for cnotes.
 _cnotes_vault_args() {
@@ -134,6 +135,8 @@ _cnotes() {
             fi ;;
         rename|move|done)
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" list 2>/dev/null)" "$cur" ;;
+        help)                               # (cnotes help TOPIC: a word for each)
+            ((nargs == 0)) && COMPREPLY=($(compgen -W "$_cnotes_help_topics" -- "$cur")) ;;
         search)
             if [[ ${cur#\\} == \#* ]]; then
                 _cnotes_add "$(cnotes "${vault[@]}" tags 2>/dev/null | cut -f1 | sed 's/^/#/')" "$cur"

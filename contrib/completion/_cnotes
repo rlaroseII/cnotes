@@ -126,6 +126,7 @@ _cnotes() {
     'spell:words the spelling checker does not know in a note'
     'print:a note on paper'
     'guide:the beginner'"'"'s guide, a note per chapter'
+    'help:examples of what to write and type, by topic'
     'dump:everything, for debugging'
   )
   common=(
@@ -155,6 +156,8 @@ _cnotes() {
           _arguments $common '--dry-run[show what would change]' '1:note:_cnotes_notes' '2:new name: ' ;;
         move)
           _arguments $common '--dry-run[show what would change]' '1:note:_cnotes_notes' '2:folder:_files -/' ;;
+        help)
+          _arguments $common '1:topic:(links tasks repeats search tags daily templates folders sessions ssh inventory subnet settings commands keys)' ;;
         done)
           _arguments $common '1:note:_cnotes_notes' '2:line number: ' ;;
         new)

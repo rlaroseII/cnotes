@@ -30,14 +30,34 @@ With no command,
 .B cnotes
 opens the terminal interface. Press
 .B ?
-inside it for the key list; when it is longer than the window it scrolls
-(arrows,
-.BR j / k ,
-PgUp, PgDn, Space,
-.BR g / G ,
-the mouse wheel) and says which lines it shows, and
+inside it for Help: a topic for each thing cnotes does (links, tasks,
+repeats, search, properties, the keys ...) down the left, and its examples
+on the right, the same wherever it is pressed and on the topic shown last.
+.BR j / k
+move,
+.B Tab
+(or
+.BR Enter )
+goes into the examples and
+.B Shift\-Tab
+back,
+.B /
+keeps the topics and examples that contain what is typed (Esc clears it),
+and
 .BR q ,
-Esc or any other key closes it.
+.B ?
+or Esc close it.
+.B Enter
+uses the example under the bar: text for a note goes at the end of the note
+that was on screen (today's daily note from the trash or Sessions), and is
+shown there selected; properties go into the note's own, leaving any it
+has; a search is searched for; a key, a command or a settings line is
+copied. Nothing is written to a note that changed on disk since cnotes read
+it.
+.B y
+copies the example; with the mouse a click selects one, a drag copies the
+text it covers and a double-click a word. The last line of a topic opens
+the guide at its chapter. Dates in examples are today's and the days after.
 .SH COMMANDS
 .TP
 .B list
@@ -947,9 +967,33 @@ starts again with the practice notes as new (notes of your own there are
 kept). Lessons that need tmux or openssl check for it and offer to install it, as
 setup does. Setup's last screen offers the tutorial.
 .TP
-.B guide
+.BR guide " [\fIchapter\fP]"
 Opens the practice vault, which holds docs/GUIDE.md as a note per chapter
-linked in order, at its table of contents, Start here.
+linked in order, at its table of contents, Start here, or at
+.IR chapter :
+its
+number
+.RB ( "cnotes guide 9" ),
+a word its title starts with
+.RB ( "cnotes guide tasks" ),
+or its note's name.
+.TP
+.BR help " [\fItopic\fP]"
+With no topic, lists Help's topics; with one, prints its examples, as
+.B ?
+shows them inside cnotes (dates as dates), and the guide's chapter that
+says more.
+.I topic
+is a topic's title, a word starting a word of it, or one
+of its other names
+.RB ( todo ,
+.BR ssh ,
+.BR config ,
+.BR cheat ...).
+.B \-\-json
+prints every topic (or the one) with its examples, each with its kind:
+note, key, command, search or setting. It needs no vault. An unknown topic
+exits 2.
 .TP
 .B dump
 Prints everything known about every note, for debugging: its links and
@@ -1199,7 +1243,9 @@ edits the selected task's words (its due date, reminder and repeat stay);
 changes its due date (empty: none);
 .BR Del " or " X
 deletes its line, after
-.BR y .
+.BR y ;
+.B ?
+opens Help, and closing it comes back to the list.
 A due date is
 .BR today ", " tomorrow ", " +N " (days), a weekday (" fri "), " MM-DD " or " YYYY-MM-DD .
 .TP

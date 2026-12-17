@@ -125,8 +125,9 @@ step("k", ["k"], "G jumps")
 step("G", ["G"], "And g")
 step("g", ["g"], "Tab moves")
 step("Tab: the preview", ["Tab"], "through the panes the other way")
-step("Shift-Tab: back to the list", ["BTab"], "shows them all on one page")
-step("?: the keys", ["?"], "q (or Esc) closes")
+step("Shift-Tab: back to the list", ["BTab"], "opens Help, a topic for each")
+step("?: Help", ["?"], "Help looks the same wherever")
+check("  Help: the topics, Keys the first time", "Help \u00b7 Keys" in screen() and "Repeats and reminders" in screen(), screen())
 step("q closes them (and does not quit)", ["q"], "Lesson done")
 check("  the end of a lesson: a card with what it practised, its chapter, what is next",
       "Lesson done: Moving around" in box() and "You practised" in box() and
@@ -265,7 +266,15 @@ step("j, x ticks garlic (the second task now)", ["j", "x"], "adds a task from th
 check("  ticked in Groceries", "- [x] garlic" in (read("Groceries.md") or ""), read("Groceries.md"))
 step("n adds one", ["n", ("Call the plumber",), "Enter", ("tomorrow",), "Enter"], "(or q) to close the list")
 check("  in today's daily note", "Call the plumber" in screen(), screen()[-800:])
-step("Esc", ["Escape"], "Lesson done")
+step("Esc", ["Escape"], "Help has an example of every way")
+step("? /routine Enter Enter: a routine into the note", ["?", "/", ("routine",), "Enter", "Enter"],
+     "never ticked off")
+routine = [os.path.relpath(os.path.join(d, f), vault) for d, _, fs in os.walk(vault)
+           for f in fs if f.endswith(".md") and "/Guide" not in d and
+           "- [ ] Bedtime [remind:: 22:30] [repeat:: every day]" in
+           (read(os.path.relpath(os.path.join(d, f), vault)) or "")]
+check("  it is in the note on screen", len(routine) == 1, routine)
+step("Enter", ["Enter"], "Lesson done")
 
 # --- lesson 11: templates ------------------------------------------------------------
 step("lesson 11", ["Enter"], "Lesson 11/40: Templates")

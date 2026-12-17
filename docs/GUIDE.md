@@ -150,7 +150,32 @@ lessons. Write ideas for cnotes in the Playground note as you go.
 
 When you finish, the practice vault stays: its `Guide` folder is this guide,
 a note per chapter, linked in order from `Start here`. `cnotes guide` opens
-it there whenever you want to look something up.
+it there whenever you want to look something up; `cnotes guide 9` (or
+`cnotes guide tasks`) opens it at that chapter.
+
+**Help while you work.** Press `?` anywhere in cnotes for Help: a topic for
+each thing cnotes does (links, tasks, repeats, search, properties, settings,
+sessions, the keys...) and, for each, examples you can use as they are. It
+looks the same wherever you press it, and opens on the topic you looked at
+last.
+
+- `j` and `k` move through the topics; `Tab` (or `Enter`) goes into the
+  examples, `Shift-Tab` back.
+- `/` finds an example: `/due` leaves the topics and examples that mention
+  "due". `Esc` clears it; `Esc` again, `q` or `?` closes Help.
+- `Enter` uses the example under the bar. Text for a note goes into the note
+  you were on, at its end, and is shown there selected; properties (between
+  `---` lines) go into the note's own, leaving the ones it has. A search is
+  searched for. Anything else (a key, a command, a line for the settings
+  file) is copied. Dates in the examples are real ones: "due tomorrow" shows
+  tomorrow's date.
+- `y` copies the example instead. With the mouse, a click selects an
+  example, a drag copies the text it covers and a double-click copies a
+  word, as in a note's text.
+- The last line of each topic opens this guide at its chapter.
+
+From a shell, `cnotes help` lists the topics and `cnotes help tasks` prints
+one; inside cnotes, `:help tasks` opens it.
 
 ## 1. Install
 
@@ -699,7 +724,8 @@ To be reminded at a particular time on that day, add `[remind:: 14:30]`
 **See your tasks**: press `a`. The list shows every open task in the vault,
 overdue ones first (red), then today's (yellow), then upcoming ones and those
 without a date. `j`/`k` move, `x` ticks a task off (it becomes `- [x]` in the
-note), `Enter` opens the note it is in, `Esc` closes the list. When you open
+note), `Enter` opens the note it is in, `?` opens Help (its Tasks topic has
+an example of every way to write one), `Esc` closes the list. When you open
 cnotes and something is due, the bottom line says so.
 
 **Add and change tasks from the list**, without opening a note:
@@ -1877,7 +1903,7 @@ what you expected, and what happened.
 | `T` | the trash: `Enter` puts a note back, `D` deletes it for good |
 | `PgUp` `PgDn` | scroll the note text |
 | `r` | reload from disk |
-| `?` | all keys |
+| `?` | Help: examples for every topic; `Enter` puts one in your note, `y` copies it |
 | `q` | quit |
 
 **Commands for the desk and the network.** Each works from a shell

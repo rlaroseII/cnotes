@@ -330,6 +330,7 @@ static int dispatch_key(App *a, int ch)
 {
     switch (a->mode) {
     case MODE_HELP:   key_help(a, ch); break;
+    case MODE_HELPWIN: key_helpwin(a, ch); break;
     case MODE_AGENDA: key_agenda(a, ch); break;
     case MODE_TASKDEL:
         a->mode = MODE_AGENDA;

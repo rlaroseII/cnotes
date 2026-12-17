@@ -5,6 +5,26 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 ## [Unreleased]
 
 ### Added
+- Help (`?`): a topic for each thing cnotes does (links, tasks, repeats,
+  search, tags and properties, daily notes, templates, folders, sessions,
+  the inventory, subnets, settings, `:` commands and the keys), each with
+  examples you can use as they are. It looks the same wherever `?` is
+  pressed and opens on the topic shown last. `/` filters the topics and
+  examples as you type; `Enter` uses the one under the bar: note text goes
+  at the end of the note on screen (selected there afterwards), properties
+  into the note's own (keeping any it has), a search is searched for, and
+  a key, command or settings line is copied; `y` copies it. Dates in
+  examples are real (tomorrow's date for "due tomorrow"). The mouse: a
+  click selects, a drag copies what it covers, a double-click copies a
+  word. A topic's last line opens the guide at its chapter. The cards are
+  written in docs/HELP.md; every example is checked by the tests to do
+  what its card says. `?` used to show one long list of keys: that is now
+  the Keys topic.
+- `cnotes help` lists the topics, `cnotes help TOPIC` prints one
+  (`--json`: all of them, or one, as data), and `:help TOPIC` opens one in
+  cnotes. Bash and zsh complete the topics.
+- `cnotes guide 9` (or `cnotes guide tasks`) opens the guide at that
+  chapter.
 - `cnotes move NOTE FOLDER` (and `:move` in the UI) moves a note into
   another folder, made if need be (`/` is the top of the vault), and
   rewrites links so they still reach it: links written with its folder,
@@ -40,6 +60,8 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - The man page documents `cnotes sync`, `sync = on` and `CNOTES_SYNC_HOST`.
 
 ### Changed
+- The tutorial's first lesson shows Help where it showed the key list, and
+  its Tasks lesson puts a routine into a note from Help.
 - `cnotes list` reads only the names of notes, not what is in them:
   four times faster on a 30,000-note vault (0.53 s to 0.13 s), the same
   output. `list --json` still reads them, for their tags and properties.

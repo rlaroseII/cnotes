@@ -19,76 +19,6 @@ typedef struct {
 
 typedef const char *(*LabelFn)(const App *a, size_t i, int *style);
 
-static const char *const HELP[] = {
-    "Move",
-    "  ?                these keys (\xE2\x86\x91\xE2\x86\x93 PgUp PgDn g G or the wheel scroll them)",
-    "  j/k, arrows      move in the focused pane; g/G (Home/End) its top and end",
-    "  Backspace, [     back to the note you jumped from (a link, a backlink,",
-    "                   o, the task list); ] forward again",
-    "  Tab, Shift-Tab   switch pane: notes, backlinks, links",
-    "  L                backlinks: link the selected unlinked mention",
-    "  \xE2\x86\x92 \xE2\x86\x90             into the note's text and back: \xE2\x86\x91\xE2\x86\x93 move, v select,",
-    "                   y copy, + keep chunks to copy together, z full screen",
-    "  # :              line numbers on/off; :20 goes to line 20, :5-15 selects,",
-    "                   :5-15 20-25 40 keeps those chunks for y",
-    "  :word            a cnotes command: :tutorial, :guide, :setup, :tasks, :check,",
-    "                   :config, :links ... (Tab lists them; their output scrolls here)",
-    "  T                the trash: Enter puts a note back, D deletes it for good",
-    "  u                undo a delete; again for the one before (this session)",
-    "  p                all properties, with counts and types (Enter: notes with it,",
-    "                   R: rename it in every note)",
-    "  PgUp, PgDn       scroll the preview",
-    "  z                the note full screen (again: back)",
-    "  mouse            click: select; double-click: open; wheel: scroll; in the",
-    "                   text, drag copies exactly what it covers, double-click a word",
-    "                   (Shift+drag: your terminal's own selection); right-click",
-    "                   a note in the list: Connect, Read, Files, Edit, Rename, Delete",
-    "  Ctrl-C           copy what is selected (right-click too); nothing: quit",
-    "  o, Ctrl-P        quick switcher: type to fuzzy-find a note",
-    "  Enter            notes: edit   backlinks: jump   links: follow; on an",
-    "                   attachment or web link (\xE2\x86\x97), open it in its own program",
-    "  Y                copy a link to the note ([[Title]]); Y again: its file's path",
-    "Find",
-    "  /                search text, or #tag; matches are highlighted",
-    "  t                tag pane; Enter filters by the tag",
-    "  Esc              clear the search, close the tag pane",
-    "Change",
-    "  e                edit in your editor",
-    "  n, N             new note, new note from a template",
-    "  d                today's daily note",
-    "  a                tasks: overdue, today, upcoming; x ticks one off, n adds one,",
-    "                   e edits, d due date, Del deletes",
-    "                   (a repeating task then comes back with its next date)",
-    "  R                rename and update links to it",
-    "  D                delete (moves it to the vault's .trash folder)",
-    "  r                reload from disk",
-    "  q                quit",
-    "SSH",
-    "  S                sessions: every saved host, last used first; Enter",
-    "                   connects, e edits its settings, n saves a new one, / filters",
-    "  C                connect to the host note under the bar (from any list);",
-    "                   a note's protocol: ssh, telnet, serial (in tmux), rdp, vnc,",
-    "                   or a database's client (postgres, mysql, sqlite ...)",
-    "  F                sftp: under the session beside cnotes, or to the host",
-    "                   under the bar",
-    "  $                a shell beside cnotes, in the vault's folder",
-    "  (outside tmux, C and $ move cnotes into a tmux session called cnotes;",
-    "   Ctrl-b 0 is home, q there closes it all)",
-    "  c                capture the session's screen into the host's note",
-    "  !                in the note's text: run the command block under the bar",
-    "                   (or the selected lines) in the session, after asking",
-    "Commands (: in cnotes, or cnotes NAME in a shell)",
-    "  :handoff         the shift on one page (--save: into today's note)",
-    "  :change ID HOSTS a change's note, configurations kept; --close: the diff",
-    "  :secret HOST     its password from your password manager, to the clipboard",
-    "  :sql HOST -- Q   a query on a database's note",
-    "  :publish FOLDER  a folder as a website (--to DIR)",
-    "  :spell           words this note's spelling checker does not know",
-    "  :playground      the practice vault, every lab ready, no lessons",
-    "  :tutorial        the lessons; : then Tab lists every command",
-    NULL
-};
-
 int g_hit_attr = A_REVERSE;      /* how search matches are shown */
 int g_theme = THEME_DEFAULT;     /* as in effect (NO_COLOR, the terminal) */
 int g_color;                     /* colours are on */
@@ -737,8 +667,8 @@ static void draw_agenda(const App *a, int rows, int cols)
     if (!asking) {
         attron(A_DIM);
         put(y + h - 2, x + 2, w - 4, a->agenda.len
-            ? "j/k move  x done  n new  e edit  d due date  Del delete  Enter open the note  Esc close"
-            : "n new task  Esc close");
+            ? "j/k move  x done  n new  e edit  d due date  Del delete  Enter open the note  ? help  Esc close"
+            : "n new task  ? help  Esc close");
         attroff(A_DIM);
     }
     if (a->agenda.len == 0) {
@@ -1048,16 +978,17 @@ static void draw_input(const App *a, int rows, int cols, int *cy, int *cx)
     *cx = x + 3 + cells;
 }
 
-/* The key list; when the window is too short for it, Space shows the rest. */
+/* A : command's output; when the window is too short for it, Space shows
+ * the rest. */
 typedef struct {
-    const char *s;          /* where the row's text starts, in its HELP line */
+    const char *s;          /* where the row's text starts, in its line */
     int n;                  /* its bytes */
     int indent;             /* columns before it (a continuation) */
     int bold;               /* a section's name */
 } HelpRow;
 
-/* HELP wrapped to `width` columns: a line too long goes on under its
- * description (or under its text), broken at a space if it can be. */
+/* The output wrapped to `width` columns: a line too long goes on under it,
+ * broken at a space if it can be. */
 static int help_wrap(const char *const *text, int width, HelpRow *rows, int max)
 {
     int r = 0;
@@ -1077,7 +1008,7 @@ static int help_wrap(const char *const *text, int width, HelpRow *rows, int max)
                     p++;
                 chars++;
             }
-            int bold = text == HELP && indent == 0 && text[i][0] != ' ';
+            int bold = 0;
             if (!*p) {
                 rows[r++] = (HelpRow){ s, (int)strlen(s), indent, bold };
                 break;
@@ -1089,7 +1020,7 @@ static int help_wrap(const char *const *text, int width, HelpRow *rows, int max)
                 s++;
             if (!*s)
                 break;
-            indent = text == HELP && text[i][0] == ' ' ? 19 : 2;
+            indent = 2;
             if (indent > width / 2)
                 indent = 2;
         }
@@ -1097,10 +1028,12 @@ static int help_wrap(const char *const *text, int width, HelpRow *rows, int max)
     return r;
 }
 
-/* ?: the keys, in a box that scrolls (key_help) when they do not fit. */
+/* A : command's output, in a box that scrolls (key_help) when it does not
+ * fit. */
 static void draw_help(App *a, int rows, int cols)
 {
-    const char *const *text = a->out.len ? (const char *const *)a->out.items : HELP;
+    static const char *const none[] = { "(nothing)", NULL };
+    const char *const *text = a->out.len ? (const char *const *)a->out.items : none;
     int w = 24;
     for (int i = 0; text[i]; i++)           /* widest line, plus the frame */
         if (ulen(text[i]) + 4 > w)
@@ -1355,7 +1288,7 @@ static void status_text(const App *a, char *bar, size_t n)
         snprintf(bar, n, " properties: Enter notes with it  R rename it everywhere  Esc back");
     else if (a->focus == FOCUS_BACK && a->bsel >= a->back.len && a->ment.len)
         snprintf(bar, n,
-                 " unlinked mention: Enter go to it  L link it  Tab next pane  ? more keys");
+                 " unlinked mention: Enter go to it  L link it  Tab next pane  ? help");
     else if (a->query[0])
         snprintf(bar, n, " filter: %s  (%zu)  Esc clears  / edit  ? help",
                  a->query, a->view.len);
@@ -1365,7 +1298,7 @@ static void status_text(const App *a, char *bar, size_t n)
     else
         snprintf(bar, n,
                  " Enter open  Tab pane  o find  / search  t tags  n new  "
-                 "d daily  a tasks  ? more keys  q quit");
+                 "d daily  a tasks  ? help  q quit");
 }
 
 /* The keys the tutorial's step wants, lit where the status bar names them
@@ -1479,6 +1412,10 @@ void draw(App *a, int *cy, int *cx)
 
     if (rows < 6 || cols < 20) {
         mvaddstr(0, 0, "Terminal too small");
+        return;
+    }
+    if (a->mode == MODE_HELPWIN) {          /* ?: Help has the whole screen */
+        draw_helpwin(a, rows, cols, cy, cx);
         return;
     }
     Layout L;

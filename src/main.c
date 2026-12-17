@@ -14,6 +14,7 @@
 #include "worklog.h"
 #include "config.h"
 #include "datefmt.h"
+#include "help.h"
 #include "hosts.h"
 #include "json.h"
 #include "links.h"
@@ -141,7 +142,7 @@ static void usage(FILE *f)
           "                            short lessons, the basics, then the admin tools,\n"
           "                            in a vault of practice notes;\n"
           "                            it remembers where you stopped\n"
-          , stdout);
+          , f);
     fputs("  course PATH [--lesson N] [--restart] [--verify]\n"
           "                            a course pack's lessons, checked on its lab over\n"
           "                            ssh (docs/COURSES.md); --verify: each step's\n"
@@ -153,7 +154,10 @@ static void usage(FILE *f)
           "  course PATH --review [--exam NAME]\n"
           "                            the questions you missed, until each is right\n"
           "                            twice in a row\n"
-          "  guide                     the beginner's guide, a note per chapter\n"
+          "  guide [CHAPTER]           the beginner's guide, a note per chapter (guide 9:\n"
+          "                            open at chapter 9)\n"
+          "  help [TOPIC]              examples of what to write and type, by topic\n"
+          "                            (alone: the topics; ? in cnotes shows them)\n"
           "  dump                      everything, for debugging\n"
           "\n"
           "options:\n"
@@ -166,6 +170,33 @@ static void usage(FILE *f)
           "NOTE may be a title, a path inside the vault, or an alias.\n"
           "Config file: $CNOTES_CONFIG, else ~/.config/cnotes/config.\n"
           "Manual: man cnotes\n", f);
+}
+
+/* cnotes help [TOPIC]: the topics, or a card (help.h); --json: as data. */
+static int cmd_help(int argc, char **argv, int json)
+{
+    Buf word = {0};
+    buf_add(&word, "", 0);
+    for (int i = 0; i < argc; i++) {
+        if (i)
+            buf_adds(&word, " ");
+        buf_adds(&word, argv[i]);
+    }
+    int card = argc ? help_find(word.s) : -1;
+    if (argc && card < 0) {
+        fprintf(stderr, "cnotes: no help topic called '%s'\n\n", word.s);
+        help_print_list(stderr);
+        buf_free(&word);
+        return 2;
+    }
+    buf_free(&word);
+    if (json)
+        help_print_json(stdout, card, cn_now());
+    else if (card < 0)
+        help_print_list(stdout);
+    else
+        help_print_card(stdout, card, cn_now());
+    return 0;
 }
 
 /* ---------------------------------------------------------------- output */
@@ -2502,6 +2533,7 @@ static const struct {
     { "sync", cmd_sync },
     { "table", cmd_table },
     { "subnet", NULL },                     /* (no vault: run before the settings) */
+    { "help", NULL },
     { "config", NULL },
     { "setup", NULL },
     { "tutorial", NULL },         { "guide", NULL },
@@ -3409,6 +3441,11 @@ int main(int argc, char **argv)
     }
 
     long cmd = npos > 0 ? find_command(pos[0]) : -1;
+    if (cmd >= 0 && !strcmp(COMMANDS[cmd].name, "help")) {
+        int rc = cmd_help((int)npos - 1, pos + 1, json);
+        free(pos);
+        return rc;
+    }
     if (cmd >= 0 && !strcmp(COMMANDS[cmd].name, "subnet")) {
         int rc = xlsx_opt ? xlsx_subnet((int)npos - 1, pos + 1, split, xlsx_opt)
                           : cmd_subnet((int)npos - 1, pos + 1, json, split);
@@ -3528,6 +3565,16 @@ int main(int argc, char **argv)
                     guide ? "guide" : "tutorial");
             free(pos);
             return 2;
+        }
+        if (guide == 1 && npos > 1) {       /* cnotes guide 9, guide "tasks": open there */
+            Buf at = {0};
+            for (int k = 1; k < npos; k++) {
+                if (k > 1)
+                    buf_adds(&at, " ");
+                buf_adds(&at, pos[k]);
+            }
+            setenv("CNOTES_GUIDE_AT", at.s, 1);
+            buf_free(&at);
         }
         if (tutorial_ready(guide, lesson, restart, &root) != 0 ||
             settings_load(&set, err, sizeof err) != 0 ||

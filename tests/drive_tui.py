@@ -121,37 +121,47 @@ ESC, ENTER, TAB, DOWN = "\x1b", "\r", "\t", "\x1b[B"
 drain(0.8)
 check("twin titles show folder", "archive/Ideas" in text())
 
-# help overlay
-import re
-def help_range():
-    m = re.search(r"Keys (\d+)\u2013(\d+) of (\d+)", text())
-    return tuple(int(g) for g in m.groups()) if m else None
+# Help (?): the topics and their examples
+def help_title():
+    return row(0).strip()
 send("?")
-check("help opens", "Keys 1\u2013" in text() and "quick switcher" in text(), text()[:300])
-r = help_range()
-check("too tall for the window: it says how far, and scrolls", r and r[0] == 1 and r[1] < r[2] and
-      "\u2191\u2193 PgDn scroll" in text() and "run the command block" not in text(), str(r))
-send("j")
-check("  j: a line down", help_range() == (2, r[1] + 1, r[2]), str(help_range()))
-send("k")
-check("  k: back up (it used to close)", help_range() == r and "Keys" in text(), str(help_range()))
-send(" ")
-page = r[1] - r[0] + 1
-check("  Space: a page down (or to the end)", help_range()[1] == min(r[1] + page, r[2]) and
-      help_range()[0] > r[0], str(help_range()))
-send("\x1b[5~")
-check("  PgUp: a page back", help_range() == r, str(help_range()))
-send("G")
-check("  G: the end", help_range()[1] == r[2] and "run the command block" in text(), str(help_range()))
-send(DOWN)
-check("  \u2193 at the end stays (it used to close)", "Keys" in text() and help_range()[1] == r[2])
+check("? opens Help on Keys the first time", help_title().startswith("Help \u00b7 Keys") and
+      "Links" in text() and "Repeats and reminders" in text(), text()[:400])
+check("  each example: what it does, the example, its kind", "(key)" in text() and
+      "quick switcher" in text(), text())
 send("g")
-check("  g: the top", help_range() == r, str(help_range()))
+check("  g: the first topic", help_title().startswith("Help \u00b7 Links"), help_title())
+send("j")
+check("  j: the next topic", help_title().startswith("Help \u00b7 Tasks"), help_title())
+send(TAB)
+check("  Tab: into the examples; the bottom line says what Enter does",
+      "Enter puts it in" in row(ROWS - 1) and "Buy milk" in text(), row(ROWS - 1))
+send("j")
+plumber = "- [ ] Call the plumber [due:: %s]" % time.strftime(
+    "%Y-%m-%d", time.localtime(int(os.environ["CNOTES_NOW"]) + 86400))
+check("  dates in examples are real ones: tomorrow's", plumber in text(), text())
+send("y")
+check("  y copies the example", open(clip).read() == plumber, open(clip).read())
 send("q")
-check("help closes with q", "Keys" not in text())
+check("q closes it", not help_title().startswith("Help"), help_title())
 send("?")
-send("x")
-check("and on any other key", "Keys" not in text())
+check("  and it opens again where it was", help_title().startswith("Help \u00b7 Tasks"), help_title())
+send("/")
+typ("rating")
+check("/ filters: the topics with a match, counted", row(1).startswith(" Tags and properties (1) ")
+      and row(2)[:20].strip() == "" and "rating: 4" in text(), text())
+send(ENTER)
+check("  Enter: into its examples", "Enter puts it in" in row(ROWS - 1), row(ROWS - 1))
+send(ESC)
+check("  Esc clears the filter (Help stays)", help_title().startswith("Help \u00b7 Tags") and
+      "Links" in text(), help_title())
+send(ESC)
+check("  Esc again closes it", not help_title().startswith("Help"), help_title())
+send(":")
+typ("help search")
+send(ENTER)
+check(":help search opens that topic", help_title().startswith("Help \u00b7 Search"), help_title())
+send("q")
 
 # quick switcher
 send("o")

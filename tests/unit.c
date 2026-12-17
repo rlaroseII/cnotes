@@ -11,6 +11,7 @@
 #include <sys/socket.h>
 
 #include "datefmt.h"
+#include "help.h"
 #include "hosts.h"
 #include "inventory.h"
 #include "netcalc.h"
@@ -1928,6 +1929,92 @@ static int mdt_sane(const Buf *d, const IdxVec *m, int width)
 }
 
 /* the task list's edits: due dates typed, a line rewritten or removed, a new one placed */
+/* The help cards (help.h): dates in examples, finding a card, filtering,
+ * and putting an example into a note. */
+static void test_help(void)
+{
+    struct tm tm = { .tm_year = 126, .tm_mon = 11, .tm_mday = 31, .tm_hour = 12, .tm_isdst = -1 };
+    time_t now = mktime(&tm);                   /* 2026-12-31 */
+    char *x = help_expand("due {%date%}, {%date+1%}, {%date-31%}; {%time%} {%date", now);
+    CHECK(!strcmp(x, "due 2026-12-31, 2027-01-01, 2026-11-30; {%time%} {%date"), "expand: %s", x);
+    free(x);
+    x = help_expand("{%date+99999999999999999999%} {%date+12345%} {%date+%} {%date+9999%}", now);
+    CHECK(!strcmp(x, "{%date+99999999999999999999%} {%date+12345%} {%date+%} 2054-05-17"),
+          "too far, or no number: as written: %s", x);
+    free(x);
+    x = help_expand("{{date}} stays", now);
+    CHECK(!strcmp(x, "{{date}} stays"), "a template's placeholder is not ours: %s", x);
+    free(x);
+
+    CHECK(HELP_NCARDS >= 14, "cards: %d", HELP_NCARDS);
+    int tasks = help_find("tasks");
+    CHECK(tasks >= 0 && !strcmp(HELP_CARDS[tasks].title, "Tasks"), "find tasks");
+    CHECK(help_find("TASKS") == tasks && help_find("todo") == tasks, "any case, other names");
+    int rep = help_find("repeat");
+    CHECK(rep >= 0 && !strncmp(HELP_CARDS[rep].title, "Repeats", 7), "repeat");
+    CHECK(help_find("reminders") == rep, "a word of the title");
+    CHECK(help_find("commands") >= 0 && help_find(":") < 0 && help_find("") < 0 &&
+          help_find("zzz") < 0 && help_find(NULL) < 0, "commands; nothing for :, '', zzz");
+    CHECK(help_find("ssh") == help_find("sessions"), "ssh: Sessions and SSH");
+    for (int i = 0; i < HELP_NCARDS; i++) {
+        const HelpCard *c = &HELP_CARDS[i];
+        CHECK(help_find(c->title) == i, "each found by its title: %s", c->title);
+        CHECK(help_count(c, "") > 0 && c->n > 0 && c->intro[0] && !strncmp(c->guide, "Guide/", 6),
+              "%s: examples, an introduction, a chapter", c->title);
+        for (int k = 0; k < c->n; k++)
+            CHECK(c->ex[k].kind == HX_GROUP || (c->ex[k].what[0] && c->ex[k].text[0]),
+                  "%s: example %d has text", c->title, k);
+    }
+    const HelpCard *t = &HELP_CARDS[tasks];
+    int milk = -1;
+    for (int k = 0; k < t->n; k++)
+        if (strstr(t->ex[k].text, "Buy milk"))
+            milk = k;
+    CHECK(milk >= 0 && help_matches(t, milk, "buy MILK") && !help_matches(t, milk, "ssh") &&
+          help_matches(t, milk, "tasks"), "matches: its text, any case; the card's title");
+    CHECK(help_count(t, "zzzz") == 0, "no match");
+    Buf p = {0};
+    buf_add(&p, "", 0);
+    help_plain("`a` lists `x`", &p);
+    CHECK(!strcmp(p.s, "a lists x"), "plain: %s", p.s);
+    buf_free(&p);
+
+    struct {
+        const char *note, *ex, *want;
+        size_t first, last;
+        const char *why;
+    } in[] = {
+        { "", "- [ ] a", "- [ ] a\n", 1, 1, "" },
+        { "# T\n- [ ] x\n", "- [ ] a", "# T\n- [ ] x\n- [ ] a\n", 3, 3, "" },
+        { "# T\n- [ ] x", "- [ ] a", "# T\n- [ ] x\n- [ ] a\n", 3, 3, "" },
+        { "# T\n1. one\n", "- [ ] a", "# T\n1. one\n- [ ] a\n", 3, 3, "" },
+        { "# T\nwords\n", "- [ ] a", "# T\nwords\n\n- [ ] a\n", 4, 4, "" },
+        { "# T\n- [ ] x\n", "[[A]]", "# T\n- [ ] x\n\n[[A]]\n", 4, 4, "" },
+        { "# T\n\n", "a\nb", "# T\n\na\nb\n", 3, 4, "" },
+        { "# T\n", "---\nk: v\n---", "---\nk: v\n---\n# T\n", 1, 3, "" },
+        { "", "---\nk: v\n---", "---\nk: v\n---\n", 1, 3, "" },
+        { "---\na: 1\n---\n# T\n", "---\nk: v\nl:\n  - x\n---",
+          "---\na: 1\nk: v\nl:\n  - x\n---\n# T\n", 3, 5, "" },
+        { "---\nk: 1\n---\n# T\n", "---\nk: v\nm: w\n---", "---\nk: 1\nm: w\n---\n# T\n", 3, 3,
+          "kept its own k" },
+        { "---\nK: 1\n---\n", "---\nk: v\n---", "---\nK: 1\nk: v\n---\n", 3, 3, "" },
+        { "---\nk: 1\nm: 2\n---\n", "---\nk: v\nm: w\n---", NULL, 0, 0, "it has k, m already" },
+        { "---\nk: 1\n", "---\nm: w\n---", NULL, 0, 0, "no closing ---" },
+        { "x", "", NULL, 0, 0, "nothing to put in" },
+    };
+    for (size_t k = 0; k < sizeof in / sizeof in[0]; k++) {
+        size_t f = 0, l = 0;
+        char why[200];
+        char *got = help_insert(in[k].note, in[k].ex, &f, &l, why, sizeof why);
+        CHECK(in[k].want ? got && !strcmp(got, in[k].want) && f == in[k].first && l == in[k].last
+                         : got == NULL,
+              "insert %zu: %s (lines %zu-%zu)", k, got ? got : "(none)", f, l);
+        CHECK(in[k].why[0] ? strstr(why, in[k].why) != NULL : !why[0], "insert %zu: why '%s'",
+              k, why);
+        free(got);
+    }
+}
+
 static void test_task_edits(void)
 {
     int today = 20261216;                       /* a Wednesday */
@@ -3790,6 +3877,7 @@ int main(void)
     test_mdtable();
     test_worklog();
     test_task_edits();
+    test_help();
     test_certs();
     test_xlsx();
     test_dbs();

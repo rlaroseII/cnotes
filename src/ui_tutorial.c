@@ -122,6 +122,16 @@ static int vault_has(const App *a, const char *text)
     return 0;
 }
 
+/* a note outside the guide's chapters has this text */
+static int notes_have(const App *a, const char *text)
+{
+    for (size_t i = 0; i < a->vault.count; i++)
+        if (strncmp(a->vault.notes[i].rel, "Guide/", 6) && a->vault.notes[i].text &&
+            strstr(a->vault.notes[i].text, text))
+            return 1;
+    return 0;
+}
+
 #define KEY_STEP(name, cond)                                        \
     static int name(const App *a, int ch) { (void)a; (void)ch; return cond; }
 
@@ -132,7 +142,7 @@ KEY_STEP(k_end,      in_list(a) && (is_key(ch, "G") || ch == KEY_END))
 KEY_STEP(k_home,     in_list(a) && (is_key(ch, "g") || ch == KEY_HOME))
 KEY_STEP(f_preview,  normal(a) && a->focus == FOCUS_PREVIEW)
 KEY_STEP(f_list,     normal(a) && a->focus == FOCUS_LIST && !a->zoom)
-KEY_STEP(m_help,     a->mode == MODE_HELP)
+KEY_STEP(m_help,     a->mode == MODE_HELPWIN)
 KEY_STEP(m_normal,   normal(a))
 
 /* 2. Reading a note */
@@ -194,6 +204,7 @@ KEY_STEP(d_daily,    normal(a) && is_key(ch, "d"))
 /* 8. Tasks */
 KEY_STEP(t_agenda,   a->mode == MODE_AGENDA)
 KEY_STEP(t_ticked,   file_has(a, "Groceries.md", "- [x] garlic"))
+KEY_STEP(t_routine,  normal(a) && notes_have(a, "[remind:: 22:30] [repeat:: every day]"))
 KEY_STEP(t_added,    a->mode == MODE_AGENDA && vault_has(a, "- [ ] Call the plumber [due:: "))
 
 /* 9. Templates */
@@ -346,11 +357,12 @@ static const Step L1[] = {
     { "`Shift-Tab` moves through the panes the other way. Press `Shift-Tab` to bring the "
       "bar back to the notes list.", f_list, 0,
       NULL, PL, "Shift-Tab Tab" },
-    { "You do not have to remember every key: `?` shows them all on one page, grouped by "
-      "what they do. Press `?`.", m_help, 0, NULL, 0, "?" },
-    { "That is every key. `j` and `k` scroll the page; `q` (or `Esc`) closes it and brings "
-      "you back where you were. Have a look, then press `q`.", m_normal, 0, NULL, 0,
-      "q Esc" },
+    { "You do not have to remember every key: `?` opens Help, a topic for each thing cnotes "
+      "does, with examples you can use as they are. Press `?`.", m_help, 0, NULL, 0, "?" },
+    { "Help looks the same wherever you press `?`: the topics on the left, the examples of "
+      "the one under the bar on the right (Keys, the first time). `j` and `k` move, `Tab` "
+      "goes into the examples, `/` finds one, and `Enter` uses it. Have a look, then press "
+      "`q` to close it.", m_normal, 0, NULL, 0, "q Esc" },
 };
 
 static const Step L2[] = {
@@ -591,6 +603,12 @@ static const Step L8[] = {
     { "There it is, due tomorrow. With the bar on a task, `e` edits its words, `d` its due "
       "date (`+3`, `fri`, `12-24`, or nothing for none), and `Del` deletes it after asking. "
       "Press `Esc` (or `q`) to close the list.", m_normal, 0, NULL, 0, NULL },
+    { "Help has an example of every way to write a task. Press `?`, then `/`, type "
+      "`routine` and press `Enter`: the first example is a reminder every evening. Press "
+      "`Enter` again to put it into the note on screen.", t_routine, 0, NULL, 0, "?" },
+    { "It is at the end of the note, selected. A routine has a time and a schedule but no "
+      "date, so it is never ticked off: it reminds you on every day it hits. Press `Enter` "
+      "to finish.", NULL, 0, NULL, 0, NULL },
 };
 
 static const char *const R9[] = { "Today's plan.md", "templates/Today's plan.md",
@@ -2657,6 +2675,34 @@ static void playground_ready(App *a)
              "cnotes playground --reset puts it back as new");
 }
 
+/* The guide's chapter called `at`: its note's name ("Guide/09 Tasks and
+ * reminders"), its number (9, 09), or a word starting its title ("tasks"). */
+static long guide_chapter(const Vault *v, const char *at)
+{
+    long idx = vault_find_rel(v, at);
+    if (idx >= 0)
+        return idx;
+    char *end;
+    long num = strtol(at, &end, 10);
+    int number = end != at && !*end && num >= 0 && num < 100;
+    for (size_t i = 0; i < v->count; i++) {
+        const char *rel = v->notes[i].rel;
+        if (strncmp(rel, "Guide/", 6))
+            continue;
+        const char *t = rel + 6;
+        if (number) {
+            if (isdigit((unsigned char)t[0]) && isdigit((unsigned char)t[1]) && t[2] == ' ' &&
+                (t[0] - '0') * 10 + (t[1] - '0') == num)
+                return (long)i;
+            continue;
+        }
+        size_t len;
+        if (str_istarts(t + strspn(t, "0123456789 "), at, &len))
+            return (long)i;
+    }
+    return -1;
+}
+
 void tut_begin(App *a)
 {
     const char *e = getenv("CNOTES_TUTORIAL");
@@ -2691,6 +2737,16 @@ void tut_begin(App *a)
     unsetenv("CNOTES_TUTORIAL");            /* (not for what this cnotes starts) */
     if (guide) {
         long idx = vault_find_rel(&a->vault, "Start here");
+        const char *at = getenv("CNOTES_GUIDE_AT");
+        if (at && *at) {                    /* cnotes guide 9, guide tasks: that chapter */
+            long hit = guide_chapter(&a->vault, at);
+            if (hit >= 0)
+                idx = hit;
+            else
+                snprintf(a->msg, sizeof a->msg, "no chapter of the guide called '%.100s': "
+                         "Start here lists them", at);
+        }
+        unsetenv("CNOTES_GUIDE_AT");
         if (idx >= 0)
             select_note(a, (size_t)idx);
         return;

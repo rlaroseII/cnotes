@@ -53,6 +53,9 @@ and offering to install the missing ones (`cnotes setup` runs it again, and
 short lessons, done for real in a vault of practice notes, that
 pick up where you left off (`cnotes tutorial`; Ctrl-T lists the lessons).
 The practice vault holds the guide too, a note per chapter: `cnotes guide`.
+Inside cnotes, `?` opens Help: a topic for each feature, with examples
+you can put straight into a note (`Enter`) or copy (`y`); `cnotes help
+tasks` prints one from a shell.
 
 ## Install
 

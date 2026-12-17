@@ -33,7 +33,7 @@ enum { FOCUS_LIST, FOCUS_PREVIEW, FOCUS_BACK, FOCUS_LINKS, FOCUS_COUNT };
 
 enum { MODE_NORMAL, MODE_SEARCH, MODE_NEW, MODE_RENAME, MODE_PICK, MODE_SWITCH,
        MODE_HELP, MODE_DELETE, MODE_AGENDA, MODE_GOTO, MODE_RUN, MODE_MENU, MODE_RUNBOOK,
-       MODE_TASKIN, MODE_TASKDEL };
+       MODE_TASKIN, MODE_TASKDEL, MODE_HELPWIN };
 /* what the task list's prompt is asking (MODE_TASKIN) */
 enum { TQ_NEW_TEXT = 1, TQ_NEW_DUE, TQ_EDIT_TEXT, TQ_EDIT_DUE };
 
@@ -149,8 +149,20 @@ typedef struct {
     long long rb_t0;
     char rb_rel[512], rb_where[300];
     int rb_done, rb_skipped;
-    int help_top;           /* ?: the first row shown */
+    int help_top;           /* a : command's output box: the first row shown */
     int help_rows, help_page; /*  how many rows it has (wrapped), and fit on screen */
+    /* ?: Help (ui_help.c) */
+    int hw_card, hw_ex;     /* the topic shown, the example selected in it (its n: More) */
+    int hw_focus;           /*   0: the topics, 1: the card */
+    int hw_top, hw_ttop;    /*   the card's first row shown; the topics' */
+    int hw_follow;          /*   keep the selected example in view */
+    int hw_rows, hw_page;   /*   the card's rows, and how many fit */
+    int hw_seen;            /*   opened before (this session) */
+    int hw_typing;          /*   / is being typed */
+    int hw_from;            /*   the mode it goes back to: MODE_NORMAL, MODE_AGENDA */
+    char hw_q[128];         /*   the filter */
+    int hw_msel, hw_mdrag;  /*   the mouse: text selected in the card, and dragging */
+    size_t hw_anchor, hw_lo, hw_hi;
     int ment_due;             /* unlinked mentions not yet found for this note */
     long long disk_checked;   /* auto_reload: when the files were last looked at, */
     unsigned long long disk_seen; /* and what vault_fingerprint said then */
@@ -435,6 +447,12 @@ const char *tut_env(void);              /* CNOTES_TUTORIAL=... for a new cnotes,
 /* ui_ssh.c: S's status check, started and read from the main loop. */
 int status_tick(App *a);                /* 1: new answers (draw again) */
 void status_stop(App *a);
+
+/* ui_help.c: ?, Help: the topics and their examples (help.h). help_open
+ * opens it, on `topic` if one is named (else the one shown last). */
+void help_open(App *a, const char *topic);
+void draw_helpwin(App *a, int rows, int cols, int *cy, int *cx);
+void key_helpwin(App *a, int ch);
 
 /* ui_cmd.c: the : command line (a word: a cnotes command). 0: quit. */
 int run_colon(App *a, const char *line);

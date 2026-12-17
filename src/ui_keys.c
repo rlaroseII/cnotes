@@ -37,6 +37,10 @@ void key_agenda(App *a, int ch)
         if (a->agsel < a->agenda.len)
             a->mode = MODE_TASKDEL;
         break;
+    case '?':                               /* Help; closing it comes back here */
+        help_open(a, NULL);
+        a->hw_from = MODE_AGENDA;
+        break;
     case '\n': case KEY_ENTER:
         if (a->agsel < a->agenda.len) {
             size_t note = a->agenda.items[a->agsel].note;
@@ -668,9 +672,7 @@ int key_normal(App *a, int ch)
         switch_refresh(a);
         break;
     case '?':
-        sv_free(&a->out);
-        a->mode = MODE_HELP;
-        a->help_top = 0;
+        help_open(a, NULL);
         break;
     case 'a':
         a->agsel = 0;
@@ -685,8 +687,8 @@ int key_normal(App *a, int ch)
     return 1;
 }
 
-/* ?: the keys. Arrows, j/k, PgUp/PgDn, Space, g/G and the wheel scroll it;
- * q, Esc, ?, Enter, or any other key, close it. */
+/* A : command's output, in a box. Arrows, j/k, PgUp/PgDn, Space, g/G and
+ * the wheel scroll it; q, Esc, ?, Enter, or any other key, close it. */
 void key_help(App *a, int ch)
 {
     int page = a->help_page > 0 ? a->help_page : 1;
