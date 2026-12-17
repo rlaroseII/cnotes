@@ -661,6 +661,38 @@ puts words there.
 picks the dictionary (by default from
 .BR LANG ).
 .TP
+.B attach \fInote\fP \fIfile\fP... \fR[\fP\-\-clipboard\fR] [\fP\-\-print\fR] [\fP\-\-dry\-run\fR]\fP
+Copies each
+.I file
+into the vault's attachment folder (see
+.BR attachment_folder )
+and links it at the end of
+.IR note :
+.B ![[photo.png]]
+for pictures, PDFs, sound and video,
+.B [[file.zip]]
+for the rest (Markdown links with
+.BR "link_style = markdown" ).
+A name that is taken gets a number
+.RB ( "photo 1.png" );
+the same file again is not copied twice; a file already in the vault is
+linked where it is.
+.B \-\-clipboard
+takes the clipboard's picture, saved as
+.B "Pasted image YYYYMMDDHHMMSS.png"
+(as Obsidian names one), or the files a file manager copied; it is read
+with
+.BR wl\-paste ,
+.BR xclip ,
+PowerShell under WSL, or
+.BR pngpaste .
+.B \-\-print
+saves them and prints the links, the note left alone (the Vim plugin's
+.B :CnotesPasteImage
+uses it).
+.B \-\-json
+says what was saved where.
+.TP
 .B print \fInote\fP \fR[\fP\-\-printer \fIname\fP\fR] [\fP\-\-copies \fIn\fP\fR] [\fP\-\-lines \fIa\fP\-\fIb\fP\fR] [\fP\-\-dry\-run\fR] [\fP\-\-browser\fR]\fP, \fBprint \-\-list\fP
 .I note
 laid out for paper as plain text: the title on top, headings underlined,
@@ -1203,6 +1235,33 @@ with
 .B Y
 again right after copies the path of its file.
 .TP
+.BR Ctrl\-V ", " P
+Pastes the clipboard's picture (or the files a file manager copied) into
+the note on screen, as
+.B "attach \-\-clipboard"
+does, and shows its link selected; from the trash or Sessions, into today's
+daily note. Nothing is written to a note changed on disk since it was read.
+.B P
+is for terminals that keep Ctrl\-V for their own paste. Pasting text that
+names files (a file copied or dropped from a file manager, with the
+terminal's own paste) asks whether to attach them;
+.B y
+does.
+.B :attach
+.I file...
+attaches files by name (Tab completes the path).
+.TP
+.B V
+Shows the picture selected in the Links pane, or the one on the line under
+the bar, or the note's first, full screen with
+.BR chafa (1),
+.B viu
+or
+.BR timg ,
+whichever is installed; Enter comes back. The preview shows a line under
+each embedded file: a picture's kind, size in pixels and bytes, or that the
+file is missing.
+.TP
 .B L
 In the backlinks pane, below the backlinks, are the unlinked mentions:
 places that name the note (its title or an alias) in plain text.
@@ -1689,6 +1748,8 @@ rdp_command       = xfreerdp      # RDP (or remmina); empty: the first found
 vnc_command       = vncviewer     # VNC (or remmina)
 mouse             = on            # off: the terminal keeps the mouse
 link_style        = wiki          # how L links: wiki or markdown
+attachment_folder = ./            # pasted pictures and files: / the top,
+                                  # ./ beside the note, ./sub, or a folder
 auto_reload       = on            # reload when files change on disk
 sync              = off           # on: cnotes sync by itself (start, edits, quit)
 exclude           = Archive/      # excluded files; may repeat

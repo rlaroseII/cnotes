@@ -33,7 +33,7 @@ enum { FOCUS_LIST, FOCUS_PREVIEW, FOCUS_BACK, FOCUS_LINKS, FOCUS_COUNT };
 
 enum { MODE_NORMAL, MODE_SEARCH, MODE_NEW, MODE_RENAME, MODE_PICK, MODE_SWITCH,
        MODE_HELP, MODE_DELETE, MODE_AGENDA, MODE_GOTO, MODE_RUN, MODE_MENU, MODE_RUNBOOK,
-       MODE_TASKIN, MODE_TASKDEL, MODE_HELPWIN };
+       MODE_TASKIN, MODE_TASKDEL, MODE_HELPWIN, MODE_ATTACHASK };
 /* what the task list is editing in place (MODE_TASKIN): a new task, or the
  * one under the bar; and which of its fields has the cursor */
 enum { TQ_NEW = 1, TQ_EDIT };
@@ -202,6 +202,7 @@ typedef struct {
     char msg[1600];         /* one-shot status message */
     StrVec out;             /* a : command's output, shown in ?'s box (NULL-ended) */
     char outtitle[200];     /*   and the command, for its frame */
+    StrVec attach_ask;      /* a paste named these files: attach them? (MODE_ATTACHASK) */
 } App;
 
 typedef struct {
@@ -462,6 +463,23 @@ const char *tut_env(void);              /* CNOTES_TUTORIAL=... for a new cnotes,
 /* ui_ssh.c: S's status check, started and read from the main loop. */
 int status_tick(App *a);                /* 1: new answers (draw again) */
 void status_stop(App *a);
+
+/* ui_attach.c: pictures and files in notes.
+ * put_target: the note things go into (the one on screen; from the trash or
+ * Sessions, today's daily note, made if need be), or NULL (a->msg says
+ * why). put_fresh: 0, said in a->msg, if the note changed on disk since it
+ * was read. put_into: `text` at the note's end (properties into its own,
+ * help_insert), then the note shown with those lines selected; 0, or -1
+ * (a->msg says why). */
+const Note *put_target(App *a);
+int put_fresh(App *a, const Note *n);
+int put_into(App *a, const Note *n, const char *text, char *why, size_t wn, size_t *first,
+             size_t *last);
+void paste_picture(App *a);                 /* Ctrl-V, P */
+void attach_files(App *a, const StrVec *files);     /* :attach */
+int paste_ask(App *a, const char *text);    /* a paste of file names: 1 if it asks */
+void paste_answer(App *a, int ch);          /* its y, or not */
+void view_picture(App *a);                  /* V */
 
 /* ui_help.c: ?, Help: the topics and their examples (help.h). help_open
  * opens it, on `topic` if one is named (else the one shown last). */

@@ -26,6 +26,17 @@ when its preview shows them (# there turns them on and off). Opened by
 Vim itself, a note gets them if cnotes's settings say line_numbers = on;
 otherwise your vimrc decides. :set number! turns them on or off in Vim.
 
+                                                *:CnotesPasteImage*
+:CnotesPasteImage   Saves the picture on the clipboard (or the files a file
+                    manager copied) into the vault's attachment folder, as
+                    cnotes's Ctrl-V does, and puts its link after the
+                    cursor: ![[Pasted image 20261217143012.png]]. The note
+                    must have been written once. Map it to a key if you
+                    like: >
+                        nnoremap <leader>p :CnotesPasteImage<CR>
+<                   It reads the clipboard with wl-paste (Wayland), xclip
+                    (X11), PowerShell (WSL) or pngpaste (macOS).
+
 Settings, in your vimrc:
   let g:cnotes_bin = 'cnotes'          the program to ask
   let g:cnotes_auto = 0                complete only on CTRL-X CTRL-O

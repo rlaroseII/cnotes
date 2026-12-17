@@ -32,6 +32,8 @@ typedef struct {
     char change_folder[256];         /* cnotes change: one note per change */
     char ticket_folder[256];         /* cnotes ticket: one note per ticket */
     char snippet_folder[256];        /* cnotes snip: canned replies */
+    char attachment_folder[256];     /* new attachments: "/", "./", "./sub" or a folder;
+                                        "": the top (Obsidian), else attachments */
     char date_format[64];        /* {{date}} in templates */
     char time_format[64];        /* {{time}} in templates */
     char new_note_template[256]; /* applied to every new note, "" = none */

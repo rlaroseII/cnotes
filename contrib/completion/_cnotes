@@ -127,6 +127,7 @@ _cnotes() {
     'print:a note on paper'
     'guide:the beginner'"'"'s guide, a note per chapter'
     'help:examples of what to write and type, by topic'
+    'attach:copy files (or the clipboard'"'"'s picture) into the vault, linked in a note'
     'dump:everything, for debugging'
   )
   common=(
@@ -156,8 +157,12 @@ _cnotes() {
           _arguments $common '--dry-run[show what would change]' '1:note:_cnotes_notes' '2:new name: ' ;;
         move)
           _arguments $common '--dry-run[show what would change]' '1:note:_cnotes_notes' '2:folder:_files -/' ;;
+        attach)
+          _arguments $common '--clipboard[the clipboard'"'"'s picture or copied files]' \
+            '--print[copy them, print the links, leave the note]' \
+            '--dry-run[show what would happen]' '1:note:_cnotes_notes' '*:file:_files' ;;
         help)
-          _arguments $common '1:topic:(links tasks repeats search tags daily templates folders sessions ssh inventory subnet settings commands keys)' ;;
+          _arguments $common '1:topic:(links pictures tasks repeats search tags daily templates folders sessions ssh inventory subnet settings commands keys)' ;;
         done)
           _arguments $common '1:note:_cnotes_notes' '2:line number: ' ;;
         new)

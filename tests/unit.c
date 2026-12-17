@@ -12,6 +12,7 @@
 
 #include "datefmt.h"
 #include "help.h"
+#include "attach.h"
 #include "hosts.h"
 #include "inventory.h"
 #include "netcalc.h"
@@ -270,7 +271,8 @@ static void test_anchors(void)
     const char *want =
         "top\n![[Plan#Budget]]\n\x01## Budget\n\x01less\n```\n![[Plan]]\n```\n![[Loop]]\n"
         "\x01loop\n\x01![[Home]]\n\x01\x01(Home is already shown here)\n"
-        "![[Plan#Gone]]\n\x01(no heading 'Gone' in Plan)\n![[pic.png]]\nend\n";
+        "![[Plan#Gone]]\n\x01(no heading 'Gone' in Plan)\n![[pic.png]]\n"
+        "\x01(no file called 'pic.png')\nend\n";
     CHECK(strcmp(out.s, want) == 0, "links_expand:\n%s", out.s);
     const char *end = strstr(v.notes[home].text, "end");
     CHECK(strcmp(out.s + links_map_offset(&map, (size_t)(end - v.notes[home].text)), "end\n") == 0,
@@ -2001,6 +2003,8 @@ static void test_help(void)
         { "---\nk: 1\nm: 2\n---\n", "---\nk: v\nm: w\n---", NULL, 0, 0, "it has k, m already" },
         { "---\nk: 1\n", "---\nm: w\n---", NULL, 0, 0, "no closing ---" },
         { "x", "", NULL, 0, 0, "nothing to put in" },
+        { "# T\n![[a.png]]\n", "![[b.png]]", "# T\n![[a.png]]\n![[b.png]]\n", 3, 3, "" },
+        { "# T\nsee [[A]] too\n", "![[b.png]]", "# T\nsee [[A]] too\n\n![[b.png]]\n", 4, 4, "" },
     };
     for (size_t k = 0; k < sizeof in / sizeof in[0]; k++) {
         size_t f = 0, l = 0;
@@ -2013,6 +2017,185 @@ static void test_help(void)
               k, why);
         free(got);
     }
+}
+
+/* Attachments (attach.h): where they go, a picture's kind and size, names,
+ * copying in, links, pasted names, base64. */
+static void test_attach(void)
+{
+    Settings st;
+    memset(&st, 0, sizeof st);
+    char f[256];
+    struct { const char *set; int obs; const char *note, *want; } fo[] = {
+        { "", 0, "projects/Plan", "attachments" }, { "", 1, "projects/Plan", "" },
+        { "/", 0, "a/b/Plan", "" }, { "./", 0, "a/b/Plan", "a/b" }, { "./", 0, "Plan", "" },
+        { "./img", 0, "a/Plan", "a/img" }, { "./img", 0, "Plan", "img" },
+        { "files/pics/", 0, "a/Plan", "files/pics" }, { "/files", 1, "Plan", "files" },
+        { "///x//y/./", 0, "Plan", "x/y" }, { "../../etc", 0, "Plan", "attachments" },
+        { "./../..", 0, "a/Plan", "attachments" }, { "a/../b", 0, "Plan", "attachments" },
+    };
+    for (size_t k = 0; k < sizeof fo / sizeof fo[0]; k++) {
+        snprintf(st.attachment_folder, sizeof st.attachment_folder, "%s", fo[k].set);
+        st.obsidian = fo[k].obs;
+        attach_folder(&st, fo[k].note, f, sizeof f);
+        CHECK(!strcmp(f, fo[k].want), "folder '%s' for %s: '%s'", fo[k].set, fo[k].note, f);
+    }
+
+    char kind[16];
+    int w, h;
+    const unsigned char pngh[] = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x05\0\0\0\x02\xd0\x08\x02";
+    CHECK(attach_image_mem(pngh, sizeof pngh, kind, sizeof kind, &w, &h) == 1 &&
+          !strcmp(kind, "PNG") && w == 1280 && h == 720, "png %s %dx%d", kind, w, h);
+    const unsigned char gif[] = "GIF89a\x40\x01\xf0\x00";
+    CHECK(attach_image_mem(gif, 10, kind, sizeof kind, &w, &h) == 1 && w == 320 && h == 240,
+          "gif %dx%d", w, h);
+    const unsigned char jpg[] = "\xff\xd8\xff\xe0\x00\x04xx\xff\xc0\x00\x11\x08\x01\xe0\x02\x80\x03xxxx";
+    CHECK(attach_image_mem(jpg, sizeof jpg - 1, kind, sizeof kind, &w, &h) == 1 &&
+          !strcmp(kind, "JPEG") && w == 640 && h == 480, "jpeg %dx%d", w, h);
+    unsigned char webp[40] = "RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0\0\0\0\0";
+    webp[24] = 0x7f; webp[25] = 0x02; webp[27] = 0xdf; webp[28] = 0x01;   /* 640x480 */
+    CHECK(attach_image_mem(webp, sizeof webp, kind, sizeof kind, &w, &h) == 1 &&
+          !strcmp(kind, "WebP") && w == 640 && h == 480, "webp %dx%d", w, h);
+    unsigned char bmp[30] = "BM";
+    bmp[18] = 100; bmp[22] = 0x9c; bmp[23] = 0xff; bmp[24] = 0xff; bmp[25] = 0xff;  /* -100 */
+    CHECK(attach_image_mem(bmp, sizeof bmp, kind, sizeof kind, &w, &h) == 1 && w == 100 &&
+          h == 100, "bmp %dx%d", w, h);
+    const char *svg = "\xef\xbb\xbf <?xml version=\"1.0\"?>\n<svg width=\"10\">";
+    CHECK(attach_image_mem((const unsigned char *)svg, strlen(svg), kind, sizeof kind, &w, &h) == 1
+          && !strcmp(kind, "SVG") && w == 0, "svg");
+    CHECK(attach_image_mem((const unsigned char *)"hello", 5, kind, sizeof kind, &w, &h) == 0 &&
+          attach_image_mem(pngh, 10, kind, sizeof kind, &w, &h) == 0, "not pictures");
+    const unsigned char cut[] = "\xff\xd8\xff\xe0\xff\xff";
+    CHECK(attach_image_mem(cut, 6, kind, sizeof kind, &w, &h) == 1 && w == 0, "a cut JPEG");
+
+    CHECK(attach_is_embedded("a/b.PNG") && attach_is_embedded("x.pdf") &&
+          !attach_is_embedded("x.zip") && !attach_is_embedded("noext"), "embedded kinds");
+    char nm[64];
+    attach_clean_name("/tmp/a#b[c]|d^e\\f.png", nm, sizeof nm);
+    CHECK(!strcmp(nm, "a-b-c--d-e-f.png"), "clean: %s", nm);
+    attach_clean_name("...", nm, sizeof nm);
+    CHECK(!strcmp(nm, "attachment"), "clean dots: %s", nm);
+    attach_clean_name(".hidden. ", nm, sizeof nm);
+    CHECK(!strcmp(nm, "hidden"), "clean ends: %s", nm);
+
+    struct tm tm = { .tm_year = 126, .tm_mon = 11, .tm_mday = 17, .tm_hour = 14, .tm_min = 30,
+                     .tm_sec = 12, .tm_isdst = -1 };
+    attach_paste_name(mktime(&tm), "png", nm, sizeof nm);
+    CHECK(!strcmp(nm, "Pasted image 20261217143012.png"), "paste name %s", nm);
+
+    Buf b = {0};
+    CHECK(attach_base64("aGVs\nbG8=", &b) == 0 && b.len == 5 && !memcmp(b.s, "hello", 5),
+          "base64");
+    buf_free(&b);
+    CHECK(attach_base64("aGV*", &b) == -1, "base64 refuses junk");
+    buf_free(&b);
+    CHECK(attach_base64("aGVs=bG8", &b) == -1, "base64: nothing after =");
+    buf_free(&b);
+
+    char dir[] = "/tmp/cnotes-attach-XXXXXX", out[] = "/tmp/cnotes-attach-out-XXXXXX";
+    if (!mkdtemp(dir) || !mkdtemp(out)) {
+        CHECK(0, "mkdtemp");
+        return;
+    }
+    write_note(dir, "Plan", "# Plan\n");
+    char src[600], src2[600], other[600];
+    snprintf(src, sizeof src, "%s/shot.png", out);
+    snprintf(src2, sizeof src2, "%s/my shot (1).png", out);
+    snprintf(other, sizeof other, "%s/sub", out);
+    FILE *fp = fopen(src, "wb");
+    if (fp) { fwrite(pngh, 1, sizeof pngh, fp); fclose(fp); }
+    fp = fopen(src2, "wb");
+    if (fp) { fputs("different", fp); fclose(fp); }
+    mkdir(other, 0700);
+    Vault v;
+    CHECK(vault_load(&v, dir) == 0, "attach vault");
+    char rel[600], err[300] = "";
+    int copied = 0;
+    CHECK(attach_put(&v, "attachments", src, src, NULL, 0, 1, rel, sizeof rel, &copied, err,
+                     sizeof err) == 0 && copied && !strcmp(rel, "attachments/shot.png"),
+          "dry run: %s %s", rel, err);
+    char p[700];
+    snprintf(p, sizeof p, "%s/attachments", dir);
+    struct stat sb;
+    CHECK(stat(p, &sb) != 0, "dry run writes nothing");
+    CHECK(attach_put(&v, "attachments", src, src, NULL, 0, 0, rel, sizeof rel, &copied, err,
+                     sizeof err) == 0 && copied && !strcmp(rel, "attachments/shot.png"),
+          "copied: %s %s", rel, err);
+    CHECK(attach_put(&v, "attachments", src, src, NULL, 0, 0, rel, sizeof rel, &copied, err,
+                     sizeof err) == 0 && !copied && !strcmp(rel, "attachments/shot.png"),
+          "the same file again: not copied (%s)", rel);
+    CHECK(attach_put(&v, "attachments", "shot.png", NULL, "other", 5, 0, rel, sizeof rel,
+                     &copied, err, sizeof err) == 0 && copied &&
+          !strcmp(rel, "attachments/shot 1.png"), "a taken name gets a number: %s", rel);
+    CHECK(attach_put(&v, "", src2, src2, NULL, 0, 0, rel, sizeof rel, &copied, err,
+                     sizeof err) == 0 && !strcmp(rel, "my shot (1).png"), "at the top: %s", rel);
+    snprintf(p, sizeof p, "%s/attachments/shot.png", dir);
+    CHECK(attach_put(&v, "elsewhere", p, p, NULL, 0, 0, rel, sizeof rel, &copied, err,
+                     sizeof err) == 0 && !copied && !strcmp(rel, "attachments/shot.png"),
+          "a file in the vault: linked where it is (%s)", rel);
+    CHECK(attach_put(&v, "x", other, other, NULL, 0, 0, rel, sizeof rel, &copied, err,
+                     sizeof err) == -1 && strstr(err, "not a file"), "a folder: %s", err);
+    char link[700], outside[700];
+    snprintf(link, sizeof link, "%s/out", dir);
+    snprintf(outside, sizeof outside, "%s", out);
+    CHECK(symlink(outside, link) == 0 &&
+          attach_put(&v, "out", src, src, NULL, 0, 0, rel, sizeof rel, &copied, err,
+                     sizeof err) == -1 && strstr(err, "not a folder inside the vault"),
+          "a folder that is a link out of the vault: refused (%s)", err);
+    CHECK(attach_put(&v, "x", "/nonexistent/zz.png", "/nonexistent/zz.png", NULL, 0, 0, rel,
+                     sizeof rel, &copied, err, sizeof err) == -1, "missing: %s", err);
+    vault_free(&v);
+    CHECK(vault_load(&v, dir) == 0, "attach vault again");
+    Buf l = {0};
+    attach_link(&v, "Plan", "attachments/shot.png", 0, &l);
+    CHECK(!strcmp(l.s, "![[shot.png]]"), "link %s", l.s);
+    l.len = 0;
+    attach_link(&v, "Plan", "attachments/shot 1.png", 0, &l);
+    CHECK(!strcmp(l.s, "![[shot 1.png]]"), "link %s", l.s);
+    l.len = 0;
+    attach_link(&v, "a/Plan", "attachments/shot 1.png", 1, &l);
+    CHECK(!strcmp(l.s, "![](../attachments/shot%201.png)"), "markdown link %s", l.s);
+    l.len = 0;
+    attach_link(&v, "attachments/Plan", "attachments/x.zip", 1, &l);
+    CHECK(!strcmp(l.s, "[x](x.zip)"), "markdown, beside it, not shown: %s", l.s);
+    l.len = 0;
+    attach_link(&v, "Plan", "my shot (1).png", 1, &l);
+    CHECK(!strcmp(l.s, "![](<my shot (1).png>)"), "markdown with ( ): %s", l.s);
+    l.len = 0;
+    attach_link(&v, "Plan", "docs/report.zip", 0, &l);
+    CHECK(!strcmp(l.s, "[[report.zip]]"), "not shown: %s", l.s);
+    buf_free(&l);
+    vault_free(&v);
+
+    StrVec got = {0};
+    char text[2000];
+    snprintf(text, sizeof text, "%s\n", src);
+    CHECK(attach_pasted_paths(text, &got) == 1 && got.len == 1, "a path");
+    sv_free(&got);
+    snprintf(text, sizeof text, "'%s' '%s'", src, src2);
+    CHECK(attach_pasted_paths(text, &got) == 1 && got.len == 2, "two quoted");
+    sv_free(&got);
+    snprintf(text, sizeof text, "file://%s", src2);
+    for (char *q = strstr(text, "my shot"); q && *q; q++)
+        if (*q == ' ') {
+            memmove(q + 3, q + 1, strlen(q + 1) + 1);
+            memcpy(q, "%20", 3);
+        }
+    CHECK(attach_pasted_paths(text, &got) == 1 && got.len == 1 && strstr(got.items[0], "my shot"),
+          "a file:// URI: %s", text);
+    sv_free(&got);
+    snprintf(text, sizeof text, "%s/my\\ shot\\ (1).png", out);
+    CHECK(attach_pasted_paths(text, &got) == 1, "\\-escaped spaces: %s", text);
+    sv_free(&got);
+    snprintf(text, sizeof text, "%s\n/no/such/file.png", src);
+    CHECK(attach_pasted_paths(text, &got) == 0 && got.len == 0, "one missing: none");
+    CHECK(attach_pasted_paths("just some words", &got) == 0, "words");
+    CHECK(attach_pasted_paths("https://example.com/a.png", &got) == 0, "a web address");
+    CHECK(attach_pasted_paths(" \n\n", &got) == 0, "nothing");
+    CHECK(attach_pasted_paths(other, &got) == 0, "a folder is not a file");
+    snprintf(text, sizeof text, "'%s' words", src);
+    CHECK(attach_pasted_paths(text, &got) == 0, "quoted, then not");
+    sv_free(&got);
 }
 
 static void test_task_edits(void)
@@ -3878,6 +4061,7 @@ int main(void)
     test_worklog();
     test_task_edits();
     test_help();
+    test_attach();
     test_certs();
     test_xlsx();
     test_dbs();

@@ -96,6 +96,7 @@ static void app_free(App *a)
     iv_free(&a->dmap);
     sv_free(&a->tabc);
     sv_free(&a->out);
+    sv_free(&a->attach_ask);
     status_stop(a);
     iv_free(&a->lnum);
     iv_free(&a->kept);
@@ -169,9 +170,11 @@ static int reclaim_terminal(void)
     if (tcgetattr(0, &t) != 0 || !(t.c_lflag & (ICANON | ECHO)))
         return 0;
     reset_prog_mode();
-    if (tcgetattr(0, &t) == 0 && (t.c_cc[VINTR] != _POSIX_VDISABLE || t.c_cc[VSUSP] != _POSIX_VDISABLE)) {
-        t.c_cc[VINTR] = _POSIX_VDISABLE;    /* (Ctrl-C and Ctrl-Z keys again) */
+    if (tcgetattr(0, &t) == 0 && (t.c_cc[VINTR] != _POSIX_VDISABLE || t.c_cc[VSUSP] != _POSIX_VDISABLE ||
+                                   t.c_cc[VLNEXT] != _POSIX_VDISABLE)) {
+        t.c_cc[VINTR] = _POSIX_VDISABLE;    /* (Ctrl-C, Ctrl-Z and Ctrl-V keys again) */
         t.c_cc[VSUSP] = _POSIX_VDISABLE;
+        t.c_cc[VLNEXT] = _POSIX_VDISABLE;
         tcsetattr(0, TCSANOW, &t);
     }
     flushinp();                             /* (half-typed echoes: not keys) */
@@ -217,7 +220,8 @@ static void screen_start(const App *a)
     if (tcgetattr(0, &tio) == 0) {          /* a signal (the editor still gets it) */
         tio.c_cc[VINTR] = _POSIX_VDISABLE;
         tio.c_cc[VSUSP] = _POSIX_VDISABLE;  /* Ctrl-Z too: suspend() does it, */
-        tcsetattr(0, TCSANOW, &tio);        /* and gives the shell its terminal back */
+        tio.c_cc[VLNEXT] = _POSIX_VDISABLE; /* and gives the shell its terminal back; */
+        tcsetattr(0, TCSANOW, &tio);        /* Ctrl-V pastes a picture */
     }
     keypad(stdscr, TRUE);
     set_escdelay(25);
@@ -331,6 +335,7 @@ static int dispatch_key(App *a, int ch)
     switch (a->mode) {
     case MODE_HELP:   key_help(a, ch); break;
     case MODE_HELPWIN: key_helpwin(a, ch); break;
+    case MODE_ATTACHASK: paste_answer(a, ch); break;
     case MODE_AGENDA: key_agenda(a, ch); break;
     case MODE_TASKDEL:
         a->mode = MODE_AGENDA;
@@ -389,9 +394,11 @@ static void paste(App *a)
     buf[n] = '\0';
     int prompt = a->mode == MODE_SEARCH || a->mode == MODE_NEW || a->mode == MODE_RENAME ||
                  a->mode == MODE_GOTO || a->mode == MODE_TASKIN;
+    if (!prompt && a->mode == MODE_NORMAL && paste_ask(a, buf))
+        return;                             /* files (copied or dropped): attach them? */
     if (!prompt) {
         snprintf(a->msg, sizeof a->msg, "a paste is not keys here: `:` or `/` first to paste "
-                 "into a line");
+                 "into a line (a picture: Ctrl-V or P)");
         return;
     }
     for (size_t i = 0; i < n; i++) {

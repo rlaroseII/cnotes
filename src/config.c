@@ -173,6 +173,7 @@ static int set_key(Settings *s, const char *k, const char *v)
         { "ticket_folder",     s->ticket_folder,     sizeof s->ticket_folder, 1 },
         { "change_folder",     s->change_folder,     sizeof s->change_folder, 1 },
         { "snippet_folder",    s->snippet_folder,    sizeof s->snippet_folder, 1 },
+        { "attachment_folder", s->attachment_folder, sizeof s->attachment_folder, 0 },
         { "date_format",       s->date_format,       sizeof s->date_format, 0 },
         { "time_format",       s->time_format,       sizeof s->time_format, 0 },
         { "new_note_template", s->new_note_template, sizeof s->new_note_template, 1 },
@@ -647,6 +648,7 @@ void settings_read_obsidian(Settings *s, const char *root)
         if (json_get_string(t, "newFileLocation", v, sizeof v) == 1)
             (void)parse_location(v, &s->new_location);
         take(t, "newFileFolderPath", s->new_folder, sizeof s->new_folder, 1, 0);
+        take(t, "attachmentFolderPath", s->attachment_folder, sizeof s->attachment_folder, 0, 1);
         /* Obsidian's "Deleted files" option. "system" (the OS trash) is
          * treated like "local": the vault's .trash folder, which works on
          * every system and filesystem. */

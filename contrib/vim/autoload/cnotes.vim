@@ -31,6 +31,17 @@ function! s:find_vault(file) abort
   return ''
 endfunction
 
+" The vault of `file`, for a command run before cnotes#setup saw the buffer.
+function! cnotes#setup_for(file) abort
+  if !executable(g:cnotes_bin)
+    return
+  endif
+  let l:root = s:find_vault(a:file)
+  if l:root !=# ''
+    let b:cnotes_vault = l:root
+  endif
+endfunction
+
 function! cnotes#setup() abort
   if !executable(g:cnotes_bin)
     return
@@ -448,4 +459,37 @@ function! s:done() abort
   else
     call cursor(line('.'), l:col + 1)
   endif
+endfunction
+
+" :CnotesPasteImage - cnotes attach --clipboard --print saves the clipboard's
+" picture (or copied files) into the vault's attachment folder and prints
+" the links; they go in after the cursor (one link: in the line; several:
+" a line each below it).
+function! cnotes#paste_image() abort
+  if !exists('b:cnotes_vault')
+    call cnotes#setup_for(expand('%:p'))
+  endif
+  if !exists('b:cnotes_vault') || !executable(g:cnotes_bin)
+    echohl ErrorMsg | echomsg 'cnotes: this file is not in a vault' | echohl None
+    return
+  endif
+  let l:file = expand('%:p')
+  if !filereadable(l:file)
+    echohl ErrorMsg | echomsg 'cnotes: write the note first (:w), then paste' | echohl None
+    return
+  endif
+  let l:rel = fnamemodify(l:file, ':r')[len(b:cnotes_vault):]
+  let l:out = systemlist(shellescape(g:cnotes_bin) . ' --vault ' . shellescape(b:cnotes_vault)
+        \ . ' attach ' . shellescape(l:rel) . ' --clipboard --print')
+  if v:shell_error || empty(l:out)
+    echohl ErrorMsg
+    echomsg 'cnotes: ' . substitute(join(l:out, ' '), '^cnotes: ', '', '')
+    echohl None
+    return
+  endif
+  let l:save = [getreg('z'), getregtype('z')]
+  call setreg('z', len(l:out) == 1 ? l:out[0] : l:out, len(l:out) == 1 ? 'c' : 'l')
+  normal! "zp
+  call setreg('z', l:save[0], l:save[1])
+  echomsg 'cnotes: ' . (len(l:out) == 1 ? l:out[0] : len(l:out) . ' files') . ' added'
 endfunction

@@ -5,6 +5,24 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 ## [Unreleased]
 
 ### Added
+- Pictures and files in notes. `Ctrl-V` (or `P`, for terminals that keep
+  `Ctrl-V`) pastes the clipboard's picture into the note on screen: saved
+  in the vault as `Pasted image YYYYMMDDHHMMSS.png`, as Obsidian names one,
+  and linked at the end of the note (`![[...]]`), shown selected. The
+  clipboard is read with wl-paste (Wayland), xclip (X11), PowerShell (WSL)
+  or pngpaste (macOS); files copied in a file manager paste the same way.
+  Text pasted into the terminal that names files (a file copied or dropped
+  from a file manager) asks whether to attach them. `:attach FILE...`
+  attaches files by name, `Tab` completing the path, and `cnotes attach
+  NOTE FILE...` (`--clipboard`, `--print`, `--dry-run`, `--json`) does it
+  from a shell. Files go where Obsidian puts new attachments, else in
+  `attachments/`; the new `attachment_folder` setting (`/`, `./`, `./sub`
+  or a folder) says otherwise. A taken name gets a number, and the same
+  file is not copied twice. `V` shows a picture full screen with chafa, viu
+  or timg. The preview shows a line under each embedded file: a picture's
+  kind, size and dimensions, or that it is missing. The Vim plugin's
+  `:CnotesPasteImage` puts the clipboard's picture into the vault and its
+  link where the cursor is. Help has a Pictures and files topic.
 - Help (`?`): a topic for each thing cnotes does (links, tasks, repeats,
   search, tags and properties, daily notes, templates, folders, sessions,
   the inventory, subnets, settings, `:` commands and the keys), each with

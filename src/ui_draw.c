@@ -1299,6 +1299,7 @@ static void status_text(const App *a, char *bar, size_t n)
             snprintf(bar, n, " :");
         return;
     case MODE_DELETE: snprintf(bar, n, " %s", a->input); return;
+    case MODE_ATTACHASK: snprintf(bar, n, " %s", a->input); return;
     case MODE_NEW:
         snprintf(bar, n, " New note: type a title  Enter create  Esc cancel");
         return;

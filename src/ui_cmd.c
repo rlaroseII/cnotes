@@ -15,7 +15,9 @@
 #include "ui_app.h"
 #include "hosts.h"
 
+#include <dirent.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -87,6 +89,7 @@ static const Cmd CMDS[] = {
     { "restore",         C_CHANGE, 0, "bring NOTE back from the trash" },
     { "done",            C_CHANGE, 0, "tick the task on NOTE:LINE" },
     { "rename-property", C_CHANGE, 0, "rename a property in every note" },
+    { "attach",          C_UI,     0, "FILE...: into the attachment folder, linked in this note (Tab completes)" },
     { "runbook",         C_UI,     0, "step through this note's code blocks, a run recorded" },
     { "help",            C_UI,     0, "Help: examples by topic (:help tasks; ? too)" },
     { "q",               C_UI,     0, "quit (as q)" },
@@ -283,6 +286,26 @@ int run_colon(App *a, const char *line)
         }
         help_open(a, topic.s);
         buf_free(&topic);
+    } else if (c->kind == C_UI && !strcmp(c->name, "attach")) {
+        a->mode = MODE_NORMAL;
+        StrVec files = {0};                 /* ~/ is home; others: from where cnotes started */
+        for (size_t i = 1; i < w.len; i++) {
+            const char *f = w.items[i], *home = getenv("HOME");
+            Buf p = {0};
+            if (f[0] == '~' && (f[1] == '/' || !f[1]) && home) {
+                buf_adds(&p, home);
+                buf_adds(&p, f + 1);
+            } else {
+                buf_adds(&p, f);
+            }
+            sv_push(&files, buf_take(&p));
+        }
+        if (!files.len)
+            snprintf(a->msg, sizeof a->msg, ":attach FILE... copies files into the attachment "
+                     "folder and links them here (Tab completes; a picture: Ctrl-V or P)");
+        else
+            attach_files(a, &files);
+        sv_free(&files);
     } else if (c->kind == C_UI && !strcmp(c->name, "runbook")) {
         a->mode = MODE_NORMAL;
         runbook_start(a);
@@ -437,12 +460,79 @@ int run_colon(App *a, const char *line)
 
 /* Tab at ":": the commands that start with what is typed (and with one,
  * the whole name). */
+/* :attach's last word, completed as a file's path: all of it when one
+ * name fits, else what the names share, with the names shown. */
+static int by_name(const void *x, const void *y)
+{
+    return strcmp(*(char *const *)x, *(char *const *)y);
+}
+
+static void path_complete(App *a, char *word)
+{
+    const char *home = getenv("HOME");
+    char typed[1024];
+    if (word[0] == '~' && word[1] == '/' && home)
+        snprintf(typed, sizeof typed, "%.500s%.500s", home, word + 1);
+    else
+        snprintf(typed, sizeof typed, "%s", word);
+    const char *slash = strrchr(typed, '/');
+    char dir[1024];
+    snprintf(dir, sizeof dir, "%.*s", slash ? (int)(slash - typed) + 1 : 0, typed);
+    const char *pre = slash ? slash + 1 : typed;
+    DIR *d = opendir(dir[0] ? dir : ".");
+    if (!d) {
+        snprintf(a->tabhint, sizeof a->tabhint, "(no folder %.400s)", dir[0] ? dir : ".");
+        return;
+    }
+    StrVec hits = {0};
+    for (struct dirent *e; (e = readdir(d)) != NULL; )
+        if (strncmp(e->d_name, pre, strlen(pre)) == 0 && (pre[0] == '.' || e->d_name[0] != '.'))
+            sv_push(&hits, xstrdup(e->d_name));
+    closedir(d);
+    if (!hits.len) {
+        snprintf(a->tabhint, sizeof a->tabhint, "(nothing called %.400s...)", pre);
+        return;
+    }
+    qsort(hits.items, hits.len, sizeof *hits.items, by_name);
+    size_t common = strlen(hits.items[0]);
+    for (size_t i = 1; i < hits.len; i++) {
+        size_t k = 0;
+        while (k < common && hits.items[i][k] == hits.items[0][k])
+            k++;
+        common = k;
+    }
+    char done[1200];
+    snprintf(done, sizeof done, "%.*s%.*s", (int)(pre - typed), typed, (int)common,
+             hits.items[0]);
+    struct stat st;
+    int dir_done = hits.len == 1 && stat(done, &st) == 0 && S_ISDIR(st.st_mode);
+    size_t at = (size_t)(word - a->input);
+    if (strchr(done, ' '))                  /* a name with spaces: in quotes */
+        snprintf(a->input + at, sizeof a->input - at, "\"%s%s", done,
+                 hits.len == 1 && !dir_done ? "\" " : dir_done ? "/" : "");
+    else
+        snprintf(a->input + at, sizeof a->input - at, "%s%s", done,
+                 hits.len == 1 ? (dir_done ? "/" : " ") : "");
+    a->iback = 0;
+    for (size_t i = 0; hits.len > 1 && i < hits.len &&
+                       strlen(a->tabhint) < sizeof a->tabhint - 60; i++) {
+        size_t n = strlen(a->tabhint);
+        snprintf(a->tabhint + n, sizeof a->tabhint - n, "%s%s", i ? "  " : "", hits.items[i]);
+    }
+    sv_free(&hits);
+}
+
 void colon_complete(App *a)
 {
     const char *typed = a->input;
     while (*typed == ' ')
         typed++;
     a->tabhint[0] = '\0';
+    if (!strncmp(typed, "attach ", 7)) {     /* :attach FILE: a path */
+        char *word = strrchr(a->input, ' ') + 1;
+        path_complete(a, word);
+        return;
+    }
     if (strchr(typed, ' ') || (*typed >= '0' && *typed <= '9')) {
         snprintf(a->tabhint, sizeof a->tabhint, "(nothing to complete)");
         return;

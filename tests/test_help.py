@@ -142,7 +142,7 @@ for t, e in ex:
     if e["text"].startswith("cnotes "):
         w = e["text"].split()[1]
         check("  %s: cnotes %s is a command" % (t, w), w in words or w == "--help", sorted(words))
-    elif e["text"].startswith(":"):
+    elif e["text"].startswith(":") and not e["what"].startswith("in Vim"):
         w = e["text"][1:].split()[0]
         check("  %s: :%s is a : command" % (t, w), w in colon, sorted(colon))
 

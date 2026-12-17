@@ -1,4 +1,5 @@
 #include "links.h"
+#include "attach.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -7,6 +8,7 @@
 #include "datefmt.h"
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <strings.h>
 
 char *links_clean_target(const char *s, size_t len)
@@ -683,6 +685,8 @@ static void put_marked(Buf *out, int depth, const char *s, size_t n)
     buf_add(out, "\n", 1);
 }
 
+static void attachment_line(const Vault *v, const char *t, char *msg, size_t n);
+
 static void expand_range(const Vault *v, size_t note, size_t lo, size_t hi, int depth,
                          size_t *stack, Buf *out, IdxVec *map)
 {
@@ -722,6 +726,8 @@ static void expand_range(const Vault *v, size_t note, size_t lo, size_t hi, int 
             if (target < 0) {
                 if (!t || (target != LINK_ATTACHMENT && !links_is_attachment_name(t)))
                     snprintf(msg, sizeof msg, "(no note called '%s')", t ? t : "");
+                else
+                    attachment_line(v, t, msg, sizeof msg);
             } else {
                 const Note *tn = &v->notes[target];
                 int seen = 0;
@@ -752,6 +758,49 @@ static void expand_range(const Vault *v, size_t note, size_t lo, size_t hi, int 
         }
         p = e < end ? e + 1 : e;
     }
+}
+
+/* An embedded file's line in the preview: what it is, its size, and how to
+ * see it; or that it is not there. */
+static void attachment_line(const Vault *v, const char *t, char *msg, size_t n)
+{
+    long at = vault_resolve_attachment(v, t);
+    if (at < 0) {
+        snprintf(msg, n, "(no file called '%s')", t);
+        return;
+    }
+    const char *rel = v->attachments.items[at];
+    Buf path = {0};
+    buf_adds(&path, v->root);
+    buf_adds(&path, "/");
+    buf_adds(&path, rel);
+    struct stat st;
+    char size[32] = "";
+    if (stat(path.s, &st) == 0) {
+        double b = (double)st.st_size;
+        if (b < 1024)
+            snprintf(size, sizeof size, "%.0f bytes", b);
+        else if (b < 1024.0 * 1024)
+            snprintf(size, sizeof size, "%.0f KB", b / 1024);
+        else
+            snprintf(size, sizeof size, "%.1f MB", b / (1024.0 * 1024));
+    }
+    char kind[16];
+    int w, h;
+    const char *base = strrchr(rel, '/');
+    base = base ? base + 1 : rel;
+    if (attach_image_file(path.s, kind, sizeof kind, &w, &h) == 1) {
+        if (w && h)
+            snprintf(msg, n, "\xF0\x9F\x96\xBC %s \xC2\xB7 %s %d\xC3\x97%d \xC2\xB7 %s  "
+                     "(V shows it)", base, kind, w, h, size);
+        else
+            snprintf(msg, n, "\xF0\x9F\x96\xBC %s \xC2\xB7 %s \xC2\xB7 %s  (V shows it)",
+                     base, kind, size);
+    } else {
+        snprintf(msg, n, "\xF0\x9F\x93\x84 %s \xC2\xB7 %s  (Enter in Links opens it)",
+                 base, size);
+    }
+    buf_free(&path);
 }
 
 void links_expand(const Vault *v, size_t note, Buf *out, IdxVec *map)

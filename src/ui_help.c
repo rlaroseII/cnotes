@@ -561,58 +561,21 @@ static void copy_example(App *a)
  * then shows it there, the new lines selected. */
 static void put_in_note(App *a, const HelpEx *e)
 {
-    char err[600] = "", rel[600];
-    const Note *n = !a->trashview && !a->sessview ? current(a) : NULL;
-    if (!n) {
-        int made = 0;
-        if (ops_daily_note(&a->vault, a->set, cn_now(), rel, sizeof rel, &made,
-                           err, sizeof err) != 0) {
-            snprintf(a->msg, sizeof a->msg, "%s", err);
-            return;
-        }
-        reload(a, NULL);
-        long idx = vault_find_rel(&a->vault, rel);
-        if (idx < 0) {
-            snprintf(a->msg, sizeof a->msg, "today's daily note %s is not in the vault", rel);
-            return;
-        }
-        n = &a->vault.notes[idx];
-    }
-    snprintf(rel, sizeof rel, "%s", n->rel);
-    char *disk = read_file(n->path);
-    if (!disk || strcmp(disk, n->text ? n->text : "") != 0) {
-        snprintf(a->msg, sizeof a->msg, "%.200s changed on disk since cnotes read it: nothing "
-                 "added (r reloads, then try again)", note_label(n));
-        free(disk);
+    const Note *n = put_target(a);
+    if (!n)
         return;
-    }
+    char rel[600];
+    snprintf(rel, sizeof rel, "%s", n->rel);
     char *x = help_expand(e->text, cn_now());
     size_t first = 0, last = 0;
     char why[300] = "";
-    char *with = help_insert(disk, x, &first, &last, why, sizeof why);
+    int rc = put_into(a, n, x, why, sizeof why, &first, &last);
     free(x);
-    free(disk);
-    if (!with) {
-        snprintf(a->msg, sizeof a->msg, "nothing added to %.200s: %s", note_label(n), why);
-        return;
-    }
-    int rc = write_file_atomic(n->path, with, strlen(with));
-    free(with);
-    if (rc != 0) {
-        snprintf(a->msg, sizeof a->msg, "could not write %.300s", n->path);
-        return;
-    }
+    if (rc != 0)
+        return;                             /* (Help stays open: a->msg says why) */
     hw_leave(a);
-    if (a->sessview)
-        status_stop(a);
-    a->trashview = a->sessview = a->tagview = a->propview = 0;
-    reload(a, rel);
-    long idx = vault_find_rel(&a->vault, rel);
-    if (idx >= 0)
-        select_note(a, (size_t)idx);
     char lines[64];
     snprintf(lines, sizeof lines, last > first ? "%zu-%zu" : "%zu", first, last);
-    goto_lines(a, lines);
     snprintf(a->msg, sizeof a->msg, "added to %.200s, line%s %s%s%s  (e edits the note)", rel,
              last > first ? "s" : "", lines, why[0] ? "; " : "", why);
 }

@@ -693,6 +693,12 @@ int key_normal(App *a, int ch)
     case '?':
         help_open(a, NULL);
         break;
+    case CTRL('v'): case 'P':               /* the clipboard's picture, into the note */
+        paste_picture(a);
+        break;
+    case 'V':                               /* a picture, full screen */
+        view_picture(a);
+        break;
     case 'a':
         a->agsel = 0;
         agenda_load(a);

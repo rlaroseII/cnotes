@@ -195,5 +195,31 @@ open(conf, "w").write("line_numbers = on\n")
 check("on from the setting when opened by Vim", numbered({"CNOTES_VAULT": plain, "CNOTES_CONFIG": conf}) == "1")
 check("left to the vimrc otherwise", numbered({"CNOTES_VAULT": plain}) == "0")
 
+# :CnotesPasteImage: the clipboard's picture into the vault (its top: an
+# Obsidian vault), its link after the cursor; a stand-in wl-paste is the clipboard
+bindir = os.path.join(tmp, "bin")
+os.makedirs(bindir)
+png = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x20\x00\x00\x00\x10"
+       b"\x08\x02\x00\x00\x00")
+open(os.path.join(tmp, "shot.png"), "wb").write(png)
+open(os.path.join(bindir, "wl-paste"), "w").write(
+    "#!/bin/sh\ncase \"$*\" in *--list-types*) printf 'image/png\\n' ;; *image/png*) cat '%s' ;; esac\n"
+    % os.path.join(tmp, "shot.png"))
+os.chmod(os.path.join(bindir, "wl-paste"), 0o755)
+fig = os.path.join(vault, "Fig.md")
+open(fig, "w").write("# Fig\n")
+paste_env = {"WAYLAND_DISPLAY": "wayland-9",
+             "PATH": bindir + ":" + os.path.abspath(".") + ":" + os.environ["PATH"]}
+run_vim(fig, [("Gofig: ", 0.3), (ESC, 0.5), (":CnotesPasteImage\r", 1.5), (":wq\r", 0.8)], paste_env)
+pasted = [f for f in os.listdir(vault) if f.startswith("Pasted image ") and f.endswith(".png")]
+check(":CnotesPasteImage saves the picture in the vault", len(pasted) == 1 and
+      open(os.path.join(vault, pasted[0]), "rb").read() == png, os.listdir(vault))
+check("  and its link goes in after the cursor", pasted and
+      "fig: ![[%s]]" % pasted[0] in open(fig).read(), repr(open(fig).read()))
+open(os.path.join(bindir, "wl-paste"), "w").write(
+    "#!/bin/sh\ncase \"$*\" in *--list-types*) printf 'text/plain\\n' ;; esac\n")
+shots = run_vim(fig, [(":CnotesPasteImage\r", 1.5), (":q!\r", 0.6)], paste_env)
+check("  text on the clipboard: it says so, nothing added", "not a picture" in shots[0], shots[0])
+
 print("vim: all tests passed" if not fails else "vim: %d test(s) failed" % fails)
 sys.exit(1 if fails else 0)

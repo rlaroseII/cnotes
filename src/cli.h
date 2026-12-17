@@ -49,6 +49,9 @@ typedef struct {
     int plist;              /* --list: the printers */
     const char *lines;      /* --lines A-B: only these lines of the note */
     int browser;            /* --browser: a page that prints itself */
+    /* attach (cli_attach.c) */
+    int clipboard;          /* --clipboard: the clipboard's picture or files */
+    int print;              /* --print: copy them, print the links, leave the note */
 } Ctx;
 
 typedef int (*CmdFn)(const Ctx *c, const Vault *v);
@@ -89,6 +92,7 @@ int cmd_publish(const Ctx *c, const Vault *v);
 int cmd_spell(const Ctx *c, const Vault *v);
 /* cli_print.c */
 int cmd_print(const Ctx *c, const Vault *v);
+int cmd_attach(const Ctx *c, const Vault *v);
 int cmd_changes(const Ctx *c, const Vault *v);
 /* cli_inventory.c: a host's newest kept configuration and snapshots:
  * kinds "configuration", "snapshot NAME", and their vault-relative files */

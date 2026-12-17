@@ -156,6 +156,10 @@ static void usage(FILE *f)
           "                            twice in a row\n"
           "  guide [CHAPTER]           the beginner's guide, a note per chapter (guide 9:\n"
           "                            open at chapter 9)\n"
+          "  attach NOTE FILE...       copy files into the vault's attachment folder and\n"
+          "                            link them at the end of NOTE (--clipboard: the\n"
+          "                            clipboard's picture or files; --print: only print\n"
+          "                            the links)\n"
           "  help [TOPIC]              examples of what to write and type, by topic\n"
           "                            (alone: the topics; ? in cnotes shows them)\n"
           "  dump                      everything, for debugging\n"
@@ -1506,6 +1510,8 @@ static int cmd_config(const Ctx *c)
         { "ticket_folder", s->ticket_folder },
         { "change_folder", s->change_folder },
         { "snippet_folder", s->snippet_folder },
+        { "attachment_folder", s->attachment_folder[0] ? s->attachment_folder
+                               : s->obsidian ? "/ (the top, as Obsidian)" : "attachments" },
         { "date_format", s->date_format },
         { "time_format", s->time_format },
         { "new_note_template", s->new_note_template },
@@ -2529,7 +2535,7 @@ static const struct {
     { "handoff", cmd_handoff },
     { "change", cmd_change },     { "changes", cmd_changes },
     { "publish", cmd_publish },   { "spell", cmd_spell },
-    { "print", cmd_print },
+    { "print", cmd_print },       { "attach", cmd_attach },
     { "sync", cmd_sync },
     { "table", cmd_table },
     { "subnet", NULL },                     /* (no vault: run before the settings) */
@@ -3145,7 +3151,7 @@ int main(int argc, char **argv)
     int replace = 0, write_opt = 0, save_opt = 0;
     const char *with_opt = NULL, *title_opt = NULL;
     const char *printer_opt = NULL, *lines_opt = NULL;
-    int copies = 0, plist = 0, browser = 0;
+    int copies = 0, plist = 0, browser = 0, clipboard = 0, print_opt = 0;
     char **pos = calloc((size_t)argc + 1, sizeof *pos);
     int npos = 0;
     if (!pos)
@@ -3319,6 +3325,10 @@ int main(int argc, char **argv)
             plist = 1;
         } else if (!strcmp(a, "--browser")) {
             browser = 1;
+        } else if (!strcmp(a, "--clipboard")) {
+            clipboard = 1;
+        } else if (!strcmp(a, "--print")) {
+            print_opt = 1;
         } else if (!strcmp(a, "--write")) {
             write_opt = 1;
         } else if (!strcmp(a, "--save")) {
@@ -3617,7 +3627,8 @@ int main(int argc, char **argv)
               update, no_note, dashdash >= 0 && cmd >= 0 ? dashdash - 1 : -1,
               ticket_opt, spent, copy, close_t, reopen, ports_opt, add, names, days,
               xlsx_opt, from_opt, to_opt, replace, write_opt, save_opt, with_opt,
-              check, title_opt, printer_opt, copies, plist, lines_opt, browser };
+              check, title_opt, printer_opt, copies, plist, lines_opt, browser, clipboard,
+              print_opt };
     int rc;
     cn_log("cnotes %s: %s, vault %s", VERSION, cmd < 0 ? "the terminal UI" : COMMANDS[cmd].name,
            root ? root : "(none)");

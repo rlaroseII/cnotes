@@ -100,8 +100,9 @@ void headings_free(HeadingVec *h);
  * The note's text from its body on, with each line that is just an embed,
  * ![[Note]] or ![[Note#Heading]], followed by the embedded lines. Every
  * embedded line starts with one LINKS_EMBED_MARK per level of nesting (at
- * most 3; an embed of a note already being shown is not repeated). Embeds
- * of attachments are left as they are. `map` receives (offset in the note,
+ * most 3; an embed of a note already being shown is not repeated). An
+ * embedded file gets a line saying what it is (a picture's kind and size,
+ * the file's bytes) or that it is not there. `map` receives (offset in the note,
  * offset in out) pairs, one per line of the note, for links_map_offset().
  */
 #define LINKS_EMBED_MARK '\x01'

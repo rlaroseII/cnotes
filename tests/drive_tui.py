@@ -132,7 +132,8 @@ check("  each example: what it does, the example, its kind", "(key)" in text() a
 send("g")
 check("  g: the first topic", help_title().startswith("Help \u00b7 Links"), help_title())
 send("j")
-check("  j: the next topic", help_title().startswith("Help \u00b7 Tasks"), help_title())
+check("  j: the next topic", help_title().startswith("Help \u00b7 Pictures and files"), help_title())
+send("j")
 send(TAB)
 check("  Tab: into the examples; the bottom line says what Enter does",
       "Enter puts it in" in row(ROWS - 1) and "Buy milk" in text(), row(ROWS - 1))

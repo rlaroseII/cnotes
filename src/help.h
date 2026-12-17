@@ -66,8 +66,8 @@ void help_plain(const char *s, Buf *out);
  * The note's text with `example` put in: properties (an example between
  * --- lines) go into the note's own, the ones it has not got yet, made if
  * it has none; anything else goes at the end, after a blank line unless
- * both are list items. Sets *first and *last to the file lines the example
- * landed on (from 1). NULL, with the reason in `why`, if nothing would
+ * both are list items, or both lines only a link or an embed. Sets *first
+ * and *last to the file lines the example landed on (from 1). NULL, with the reason in `why`, if nothing would
  * change (the note has those properties) or it cannot be done.
  */
 char *help_insert(const char *note, const char *example, size_t *first, size_t *last,

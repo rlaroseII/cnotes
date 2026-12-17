@@ -154,6 +154,24 @@ static size_t prop_name(const char *p, size_t len)
     return n;
 }
 
+/* A line that is only a link or an embed ([[x]], ![[x.png]], ![](x.png)):
+ * attachments, one after another, need no blank line between them. */
+static int is_link_line(const char *p, size_t len)
+{
+    while (len && (*p == ' ' || *p == '\t')) {
+        p++;
+        len--;
+    }
+    while (len && (p[len - 1] == ' ' || p[len - 1] == '\t'))
+        len--;
+    if (len < 4)
+        return 0;
+    int opens = !strncmp(p, "[[", 2) || !strncmp(p, "![[", 3) || !strncmp(p, "![", 2) ||
+                p[0] == '[';
+    int closes = (p[len - 1] == ']' && p[len - 2] == ']') || p[len - 1] == ')';
+    return opens && closes && !memchr(p, '\n', len);
+}
+
 static int is_item(const char *p, size_t len)
 {
     while (len && (*p == ' ' || *p == '\t')) {
@@ -280,7 +298,8 @@ char *help_insert(const char *note, const char *example, size_t *first, size_t *
         int blank = 1;
         for (size_t i = 0; i < n; i++)
             blank &= b.s[ls + i] == ' ' || b.s[ls + i] == '\t';
-        if (!blank && !(is_item(b.s + ls, n) && is_item(example, line_len(example))))
+        if (!blank && !(is_item(b.s + ls, n) && is_item(example, line_len(example))) &&
+            !(is_link_line(b.s + ls, n) && is_link_line(example, line_len(example))))
             buf_adds(&b, "\n");
     }
     size_t at = b.len;

@@ -531,6 +531,42 @@ changes what every note embedding it shows.
 If you rename a heading, links to it break: `cnotes check` lists them
 ([section 13](#13-using-cnotes-from-scripts)).
 
+### Pictures and files
+
+A picture or a file in a note is a file in the vault plus a link to it:
+`![[photo.png]]` shows it in place in Obsidian, `[[report.zip]]` just links
+it. cnotes puts them in for you:
+
+- **A screenshot:** take it (it goes on the clipboard), then press `Ctrl-V`
+  in cnotes. The picture is saved in the vault as
+  `Pasted image 20261217143012.png`, as Obsidian names one, and
+  `![[Pasted image 20261217143012.png]]` goes at the end of the note on
+  screen, selected. `P` does the same, for terminals that keep `Ctrl-V` for
+  their own paste (Windows Terminal does). A file copied in a file manager
+  pastes the same way.
+- **A file:** copy it in your file manager and paste it with your
+  terminal's paste key (`Ctrl-Shift-V`), or drag it onto the terminal.
+  cnotes sees a file's name and asks whether to attach it; `y` does. Or type
+  `:attach ~/Downloads/report.pdf` (`Tab` completes the path).
+- **From a shell:** `cnotes attach Chores ~/Pictures/leak.jpg`, or
+  `cnotes attach Chores --clipboard`. `--print` only saves them and prints
+  the links.
+- **In Vim:** `:CnotesPasteImage` saves the clipboard's picture the same
+  way and puts its link where the cursor is.
+
+The files go in the folder Obsidian is set to use for new attachments
+(Settings, Files and links); in a vault that is not Obsidian's, in
+`attachments/`. `attachment_folder` in the settings says otherwise: `/` the
+top of the vault, `./` the note's own folder, `./images` a folder in it, or
+any folder. A name that is taken gets a number (`photo 1.png`); the same
+file again is not copied twice.
+
+The preview shows each picture's line with what it is and how big
+(`🖼 leak.jpg · JPEG 1280×960 · 210 KB`). `V` shows the picture full screen
+in the terminal, through `chafa` (or `viu`, or `timg`), if one is installed
+(`sudo dnf install chafa`); `Enter` there comes back. `Enter` on a file in
+the Links pane opens it in its own program.
+
 > **Practice it:** lesson 4, then lesson 7 for links, backlinks and mentions together (`cnotes tutorial --lesson 4`).
 
 ## 6. Tags and properties
@@ -994,6 +1030,7 @@ ssh_folder        = hosts            # cnotes ssh: a note per host in ~/notes/ho
 ssh_record        = on               # record every cnotes ssh session (default: off)
 mouse             = on               # select and copy with the mouse (off: the terminal's)
 link_style        = wiki             # how L writes a link: wiki, [[Note]]; markdown, [Note](Note.md)
+attachment_folder = ./               # pasted pictures and files: beside the note (/ the top)
 auto_reload       = on               # reload when files change on disk
 sync              = on               # cnotes sync by itself (start, edits, quit)
 exclude           = Archive/         # excluded files: search skips them (one per line)
@@ -1122,10 +1159,11 @@ its host name; `CNOTES_SYNC_HOST=laptop` in its environment names it.
 > GitHub on your computer and a second computer the tutorial works for you,
 > a conflict included. It needs git.
 
-One thing Obsidian does that cnotes doesn't: showing images. Image links such as
-`![[photo.png]]` are recognised and listed, just not displayed. Embeds of notes
-(`![[Note]]`) are shown when they are on a line of their own, which is how
-Obsidian writes them.
+Pictures are the one thing cnotes shows differently: the preview has a line
+for each (its kind and size), and `V` shows one full screen, rather than in
+the note's text ([Pictures and files](#pictures-and-files)). Pasted ones go
+where Obsidian's own would. Embeds of notes (`![[Note]]`) are shown when
+they are on a line of their own, which is how Obsidian writes them.
 
 ## 15. Notes while you SSH
 
@@ -1902,6 +1940,8 @@ what you expected, and what happened.
 | `o` or `Ctrl-P` | jump to a note by name |
 | Backspace, `]` | back to the note you came from, forward again |
 | `Y` | copy a `[[link]]` to the note (again: its path) |
+| `Ctrl-V`, `P` | paste the clipboard's picture (or copied files) into the note |
+| `V` | the picture under the bar, full screen (with chafa) |
 | `g`, `G` | top, end of the list |
 | `/` | search: words, `"phrase"`, `-word`, `#tag`, `path:`, `task-todo:` … ([section 7](#7-finding-things)) |
 | `t` | tag list |

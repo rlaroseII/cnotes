@@ -24,6 +24,23 @@ static const HelpEx E0[] = {
     { HX_CMD, "what links to Groceries", "cnotes backlinks Groceries" },
 };
 static const HelpEx E1[] = {
+    { HX_KEY, "paste the clipboard's picture (or copied files) into the note on screen", "Ctrl-V" },
+    { HX_KEY, "the same, where the terminal keeps Ctrl-V for itself (Windows Terminal)", "P" },
+    { HX_KEY, "the picture under the bar, full screen (needs chafa, viu or timg)", "V" },
+    { HX_KEY, "on a file in the Links pane: open it in its own program", "Enter" },
+    { HX_NOTE, "a picture, shown in place (Obsidian), with a line in cnotes's preview", "![[photo.png]]" },
+    { HX_NOTE, "a picture as a Markdown link", "![](photo.png)" },
+    { HX_NOTE, "a file, linked: Enter in Links opens it", "[[report.pdf]]" },
+    { HX_CMD, "attach a file by its name (Tab completes the path)", ":attach ~/Downloads/report.pdf" },
+    { HX_CMD, "from a shell: copy files in, link them at the end of the note", "cnotes attach Chores ~/Pictures/leak.jpg" },
+    { HX_CMD, "the clipboard's picture, from a shell", "cnotes attach Chores --clipboard" },
+    { HX_CMD, "save it and print its link, the note left alone (scripts, editors)", "cnotes attach Chores --clipboard --print" },
+    { HX_CMD, "in Vim: the clipboard's picture, its link after the cursor", ":CnotesPasteImage" },
+    { HX_CONF, "new attachments beside the note", "attachment_folder = ./" },
+    { HX_CONF, "in a folder of their own", "attachment_folder = attachments" },
+    { HX_CMD, "see pictures in the terminal: install chafa", "sudo dnf install chafa" },
+};
+static const HelpEx E2[] = {
     { HX_NOTE, "a task with no date", "- [ ] Buy milk" },
     { HX_NOTE, "due tomorrow", "- [ ] Call the plumber [due:: {%date+1%}]" },
     { HX_NOTE, "the same, as Obsidian's Tasks plugin writes it", "- [ ] Call the plumber \360\237\223\205 {%date+1%}" },
@@ -44,7 +61,7 @@ static const HelpEx E1[] = {
     { HX_CMD, "the same list", "cnotes tasks" },
     { HX_CMD, "tick off the task on line 3 of Chores", "cnotes done Chores 3" },
 };
-static const HelpEx E2[] = {
+static const HelpEx E3[] = {
     { HX_NOTE, "every month: ticked off, the next one is due a month later", "- [ ] Pay rent [due:: {%date+3%}] [repeat:: every month]" },
     { HX_NOTE, "Monday to Friday", "- [ ] Check the backups [due:: {%date+1%}] [repeat:: every weekday]" },
     { HX_NOTE, "four weeks from the day you finish it, not from the due date", "- [ ] Haircut [due:: {%date+20%}] [repeat:: every 4 weeks when done]" },
@@ -57,7 +74,7 @@ static const HelpEx E2[] = {
     { HX_CMD, "what would be shown right now", "cnotes remind" },
     { HX_CONF, "the morning list at 07:30 instead of 08:00", "remind_at = 07:30" },
 };
-static const HelpEx E3[] = {
+static const HelpEx E4[] = {
     { HX_SEARCH, "notes with both words, anywhere in them", "budget review" },
     { HX_SEARCH, "that exact phrase", "\"budget review\"" },
     { HX_SEARCH, "\"budget\" but not \"draft\"", "budget -draft" },
@@ -75,7 +92,7 @@ static const HelpEx E3[] = {
     { HX_KEY, "jump to a note by name: type a few of its letters, in order", "o" },
     { HX_CMD, "the same searches from a shell, in quotes", "cnotes search 'task-todo:call path:projects'" },
 };
-static const HelpEx E4[] = {
+static const HelpEx E5[] = {
     { HX_NOTE, "a tag", "#home" },
     { HX_NOTE, "a nested tag: searching #work finds it too", "#work/meetings" },
     { HX_NOTE, "properties: text, a number, a checkbox, a date", "---\ntype: place\nrating: 4\nopen: true\nvisited: {%date%}\n---" },
@@ -88,7 +105,7 @@ static const HelpEx E4[] = {
     { HX_CMD, "one note's properties", "cnotes properties Groceries" },
     { HX_CMD, "rename a property in every note", "cnotes rename-property status state" },
 };
-static const HelpEx E5[] = {
+static const HelpEx E6[] = {
     { HX_KEY, "today's daily note", "d" },
     { HX_CMD, "a timed line under \"## Log\" in today's note", "cnotes log \"called Ann: the printer in B12 is offline\"" },
     { HX_CMD, "the same from inside cnotes (in a ticket's note: that ticket's)", ":log called Ann back" },
@@ -101,7 +118,7 @@ static const HelpEx E5[] = {
     { HX_CONF, "keep daily notes in their own folder", "daily_folder = daily" },
     { HX_CONF, "start each daily note from a template", "daily_template = templates/Daily" },
 };
-static const HelpEx E6[] = {
+static const HelpEx E7[] = {
     { HX_NOTE, "in a template: the new note's name", "# {{title}}" },
     { HX_NOTE, "in a template: today's date, and the time", "Date: {{date}} {{time}}" },
     { HX_NOTE, "today in your own format: Friday, November 27th", "{{date:dddd, MMMM Do}}" },
@@ -113,7 +130,7 @@ static const HelpEx E6[] = {
     { HX_CMD, "the same from inside cnotes", ":snip password reset user=jdoe ticket=4521" },
     { HX_CONF, "every new note starts from templates/Note", "new_note_template = Note" },
 };
-static const HelpEx E7[] = {
+static const HelpEx E8[] = {
     { HX_KEY, "a new note: type recipes/Soup to make the folder too", "n" },
     { HX_KEY, "rename the note, updating links to it", "R" },
     { HX_KEY, "delete it (to the trash), after y", "D" },
@@ -125,7 +142,7 @@ static const HelpEx E7[] = {
     { HX_CMD, "bring Groceries back from the trash", "cnotes restore Groceries" },
     { HX_CONF, "delete for good: no .trash, no undo", "delete_mode = permanent" },
 };
-static const HelpEx E8[] = {
+static const HelpEx E9[] = {
     { HX_CMD, "SSH to web01 beside its note (in tmux)", "cnotes ssh web01" },
     { HX_CMD, "anything you would type after ssh works", "cnotes ssh ann@web01 -p 2222" },
     { HX_NOTE, "how to reach it: who and where, the port, the key, a jump host", "---\nhost: admin@10.0.0.5\nport: 2222\nidentity: ~/.ssh/work_ed25519\njump: bastion.corp\n---" },
@@ -141,7 +158,7 @@ static const HelpEx E8[] = {
     { HX_KEY, "run the command block under the bar, after asking", "!" },
     { HX_CMD, "the password onto the clipboard for 30 seconds", "cnotes secret sw01" },
 };
-static const HelpEx E9[] = {
+static const HelpEx E10[] = {
     { HX_CMD, "a host note for each host in ~/.ssh/config", "cnotes import ssh-config" },
     { HX_CMD, "from an asset list or RMM export, into hosts/hq", "cnotes import csv assets.csv --folder hq" },
     { HX_CMD, "from nmap -oX scan.xml 10.0.0.0/24", "cnotes import nmap scan.xml --folder scan" },
@@ -153,7 +170,7 @@ static const HelpEx E9[] = {
     { HX_CMD, "what changed since the last one", "cnotes backup-diff core-sw1" },
     { HX_CMD, "the hosts as a spreadsheet", "cnotes inventory --xlsx hosts.xlsx" },
 };
-static const HelpEx E10[] = {
+static const HelpEx E11[] = {
     { HX_CMD, "network, mask, wildcard, broadcast, first and last host, how many", "cnotes subnet 10.20.1.5/22" },
     { HX_CMD, "the same with a dotted mask", "cnotes subnet 10.20.1.5 255.255.252.0" },
     { HX_CMD, "its four /24s, with their hosts", "cnotes subnet 10.0.0.0/22 --split 24" },
@@ -163,7 +180,7 @@ static const HelpEx E10[] = {
     { HX_CMD, "only ssh and RDP, with each address's name", "cnotes scan 10.20.0.0/24 --ports 22,3389 --names" },
     { HX_CMD, "a host note for each that answers", "cnotes scan 10.20.0.0/24 --add --folder site2" },
 };
-static const HelpEx E11[] = {
+static const HelpEx E12[] = {
     { HX_CMD, "open the settings file", "nano ~/.config/cnotes/config" },
     { HX_CMD, "the settings in effect, and where each came from", "cnotes config" },
     { HX_CONF, "open this vault when no folder is given", "vault = ~/notes" },
@@ -178,7 +195,7 @@ static const HelpEx E11[] = {
     { HX_CONF, "no red against green", "theme = colorblind" },
     { HX_CONF, "Ctrl-N moves down, as in many editors", "key = ^n down" },
 };
-static const HelpEx E12[] = {
+static const HelpEx E13[] = {
     { HX_KEY, "go to line 20", ":20" },
     { HX_KEY, "select lines 5 to 15 (then y copies them)", ":5-15" },
     { HX_KEY, "keep two chunks for y, a blank line between", ":5-15 20-25" },
@@ -191,7 +208,7 @@ static const HelpEx E12[] = {
     { HX_CMD, "the same card from a shell", "cnotes help tasks" },
     { HX_CMD, "every command", "cnotes --help" },
 };
-static const HelpEx E13[] = {
+static const HelpEx E14[] = {
     { HX_GROUP, "Move", "" },
     { HX_KEY, "these topics and examples; again (or q, Esc) closes", "?" },
     { HX_KEY, "move in the focused pane; g and G (Home, End): its top and end", "j k" },
@@ -219,6 +236,7 @@ static const HelpEx E13[] = {
     { HX_KEY, "rename, updating links; delete, to the trash", "R D" },
     { HX_KEY, "undo a delete; the trash", "u T" },
     { HX_KEY, "copy a [[link]] to the note; again: its path", "Y" },
+    { HX_KEY, "paste the clipboard's picture into the note; V shows one full screen", "Ctrl-V P V" },
     { HX_KEY, "reload from disk", "r" },
     { HX_KEY, "quit", "q" },
     { HX_GROUP, "SSH and sessions", "" },
@@ -235,44 +253,47 @@ const HelpCard HELP_CARDS[] = {
     { "Links", "Guide/05 Link two notes", "link, backlinks, embeds, wikilinks",
       "A link names another note. It does not have to exist yet: Enter on a red link in the Links pane makes it. The note you link to lists yours in its Backlinks.",
       E0, 20 },
+    { "Pictures and files", "Guide/05 Link two notes", "picture, pictures, image, images, screenshot, attach, attachment, attachments, paste, file",
+      "A picture or file in a note is a file in the vault plus a link to it. Ctrl-V (or P) pastes the clipboard's picture into the note on screen; V shows a picture full screen.",
+      E1, 15 },
     { "Tasks", "Guide/09 Tasks and reminders", "task, todo, to-do, due, checkbox, agenda",
       "A task is a checkbox line in any note. `a` lists them all: overdue ones first, then today's, then the rest.",
-      E1, 19 },
+      E2, 19 },
     { "Repeats and reminders", "Guide/09 Tasks and reminders", "repeat, recurring, routine, reminder, remind, notification",
       "A task with `[repeat:: ...]` comes back. With a due date, ticking it off makes the next one; with only a time, it is a routine that reminds you on each day it hits.",
-      E2, 11 },
+      E3, 11 },
     { "Search", "Guide/07 Finding things", "find, query, filter, switcher",
       "`/` searches as you type; `Esc` clears it. These are what you can type there (the same as Obsidian's search). Enter on one here searches for it.",
-      E3, 16 },
+      E4, 16 },
     { "Tags and properties", "Guide/06 Tags and properties", "tag, property, frontmatter, yaml, metadata, aliases",
       "A tag is a word starting with `#`, anywhere in a note. Properties are facts at the very top, between two `---` lines; Enter on one here adds it to the note's own.",
-      E4, 11 },
+      E5, 11 },
     { "Daily notes and tickets", "Guide/08 Daily notes", "daily, journal, log, ticket, tickets, timesheet",
       "`d` opens today's note, named after the date, and makes it the first time. `cnotes log` adds timed lines to it; tickets keep their own notes.",
-      E5, 11 },
+      E6, 11 },
     { "Templates and snippets", "Guide/10 Templates", "template, snippet, snippets, placeholder",
       "A template is a note in `templates/` that new notes start from (`N`). A snippet is a note in `snippets/`: a reply you send often, with blanks.",
-      E6, 10 },
+      E7, 10 },
     { "Folders and renaming", "Guide/11 Folders, renaming and deleting", "folder, rename, move, delete, trash, undo, restore",
       "Renaming or moving a note updates every link to it. Deleting moves it to the vault's `.trash`, where it can be brought back.",
-      E7, 10 },
+      E8, 10 },
     { "Sessions and SSH", "Guide/15 Notes while you SSH", "ssh, session, sessions, connect, sftp, telnet, serial, rdp, vnc, host, secret, password",
       "A host note is a saved session: its properties say how to reach the host. Passwords never go in notes; a `secret:` says where your password manager keeps one.",
-      E8, 14 },
+      E9, 14 },
     { "Inventory and many hosts", "Guide/15 Notes while you SSH", "inventory, import, status, fanout, backup, backups, hosts",
       "Host notes in bulk: import them, see which answer, run a command on many, keep their configurations.",
-      E9, 10 },
+      E10, 10 },
     { "Subnet and scan", "Guide/15 Notes while you SSH", "subnet, scan, cidr, network, ip, ipv6, mask",
       "A calculator for networks (it needs no vault), and a sweep to see who answers. Only sweep networks you look after.",
-      E10, 8 },
+      E11, 8 },
     { "Settings", "Guide/12 Settings", "config, configuration, settings, options",
       "Settings live in `~/.config/cnotes/config`, a line each; write only the ones you want. `cnotes config` shows what cnotes understood.",
-      E11, 13 },
+      E12, 13 },
     { "Commands (:)", "Guide/13 Using cnotes from scripts", "colon, command, commands, cli, scripts",
       "`:` runs a cnotes command without leaving cnotes; `Tab` lists them. A number goes to a line instead.",
-      E12, 11 },
+      E13, 11 },
     { "Keys", "Guide/17 Cheat sheet", "key, keys, keyboard, shortcuts, cheat",
       "Every key on the notes screen. Keys act on the pane whose title is lit.",
-      E13, 37 },
+      E14, 38 },
 };
-const int HELP_NCARDS = 14;
+const int HELP_NCARDS = 15;

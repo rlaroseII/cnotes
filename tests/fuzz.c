@@ -29,6 +29,7 @@
 #include "spell.h"
 #include "course.h"
 #include "help.h"
+#include "attach.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -720,10 +721,38 @@ static void run_help(const char *t)
     }
 }
 
+/* Attachments: a picture's header, pasted names, base64, a name made safe,
+ * the attachment folder from a setting. */
+static void run_attach(const char *t)
+{
+    char kind[16], name[300], folder[600];
+    int w, h;
+    attach_image_mem((const unsigned char *)t, strlen(t), kind, sizeof kind, &w, &h);
+    if (w < 0 || h < 0)
+        abort();
+    StrVec files = {0};
+    attach_pasted_paths(t, &files);
+    sv_free(&files);
+    Buf b = {0};
+    attach_base64(t, &b);
+    buf_free(&b);
+    attach_clean_name(t, name, sizeof name);
+    if (!name[0] || strpbrk(name, "[]#^|\\/"))
+        abort();
+    Settings st;
+    memset(&st, 0, sizeof st);
+    snprintf(st.attachment_folder, sizeof st.attachment_folder, "%.200s", t);
+    attach_folder(&st, t, folder, sizeof folder);
+    size_t fl = strlen(folder);
+    if (fl && (folder[0] == '/' || folder[fl - 1] == '/'))
+        abort();
+}
+
 static void run_text(const char *t)
 {
     size_t n = strlen(t);
     run_help(t);
+    run_attach(t);
     JsonValue j;
     if (json_parse(t, &j) == 0) {
         json_object_get(&j, "a");

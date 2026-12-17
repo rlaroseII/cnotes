@@ -89,6 +89,59 @@ in the Links pane makes it. The note you link to lists yours in its Backlinks.
 ### cmd: what links to Groceries
     cnotes backlinks Groceries
 
+## Pictures and files
+guide: 05 Link two notes
+also: picture, pictures, image, images, screenshot, attach, attachment, attachments, paste, file
+
+A picture or file in a note is a file in the vault plus a link to it.
+Ctrl-V (or P) pastes the clipboard's picture into the note on screen; V
+shows a picture full screen.
+
+### key: paste the clipboard's picture (or copied files) into the note on screen
+    Ctrl-V
+
+### key: the same, where the terminal keeps Ctrl-V for itself (Windows Terminal)
+    P
+
+### key: the picture under the bar, full screen (needs chafa, viu or timg)
+    V
+
+### key: on a file in the Links pane: open it in its own program
+    Enter
+
+### note: a picture, shown in place (Obsidian), with a line in cnotes's preview
+    ![[photo.png]]
+
+### note: a picture as a Markdown link
+    ![](photo.png)
+
+### note: a file, linked: Enter in Links opens it
+    [[report.pdf]]
+
+### cmd: attach a file by its name (Tab completes the path)
+    :attach ~/Downloads/report.pdf
+
+### cmd: from a shell: copy files in, link them at the end of the note
+    cnotes attach Chores ~/Pictures/leak.jpg
+
+### cmd: the clipboard's picture, from a shell
+    cnotes attach Chores --clipboard
+
+### cmd: save it and print its link, the note left alone (scripts, editors)
+    cnotes attach Chores --clipboard --print
+
+### cmd: in Vim: the clipboard's picture, its link after the cursor
+    :CnotesPasteImage
+
+### conf: new attachments beside the note
+    attachment_folder = ./
+
+### conf: in a folder of their own
+    attachment_folder = attachments
+
+### cmd: see pictures in the terminal: install chafa
+    sudo dnf install chafa
+
 ## Tasks
 guide: 09 Tasks and reminders
 also: task, todo, to-do, due, checkbox, agenda
@@ -726,6 +779,9 @@ Every key on the notes screen. Keys act on the pane whose title is lit.
 
 ### key: copy a [[link]] to the note; again: its path
     Y
+
+### key: paste the clipboard's picture into the note; V shows one full screen
+    Ctrl-V P V
 
 ### key: reload from disk
     r
