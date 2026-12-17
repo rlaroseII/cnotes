@@ -557,64 +557,95 @@ static void agenda_select(App *a, const char *rel, size_t line, const char *text
     }
 }
 
-void task_prompt(App *a, int q)
+static void task_focus(App *a, int fld);
+
+void task_prompt(App *a, int q, int fld)
 {
     const Task *t = a->agsel < a->agenda.len ? &a->agenda.items[a->agsel] : NULL;
-    if ((q == TQ_EDIT_TEXT || q == TQ_EDIT_DUE) && !t)
+    if (q == TQ_EDIT && !t)
         return;
     a->taskq = q;
-    a->iback = 0;
-    a->input[0] = '\0';
-    if (q == TQ_EDIT_TEXT)
-        snprintf(a->input, sizeof a->input, "%s", t->text);
-    else if (q == TQ_EDIT_DUE && t->due)
-        tasks_fmt_date(t->due, a->input);
-    if (q == TQ_NEW_TEXT)
-        a->tasknew[0] = '\0';
+    a->msg[0] = '\0';
+    a->taskwords[0] = a->taskdue[0] = '\0';
+    if (q == TQ_EDIT) {
+        snprintf(a->taskwords, sizeof a->taskwords, "%s", t->text);
+        if (t->due)
+            tasks_fmt_date(t->due, a->taskdue);
+    }
+    task_focus(a, fld);
     a->mode = MODE_TASKIN;
+}
+
+/* What is typed goes back to its field. */
+static void task_keep(App *a)
+{
+    if (a->taskfld == TF_DUE)
+        snprintf(a->taskdue, sizeof a->taskdue, "%.63s", a->input);
+    else
+        snprintf(a->taskwords, sizeof a->taskwords, "%s", a->input);
+}
+
+/* The cursor into field fld, at its end (what was typed kept). A date there
+ * is replaced by what is typed next; moving in it or deleting keeps it. */
+static void task_focus(App *a, int fld)
+{
+    a->taskfld = fld == TF_DUE ? TF_DUE : TF_WORDS;
+    snprintf(a->input, sizeof a->input, "%s", a->taskfld == TF_DUE ? a->taskdue : a->taskwords);
+    a->iback = 0;
+    a->taskrepl = a->taskfld == TF_DUE && a->input[0];   /* (a date is typed anew) */
+}
+
+void task_field(App *a, int fld)
+{
+    task_keep(a);
+    task_focus(a, fld);
 }
 
 void task_prompt_done(App *a, int r)
 {
-    a->mode = MODE_AGENDA;
+    task_keep(a);
     int q = a->taskq;
-    a->taskq = 0;
-    if (r != 1)
+    a->mode = MODE_AGENDA;
+    if (r != 1) {
+        a->taskq = 0;
         return;
-    const char *in = a->input + strspn(a->input, " ");
-    int today = tasks_today(cn_now()), due = 0;
-    if (q == TQ_NEW_DUE || q == TQ_EDIT_DUE) {
-        due = tasks_parse_due(in, today);
-        if (due < 0) {                      /* asked again, with what was typed */
-            snprintf(a->msg, sizeof a->msg, "'%s' is not a date: today, tomorrow, +3, fri, 12-24, "
-                     "2026-12-24, or empty for none", in);
-            a->taskq = q;
-            a->mode = MODE_TASKIN;
-            return;
-        }
     }
-    char err[400] = "";
-    if (q == TQ_NEW_TEXT) {
-        if (!*in)
-            return;
-        snprintf(a->tasknew, sizeof a->tasknew, "%s", in);
-        a->input[0] = '\0';
-        a->iback = 0;
-        a->taskq = TQ_NEW_DUE;
+    char words[256];
+    const char *w = a->taskwords + strspn(a->taskwords, " ");
+    snprintf(words, sizeof words, "%s", w);
+    for (size_t n = strlen(words); n && words[n - 1] == ' '; n--)
+        words[n - 1] = '\0';
+    int due = tasks_parse_due(a->taskdue, tasks_today(cn_now()));
+    if (due < 0) {                          /* the date again, with what was typed */
+        snprintf(a->msg, sizeof a->msg, "'%s' is not a date: today, tomorrow, +3, fri, 12-24, "
+                 "2026-12-24, or empty for none", a->taskdue);
         a->mode = MODE_TASKIN;
+        task_focus(a, TF_DUE);
         return;
     }
-    if (q == TQ_NEW_DUE) {
+    if (!words[0]) {
+        snprintf(a->msg, sizeof a->msg, q == TQ_NEW ? "type what to do first (Esc: no new task)"
+                 : "a task needs words (Del removes one; Esc keeps it as it was)");
+        a->mode = MODE_TASKIN;
+        task_focus(a, TF_WORDS);
+        return;
+    }
+    a->taskq = 0;
+    char err[400] = "", d[16] = "";
+    if (due)
+        tasks_fmt_date(due, d);
+    if (q == TQ_NEW) {
         Buf line = {0};
-        tasks_new_line(&line, a->tasknew, due);
+        tasks_new_line(&line, words, due);
         char rel[512];
         if (ops_add_task(&a->vault, a->set, cn_now(), line.s, rel, sizeof rel, err, sizeof err) != 0) {
             snprintf(a->msg, sizeof a->msg, "%s", err);
         } else {
             reload(a, NULL);
             agenda_load(a);
-            agenda_select(a, rel, 0, a->tasknew);
-            snprintf(a->msg, sizeof a->msg, "added to %s: %s", rel, a->tasknew);
+            agenda_select(a, rel, 0, words);
+            snprintf(a->msg, sizeof a->msg, "added to %s: %s%s%s", rel, words, due ? ", due " : "",
+                     d);
         }
         buf_free(&line);
         return;
@@ -622,31 +653,92 @@ void task_prompt_done(App *a, int r)
     if (a->agsel >= a->agenda.len)
         return;
     const Task *t = &a->agenda.items[a->agsel];
-    if (q == TQ_EDIT_TEXT && !*in) {
-        snprintf(a->msg, sizeof a->msg, "a task needs words; Del removes one");
+    if (!strcmp(words, t->text) && due == t->due) {
+        snprintf(a->msg, sizeof a->msg, "unchanged");
         return;
     }
     char *rel = xstrdup(a->vault.notes[t->note].rel);
     size_t line = t->line;
-    char *words = xstrdup(q == TQ_EDIT_TEXT ? in : t->text);
-    if (tasks_edit(&a->vault, t, words, q == TQ_EDIT_DUE ? due : t->due, err, sizeof err) != 0) {
+    if (tasks_edit(&a->vault, t, words, due, err, sizeof err) != 0) {
         snprintf(a->msg, sizeof a->msg, "%s", err);
     } else {
         reload(a, NULL);
         agenda_load(a);
         agenda_select(a, rel, line, NULL);
-        if (q == TQ_EDIT_DUE && due) {
-            char d[16];
-            tasks_fmt_date(due, d);
-            snprintf(a->msg, sizeof a->msg, "due %s: %s", d, words);
-        } else if (q == TQ_EDIT_DUE) {
-            snprintf(a->msg, sizeof a->msg, "no due date now: %s", words);
-        } else {
-            snprintf(a->msg, sizeof a->msg, "changed in %s", rel);
-        }
+        snprintf(a->msg, sizeof a->msg, "saved in %s: %s%s%s", rel, words,
+                 due ? ", due " : ", no due date", d);
     }
-    free(words);
     free(rel);
+}
+
+/* The column of the input field's text where x falls (from its first
+ * character shown), as the cursor's distance from the end. */
+static size_t field_at(const char *s, size_t from, int fx, int x)
+{
+    size_t len = strlen(s), p = from > len ? len : from;
+    int col = fx;
+    while (p < len) {
+        int c;
+        size_t n = char_cells(s + p, &c);
+        if (n == 0 || col + c > x)
+            break;
+        col += c;
+        p += n;
+    }
+    return len - p;
+}
+
+void task_click(App *a)
+{
+    MEVENT ev;
+    if (mouse_take(&ev) != OK || !(ev.bstate & (BUTTON1_PRESSED | BUTTON1_CLICKED)))
+        return;
+    if (ev.y != a->task_y)
+        return;
+    int in_words = ev.x >= a->task_wx && ev.x < a->task_wx + a->task_ww;
+    int in_due = ev.x >= a->task_dx && ev.x < a->task_dx + a->task_dw;
+    if (!in_words && !in_due)
+        return;
+    int fld = in_due ? TF_DUE : TF_WORDS;
+    if (fld != a->taskfld) {
+        task_field(a, fld);                 /* (the other field: its end) */
+        return;
+    }
+    a->iback = field_at(a->input, a->fld_from, a->fld_x, ev.x);
+}
+
+/* The task list: a click selects a task, a double-click edits it there,
+ * the wheel moves through them. */
+void agenda_mouse(App *a)
+{
+    MEVENT ev;
+    if (mouse_take(&ev) != OK)
+        return;
+    if (ev.bstate & (BUTTON4_PRESSED | BUTTON5_PRESSED)) {
+        for (int k = 0; k < 3; k++) {
+            if ((ev.bstate & BUTTON4_PRESSED) && a->agsel > 0)
+                a->agsel--;
+            else if ((ev.bstate & BUTTON5_PRESSED) && a->agsel + 1 < a->agenda.len)
+                a->agsel++;
+        }
+        return;
+    }
+    if (!(ev.bstate & (BUTTON1_RELEASED | BUTTON1_CLICKED)))
+        return;
+    int r = ev.y - a->ag_y;
+    if (r < 0 || r >= a->ag_rows || ev.x < a->ag_x || ev.x >= a->ag_x + a->ag_w)
+        return;
+    size_t i = a->ag_first + (size_t)r;
+    if (i >= a->agenda.len)
+        return;
+    long long tnow = now_ms();              /* a second click within 400 ms */
+    size_t key = ((size_t)1 << 41) + i;
+    int dbl = tnow - a->mlast_ms < 400 && a->mlast_off == key;
+    a->mlast_ms = dbl ? 0 : tnow;
+    a->mlast_off = key;
+    a->agsel = i;
+    if (dbl)
+        task_prompt(a, TQ_EDIT, TF_WORDS);
 }
 
 void task_delete(App *a)

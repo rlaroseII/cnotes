@@ -32,13 +32,16 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   same name. The note's own relative links are rewritten to reach the
   same notes and attachments from its new folder. `--dry-run` and
   `--json` as for `rename`.
-- The task list (`a`) changes tasks as well as ticking them off: `n` adds
-  one (its words, then its due date) to today's daily note under
-  `## Tasks`, in the template's empty `- [ ]` if there is one; `e` edits a
-  task's words, keeping its due date, reminder and repeat rule; `d` changes
-  its due date; `Del` (or `X`) deletes it after `y`. A due date can be
-  `today`, `tomorrow`, `+3`, `fri`, `12-24` or `2026-12-24`. The tutorial's
-  Tasks lesson adds one.
+- The task list (`a`) changes tasks as well as ticking them off, right in
+  the list: the task becomes a line of two fields, its due date and its
+  words (`Tab` between them, `Enter` saves, `Esc` does not). `n` opens a
+  new line at the top for a task that goes into today's daily note under
+  `## Tasks`, in the template's empty `- [ ]` if there is one; `e` (or a
+  double-click) edits the task under the bar in its line, keeping its
+  reminder and repeat rule; `d` starts at its due date; `Del` (or `X`)
+  deletes it after `y`. A due date can be `today`, `tomorrow`, `+3`, `fri`,
+  `12-24` or `2026-12-24`; typing into a date the cursor has just moved to
+  replaces it. The tutorial's Tasks lesson adds one.
 - `M` in a course whose course.md names `diagram:`: the lab's drawing over
   the screen, as the script prints it (links green when up, red when
   down), drawn again every two seconds while it is up. ccna-practice draws
@@ -75,6 +78,10 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   can be up to 500 characters (220).
 
 ### Fixed
+- The empty task list's example task ("Call the plumber", due
+  2026-12-01) looked like a real task left behind. It says it is an
+  example now, is due tomorrow, and points to `?` for the other ways to
+  write one.
 - In the tutorial, `Ctrl-T` then `s` on the last lesson (sync, when git
   is not installed) did nothing; it now goes to the end of the tutorial.
 - Wikilinks that start with `./` or `../` (Obsidian's "Relative path to

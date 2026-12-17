@@ -279,6 +279,16 @@ send("?")
 check("  ? there: Help", row(0).startswith(" Help"), row(0))
 send("q")
 check("  q: back in the task list", "Tasks" in row(0) or "x done" in text(), text()[:300])
+ty = find("sweep")
+send("e")
+send("\x1b[Z")                               # Shift-Tab (xterm's)
+check("  (the task list: Shift-Tab moves to the due date as Tab does)",
+      "Due: " in text(), text())
+send("\x1b")
+click(ty[1] + 2, ty[0])
+click(ty[1] + 2, ty[0])
+check("  (a double-click on a task edits it in its line)", "Editing the task" in bottom(), bottom())
+send("\x1b")
 send("\x1b")
 
 # the mouse

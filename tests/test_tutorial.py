@@ -264,7 +264,8 @@ step("Enter", ["Enter"], "a lists every open task")
 step("a", ["a"], "Put the bar on garlic")
 step("j, x ticks garlic (the second task now)", ["j", "x"], "adds a task from the list")
 check("  ticked in Groceries", "- [x] garlic" in (read("Groceries.md") or ""), read("Groceries.md"))
-step("n adds one", ["n", ("Call the plumber",), "Enter", ("tomorrow",), "Enter"], "(or q) to close the list")
+step("n adds one: words, Tab, its date", ["n", ("Call the plumber",), "Tab", ("tomorrow",), "Enter"],
+     "(or q) to close the list")
 check("  in today's daily note", "Call the plumber" in screen(), screen()[-800:])
 step("Esc", ["Escape"], "Help has an example of every way")
 step("? /routine Enter Enter: a routine into the note", ["?", "/", ("routine",), "Enter", "Enter"],

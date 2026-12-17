@@ -1230,17 +1230,26 @@ Clear the search or close the tag pane.
 .B a
 Task list: overdue, today's, upcoming and undated open tasks.
 .B x
-ticks the selected one off, Enter opens its note.
+ticks the selected one off, Enter opens its note. Tasks are added and
+changed in the list itself: the task becomes a line of two fields, its due
+date and its words;
+.B Tab
+(or Shift\-Tab) moves between them, Enter saves, Esc leaves it as it was.
 .B n
-adds a task (its words, then its due date) to today's daily note under
+opens a new line at the top for a task that goes into today's daily note
+under
 .BR "## Tasks" ,
 in place of an empty
 .B "- [ ]"
 there if the template left one;
 .B e
-edits the selected task's words (its due date, reminder and repeat stay);
+(or a double-click on a task) edits the selected task in its line, the
+cursor in its words (its reminder and repeat stay);
 .B d
-changes its due date (empty: none);
+does the same with the cursor in its due date (empty: none; typing replaces
+the date shown,
+.B \(<-
+or Backspace edits it);
 .BR Del " or " X
 deletes its line, after
 .BR y ;

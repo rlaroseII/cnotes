@@ -119,22 +119,28 @@ first, then today's, then the rest.
 ### key: tick the task under the bar off
     x
 
-### key: a new task, into today's daily note under "## Tasks"
+### key: a new task: a line at the top, for today's daily note under "## Tasks"
     n
 
-### key: change its words (e), or its due date (d)
+### key: edit the task in its line: e starts at its words, d at its due date
     e d
+
+### key: between its words and its due date; Enter saves, Esc does not
+    Tab
+
+### key: a double-click on a task edits it the same way
+    double-click
 
 ### key: delete its line, after y (X does too)
     Del
 
-### key: at the n or d prompt: three days from today
+### key: in the due date: three days from today
     +3
 
-### key: at the prompt: the next Friday (never today)
+### key: in the due date: the next Friday (never today)
     fri
 
-### key: at the prompt: this year's (or next year's) 24 December
+### key: in the due date: this year's (or next year's) 24 December
     12-24
 
 #### From a shell

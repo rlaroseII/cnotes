@@ -728,24 +728,34 @@ note), `Enter` opens the note it is in, `?` opens Help (its Tasks topic has
 an example of every way to write one), `Esc` closes the list. When you open
 cnotes and something is due, the bottom line says so.
 
-**Add and change tasks from the list**, without opening a note:
+**Add and change tasks right in the list**, without opening a note. The
+task you add or change becomes a line of fields: its due date on the left,
+its words beside it. `Tab` moves between them, `Enter` saves, `Esc` leaves
+it as it was.
 
-- `n` adds one: type what to do and press `Enter`, then when it is due and
-  `Enter` again (or `Enter` alone for no date). It goes into today's daily
-  note, under `## Tasks`: in place of an empty `- [ ]` if the daily template
-  left one there, else after the tasks already in that section; the daily
-  note and the heading are made if they aren't there yet.
-- `e` edits the words of the task under the bar. Its due date, reminder and
+- `n` opens a new line at the top of the list, the cursor in its words. Type
+  what to do; `Tab`, then when it is due (or leave it empty for no date);
+  `Enter`. It goes into today's daily note, under `## Tasks`: in place of
+  an empty `- [ ]` if the daily template left one there, else after the
+  tasks already in that section; the daily note and the heading are made if
+  they aren't there yet.
+- `e` (or a double-click on the task) edits the task under the bar in its
+  own line: its words, and after `Tab` its due date. Its reminder and
   repeat rule stay as they are.
-- `d` changes its due date; an empty one removes it.
+- `d` does the same with the cursor in the due date; an empty one removes
+  it.
 - `Del` (or `X`) deletes the task's line from its note, after you press `y`.
 
 A due date can be typed as `today`, `tomorrow`, `+3` (three days from
 today), a weekday (`fri`: the next Friday, never today), `12-24` (this year,
-or next if that date has passed) or `2026-12-24`. cnotes writes it as
-`[due:: 2026-12-24]`; a task written with `📅` keeps the `📅`. A note
-changed on disk since cnotes read it is not touched: cnotes says so, and the
-next try works on the new version.
+or next if that date has passed) or `2026-12-24`; once saved, the list
+shows the date itself. When the cursor moves into a date (`d`, or `Tab`),
+what you type replaces it; `←` or `Backspace` edits it instead. cnotes
+writes it as `[due:: 2026-12-24]`; a task
+written with `📅` keeps the `📅`. A date it cannot read is said on the
+bottom line, and the cursor stays in the date. A note changed on disk since
+cnotes read it is not touched: cnotes says so, and the next try works on the
+new version.
 
 From the command line, `cnotes tasks` prints the same list.
 

@@ -299,44 +299,95 @@ for _ in range(30):                       # move to "Fix the gate"
 send(ENTER, 0.3)
 check("Enter opens the task's note", row(0)[37:].lstrip().startswith("Chores"), row(0))
 
-# the task list edits: n adds one to today's daily note, e changes its words,
-# d its due date, Del deletes it (after a y)
+# the task list edits in place: n opens a new line at the top, e edits the
+# task under the bar there (words, and Tab: its due date), d starts at the
+# date; Del deletes (after a y)
+def field(text_):
+    """the row with text_, and whether text_ is drawn as the field with the cursor"""
+    for y in range(ROWS):
+        if text_ in row(y):
+            return y, cell(y, text_).reverse
+    return None, False
 send("a")
 send("n")
-check("n asks for a new task", "New task:" in text() and "today's daily note" in text(), text()[-600:])
+y_new, _ = field("today's daily note")
+check("n: a new line on top of the list, for today's daily note, the cursor in its words",
+      y_new == 2 and "no date" in row(y_new) and "New task" in status() and
+      "It goes into today's daily note" in text(), text()[:600])
 typ("Order toner")
-send(ENTER)
-check("then its due date", "Due:" in text() and 'For "Order toner"' in text(), text()[-600:])
+y_, rev = field("Order toner")
+check("  what is typed is in that line", y_ == y_new and rev, row(y_new))
+send(TAB)
 typ("someday")
+y_, rev = field("someday")
+check("  Tab: into its due date, in the same line", y_ == y_new and rev and
+      "Due: today, tomorrow" in text(), row(y_new))
 send(ENTER)
-check("a date it cannot read is asked again", "is not a date" in status() and "Due:" in text(), status())
+check("  a date it cannot read: said, and the cursor stays in the date",
+      "is not a date" in status() and field("someday")[1], status())
 send("\x15")                               # Ctrl-U: clear the field
 typ("tomorrow")
 send(ENTER, 0.5)
 tomorrow = time.strftime("%Y-%m-%d", time.localtime(int(os.environ["CNOTES_NOW"]) + 86400))
 daily = os.path.join(vault, "daily", TODAY + ".md")     # (the sample vault's daily folder)
-check("n writes it under ## Tasks in today's daily note, in the template's empty - [ ]",
+check("Enter: under ## Tasks in today's daily note, in the template's empty - [ ]",
       wait_file(daily, "## Tasks\n- [ ] Order toner [due:: %s]\n\nCreated" % tomorrow),
       open(daily).read() if os.path.exists(daily) else "(no daily note)")
-check("the new task is selected in the list", any("Order toner" in row(y) and cell(y, "Order toner").reverse
-                                                   for y in range(ROWS)), text()[:900])
+check("  the new task is selected in the list, with its real date",
+      any("Order toner" in row(y) and cell(y, "Order toner").reverse and tomorrow in row(y)
+          for y in range(ROWS)), text()[:900])
+y_sel = [y for y in range(ROWS) if "Order toner" in row(y)][0]
 send("e")
-check("e offers its words", "Task:" in text() and "Order toner" in text())
+y_, rev = field("Order toner")
+check("e: that line becomes its fields, the cursor in its words",
+      y_ == y_sel and rev and tomorrow in row(y_) and "Editing the task" in status(), row(y_sel))
 send("\x15")
 typ("Order toner for the 3rd floor")
 send(ENTER, 0.5)
-check("e rewrites the words, keeping the due date",
+check("  Enter rewrites the words, keeping the due date",
       wait_file(daily, "- [ ] Order toner for the 3rd floor [due:: %s]" % tomorrow), open(daily).read())
+send("e")
+typ(" now")
+send(ESC, 0.4)
+check("  Esc leaves it as it was", "3rd floor now" not in open(daily).read() and
+      "Editing" not in status(), status())
 send("d")
+y_, rev = field(tomorrow)
+check("d: the same, the cursor in its due date", rev, row(y_ or 0))
 send("\x15")
 send(ENTER, 0.5)
-check("d with nothing removes the due date",
-      wait_file(daily, "- [ ] Order toner for the 3rd floor\n"), open(daily).read())
+check("  an empty date removes it", wait_file(daily, "- [ ] Order toner for the 3rd floor\n"),
+      open(daily).read())
 send("d")
 typ("+3")
+send(TAB)                                   # Tab again: back to the words
+y_, rev = field("Order toner for the 3rd floor")
+check("  Tab again: back to its words, what was typed in the date kept", rev and "+3" in row(y_),
+      row(y_ or 0))
 send(ENTER, 0.5)
 in3 = time.strftime("%Y-%m-%d", time.localtime(int(os.environ["CNOTES_NOW"]) + 3 * 86400))
-check("d +3 sets it three days on", wait_file(daily, "3rd floor [due:: %s]" % in3), open(daily).read())
+check("  +3: three days on", wait_file(daily, "3rd floor [due:: %s]" % in3), open(daily).read())
+send("d")
+typ("+5")
+send(ENTER, 0.5)
+in5 = time.strftime("%Y-%m-%d", time.localtime(int(os.environ["CNOTES_NOW"]) + 5 * 86400))
+check("  d, then typing: replaces the date shown (not added to it)",
+      wait_file(daily, "3rd floor [due:: %s]" % in5), open(daily).read())
+send("e")
+send("\x15")
+send(ENTER)
+check("  no words: said, nothing written", "needs words" in status() and
+      "3rd floor [due:: %s]" % in5 in open(daily).read(), status())
+send(ESC)
+y_ = [y for y in range(ROWS) if "3rd floor" in row(y)][0]
+x_ = row(y_).index("3rd floor")
+for _ in range(2):                         # a double-click: edit it there
+    send(b"\x1b[M" + bytes([32, 33 + x_, 33 + y_]), 0.05)
+    send(b"\x1b[M" + bytes([35, 33 + x_, 33 + y_]), 0.05)
+drain(0.3)
+check("a double-click on a task edits it in place", field("Order toner for the 3rd floor")[1] and
+      "Editing the task" in status(), status())
+send(ESC)
 send("\x1b[3~")                              # Delete
 check("Del asks first", "Delete the task" in text(), text()[-600:])
 send("n", 0.3)

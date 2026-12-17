@@ -25,13 +25,16 @@ void key_agenda(App *a, int ch)
         tick_task(a);
         break;
     case 'n':
-        task_prompt(a, TQ_NEW_TEXT);
+        task_prompt(a, TQ_NEW, TF_WORDS);
         break;
     case 'e':
-        task_prompt(a, TQ_EDIT_TEXT);
+        task_prompt(a, TQ_EDIT, TF_WORDS);
         break;
     case 'd':
-        task_prompt(a, TQ_EDIT_DUE);
+        task_prompt(a, TQ_EDIT, TF_DUE);
+        break;
+    case KEY_MOUSE:
+        agenda_mouse(a);
         break;
     case KEY_DC: case 'X':
         if (a->agsel < a->agenda.len)
@@ -336,8 +339,24 @@ static void tab_complete(App *a)
 
 void key_prompt(App *a, int ch)
 {
+    if (ch == KEY_MOUSE && a->mode == MODE_TASKIN) {
+        task_click(a);                      /* (two fields: either) */
+        return;
+    }
     if (ch == KEY_MOUSE) {
         prompt_click(a);
+        return;
+    }
+    if (a->mode == MODE_TASKIN) {
+        a->msg[0] = '\0';                  /* (a refusal: said until the next key) */
+        if (a->taskrepl && ch >= 32 && ch < 256 && ch != 127) {
+            a->input[0] = '\0';            /* a date: what is typed replaces it */
+            a->iback = 0;
+        }
+        a->taskrepl = 0;
+    }
+    if (a->mode == MODE_TASKIN && (ch == '\t' || ch == KEY_BTAB)) {
+        task_field(a, a->taskfld == TF_DUE ? TF_WORDS : TF_DUE);
         return;
     }
     if (a->mode == MODE_SEARCH && a->sessview) {   /* / in Sessions: hosts that match */

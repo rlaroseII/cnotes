@@ -597,12 +597,14 @@ static const Step L8[] = {
       "Groceries) and press `x`: it is ticked, the line in Groceries becomes - [x], and it "
       "drops off the list of open ones.", t_ticked, 0, NULL,
       0, NULL },
-    { "`n` adds a task from the list, without opening a note. Press `n`, type `Call the "
-      "plumber` and press `Enter`; then type `tomorrow` for when it is due and press "
-      "`Enter`. It goes into today's daily note, under ## Tasks.", t_added, 0, NULL, 0, "n" },
-    { "There it is, due tomorrow. With the bar on a task, `e` edits its words, `d` its due "
-      "date (`+3`, `fri`, `12-24`, or nothing for none), and `Del` deletes it after asking. "
-      "Press `Esc` (or `q`) to close the list.", m_normal, 0, NULL, 0, NULL },
+    { "`n` adds a task from the list, without opening a note. Press `n`: a new line opens "
+      "at the top of the list, the cursor in it. Type `Call the plumber`, press `Tab` to move "
+      "to its due date, type `tomorrow` and press `Enter`. It goes into today's daily note, "
+      "under ## Tasks.", t_added, 0, NULL, 0, "n" },
+    { "There it is, with tomorrow's date. With the bar on a task, `e` edits it right there "
+      "in its line: its words, and after `Tab` its due date (`d` starts at the date: `+3`, "
+      "`fri`, `12-24`, or nothing for none). A double-click does the same. `Del` deletes it "
+      "after asking. Press `Esc` (or `q`) to close the list.", m_normal, 0, NULL, 0, NULL },
     { "Help has an example of every way to write a task. Press `?`, then `/`, type "
       "`routine` and press `Enter`: the first example is a reminder every evening. Press "
       "`Enter` again to put it into the note on screen.", t_routine, 0, NULL, 0, "?" },

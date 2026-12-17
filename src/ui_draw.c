@@ -7,6 +7,7 @@
 #include "ui_app.h"
 #include "inventory.h"
 #include "hosts.h"
+#include "recur.h"
 
 #include <ctype.h>
 #include <string.h>
@@ -654,7 +655,50 @@ static void draw_switch(const App *a, int rows, int cols, int *cy, int *cx)
     }
 }
 
-static void draw_agenda(const App *a, int rows, int cols)
+/* A field of the task being edited in place: its text from where it has
+ * to start so the cursor shows (the cursor's field), in reverse when the
+ * cursor is in it, underlined when not; `hint` dim when it is empty. */
+static void task_field_draw(App *a, int y, int x, int w, const char *text, int active,
+                            const char *hint, int *cy, int *cx)
+{
+    if (w < 2)
+        return;
+    const char *s = text;
+    int cells = 0;
+    if (active) {
+        size_t pos = input_cursor(a);
+        cells = cells_n(text, pos);
+        while (cells > w - 1 && *s) {
+            int c;
+            s += char_cells(s, &c);
+            cells -= c;
+        }
+        a->fld_y = y;
+        a->fld_x = x;
+        a->fld_from = (size_t)(s - text);
+        *cy = y;
+        *cx = x + cells;
+    }
+    int at = active ? A_REVERSE | (a->taskrepl && a->taskfld == TF_DUE ? A_BOLD : 0)
+                    : A_UNDERLINE;
+    attron(at);
+    mvprintw(y, x, "%*s", w, "");
+    attroff(at);
+    if (!*text && hint && !active) {
+        attron(A_DIM | A_UNDERLINE);
+        put(y, x, w, hint);
+        attroff(A_DIM | A_UNDERLINE);
+        return;
+    }
+    attron(at);
+    put(y, x, w, s);
+    attroff(at);
+}
+
+/* a: every open task, overdue first. n, e, d edit one in place (its row
+ * becomes two fields: its due date and its words), the bottom lines say
+ * what each takes. */
+static void draw_agenda(App *a, int rows, int cols, int *cy, int *cx)
 {
     int w = cols - 4 < 96 ? cols - 4 : 96;
     int h = rows - 4;
@@ -662,8 +706,10 @@ static void draw_agenda(const App *a, int rows, int cols)
     char title[80];
     snprintf(title, sizeof title, " Tasks (%zu open) ", a->agenda.len);
     draw_box(y, x, h, w, title);
-    int asking = a->mode == MODE_TASKIN || a->mode == MODE_TASKDEL;
-    int shown = h - (asking ? 6 : 3);
+    int editing = a->mode == MODE_TASKIN, adding = editing && a->taskq == TQ_NEW;
+    int asking = editing || a->mode == MODE_TASKDEL;
+    int shown = h - (asking ? 6 : 3) - adding;
+    int today = tasks_today(cn_now());
     if (!asking) {
         attron(A_DIM);
         put(y + h - 2, x + 2, w - 4, a->agenda.len
@@ -671,20 +717,70 @@ static void draw_agenda(const App *a, int rows, int cols)
             : "n new task  ? help  Esc close");
         attroff(A_DIM);
     }
+    if (editing) {                          /* what the field takes, and the keys */
+        const char *info = a->taskfld == TF_DUE && a->taskrepl
+            ? "Due: type a new one to replace it (today, tomorrow, +3, fri, 12-24, 2026-12-24); "
+              "\xE2\x86\x90 or Backspace edits it"
+            : a->taskfld == TF_DUE
+            ? "Due: today, tomorrow, +3 (days), fri, 12-24 or 2026-12-24; empty for none"
+            : adding ? "What to do. It goes into today's daily note, under ## Tasks."
+            : "Its words. Its reminder and repeat stay as they are.";
+        attron(COLOR_PAIR(CP_LINK));
+        put(y + h - 4, x + 3, w - 6, info);
+        attroff(COLOR_PAIR(CP_LINK));
+        attron(A_DIM);
+        put(y + h - 2, x + 3, w - 6, "Tab  words \xE2\x87\x84 due date        Enter  save        "
+            "Esc  cancel");
+        attroff(A_DIM);
+    }
+    int nw0 = (w - 22) / 3;
+    if (adding) {                           /* the new task: a line of its own on top */
+        int ry = y + 1;
+        mvprintw(ry, x + 1, "%*s", w - 2, "");
+        const char *where = "today's daily note";
+        int nw = ulen(where) + 2 < nw0 ? ulen(where) + 2 : nw0;
+        a->task_y = ry;
+        a->task_dx = x + 2;
+        a->task_dw = 16;
+        a->task_wx = x + 20;
+        a->task_ww = w - 22 - nw;
+        task_field_draw(a, ry, a->task_dx, a->task_dw, a->taskfld == TF_DUE ? a->input : a->taskdue,
+                        a->taskfld == TF_DUE, "no date", cy, cx);
+        task_field_draw(a, ry, a->task_wx, a->task_ww - 1,
+                        a->taskfld == TF_WORDS ? a->input : a->taskwords,
+                        a->taskfld == TF_WORDS, "", cy, cx);
+        attron(A_DIM);
+        put(ry, x + w - 2 - nw, nw, where);
+        attroff(A_DIM);
+    }
+    int top = y + 1 + adding;
+    a->ag_y = top;
+    a->ag_x = x + 1;
+    a->ag_w = w - 2;
+    a->ag_rows = shown > 0 ? shown : 0;
+    a->ag_first = 0;
     if (a->agenda.len == 0) {
+        if (adding)
+            return;
+        char d[16], ex[80];
+        tasks_fmt_date(ymd_add_days(today, 1), d);
+        snprintf(ex, sizeof ex, "- [ ] Call the plumber [due:: %s]", d);
         put(y + 2, x + 3, w - 6, "No open tasks. n adds one (to today's daily note, under ## Tasks).");
-        put(y + 4, x + 3, w - 6, "Or write one in any note: a task is a line like");
+        put(y + 4, x + 3, w - 6, "Or write one in any note. For example, due tomorrow:");
         attron(COLOR_PAIR(CP_CODE));
-        put(y + 6, x + 5, w - 8, "- [ ] Call the plumber [due:: 2026-12-01]");
+        put(y + 6, x + 5, w - 8, ex);
         attroff(COLOR_PAIR(CP_CODE));
+        attron(A_DIM);
+        put(y + 8, x + 3, w - 6, "? shows every way to write one: dates, reminders, repeats.");
+        attroff(A_DIM);
         return;
     }
-    int today = tasks_today(cn_now());
-    size_t first = a->agsel >= (size_t)shown ? a->agsel - (size_t)shown + 1 : 0;
+    size_t first = shown > 0 && a->agsel >= (size_t)shown ? a->agsel - (size_t)shown + 1 : 0;
+    a->ag_first = first;
     for (int r = 0; r < shown && first + (size_t)r < a->agenda.len; r++) {
         size_t i = first + (size_t)r;
         const Task *t = &a->agenda.items[i];
-        int ry = y + 1 + r, sel = i == a->agsel;
+        int ry = top + r, sel = i == a->agsel && !adding;
         char when[32] = "", hm[8] = "";
         int wattr = A_DIM;
         if (t->remind >= 0 && (t->due || t->kind == TASK_ROUTINE))
@@ -703,6 +799,28 @@ static void draw_agenda(const App *a, int rows, int cols)
             tasks_fmt_date(t->due, date);
             snprintf(when, sizeof when, "%s%s%s", date, *hm ? " " : "", hm);
         }
+        const char *name = a->vault.notes[t->note].title;
+        int nw = ulen(name) + 2;
+        if (nw > nw0)
+            nw = nw0;
+        if (sel && editing) {               /* this one, edited in place */
+            mvprintw(ry, x + 1, "%*s", w - 2, "");
+            a->task_y = ry;
+            a->task_dx = x + 2;
+            a->task_dw = 16;
+            a->task_wx = x + 20;
+            a->task_ww = w - 22 - nw;
+            task_field_draw(a, ry, a->task_dx, a->task_dw,
+                            a->taskfld == TF_DUE ? a->input : a->taskdue, a->taskfld == TF_DUE,
+                            "no date", cy, cx);
+            task_field_draw(a, ry, a->task_wx, a->task_ww - 1,
+                            a->taskfld == TF_WORDS ? a->input : a->taskwords,
+                            a->taskfld == TF_WORDS, "", cy, cx);
+            attron(A_DIM);
+            put(ry, x + w - 2 - nw, nw, name);
+            attroff(A_DIM);
+            continue;
+        }
         if (sel)
             attron(A_REVERSE);
         mvprintw(ry, x + 1, "%*s", w - 2, "");
@@ -711,10 +829,6 @@ static void draw_agenda(const App *a, int rows, int cols)
         put(ry, x + 2, 16, when);
         if (!sel)
             attroff(wattr);
-        const char *name = a->vault.notes[t->note].title;
-        int nw = ulen(name) + 2;
-        if (nw > (w - 22) / 3)
-            nw = (w - 22) / 3;
         if (t->kind == TASK_REPEATING) {
             Buf tb = {0};
             buf_adds(&tb, t->text);
@@ -837,7 +951,8 @@ static void draw_text_pane(App *a, const IdxVec *hits, int y0, int x0, int w, in
 
 /* The task list's question, at the foot of its box: a field (new task, its
  * words, its due date) or the delete question. */
-static void draw_task_ask(App *a, int rows, int cols, int *cy, int *cx)
+/* Del in the task list: is it sure? */
+static void draw_task_ask(App *a, int rows, int cols)
 {
     int w = cols - 4 < 96 ? cols - 4 : 96;
     int h = rows - 4;
@@ -845,60 +960,18 @@ static void draw_task_ask(App *a, int rows, int cols, int *cy, int *cx)
     mvhline(fy - 1, x + 1, ACS_HLINE, w - 2);
     for (int r = fy; r < y + h - 1; r++)
         mvprintw(r, x + 1, "%*s", w - 2, "");
-    if (a->mode == MODE_TASKDEL) {
-        const Task *t = a->agsel < a->agenda.len ? &a->agenda.items[a->agsel] : NULL;
-        Buf q = {0};
-        buf_adds(&q, "Delete the task \"");
-        buf_adds(&q, t ? t->text : "");
-        buf_adds(&q, "\" from its note?");
-        attron(COLOR_PAIR(CP_MISSING) | A_BOLD);
-        put(fy, x + 3, w - 6, q.s);
-        attroff(COLOR_PAIR(CP_MISSING) | A_BOLD);
-        buf_free(&q);
-        attron(A_DIM);
-        put(y + h - 2, x + 3, w - 6, "y  delete        any other key  keep it");
-        attroff(A_DIM);
-        return;
-    }
-    static const char *label[] = { "", "New task: ", "Due: ", "Task: ", "Due: " };
-    const char *lab = label[a->taskq >= 1 && a->taskq <= 4 ? a->taskq : 0];
-    int lw = ulen(lab);
-    put(fy, x + 3, lw, lab);
-    int fw = w - 6 - lw;
-    if (fw < 2)
-        return;
-    const char *s = a->input;
-    size_t pos = input_cursor(a);
-    int cells = cells_n(s, pos);
-    while (cells > fw - 1 && *s) {
-        int c;
-        s += char_cells(s, &c);
-        cells -= c;
-    }
-    attron(A_REVERSE);
-    mvprintw(fy, x + 3 + lw, "%*s", fw, "");
-    put(fy, x + 3 + lw, fw, s);
-    attroff(A_REVERSE);
-    a->fld_y = fy;
-    a->fld_x = x + 3 + lw;
-    a->fld_from = (size_t)(s - a->input);
-    const char *info = a->taskq == TQ_NEW_TEXT ? "What to do. It goes into today's daily note, under ## Tasks."
-                     : a->taskq == TQ_EDIT_TEXT ? "Its words; the due date, reminder and repeat stay."
-                     : "today, tomorrow, +3 (days), fri, 12-24 or 2026-12-24; empty for none";
-    if (a->taskq == TQ_NEW_DUE) {
-        static char buf[400];
-        snprintf(buf, sizeof buf, "For \"%s\": %s", a->tasknew, info);
-        info = buf;
-    }
-    attron(COLOR_PAIR(CP_LINK));
-    put(fy + 1, x + 3, w - 6, info);
-    attroff(COLOR_PAIR(CP_LINK));
+    const Task *t = a->agsel < a->agenda.len ? &a->agenda.items[a->agsel] : NULL;
+    Buf q = {0};
+    buf_adds(&q, "Delete the task \"");
+    buf_adds(&q, t ? t->text : "");
+    buf_adds(&q, "\" from its note?");
+    attron(COLOR_PAIR(CP_MISSING) | A_BOLD);
+    put(fy, x + 3, w - 6, q.s);
+    attroff(COLOR_PAIR(CP_MISSING) | A_BOLD);
+    buf_free(&q);
     attron(A_DIM);
-    put(y + h - 2, x + 3, w - 6, a->taskq == TQ_NEW_TEXT ? "Enter  next: the due date        Esc  cancel"
-                                                        : "Enter  save        Esc  cancel");
+    put(y + h - 2, x + 3, w - 6, "y  delete        any other key  keep it");
     attroff(A_DIM);
-    *cy = fy;
-    *cx = x + 3 + lw + cells;
 }
 
 /* Centred box with a one-line text field, for new note and rename. Puts the
@@ -1236,9 +1309,8 @@ static void status_text(const App *a, char *bar, size_t n)
         if (a->msg[0])
             snprintf(bar, n, " %s", a->msg);
         else
-            snprintf(bar, n, " %s  Enter %s  Esc cancel", a->taskq == TQ_NEW_TEXT ? "New task: type what to do"
-                     : a->taskq == TQ_EDIT_TEXT ? "Edit the task" : "Due date",
-                     a->taskq == TQ_NEW_TEXT ? "next" : "save");
+            snprintf(bar, n, " %s: Tab words \xE2\x87\x84 due date  Enter save  Esc cancel",
+                     a->taskq == TQ_NEW ? "New task" : "Editing the task");
         return;
     case MODE_TASKDEL:
         snprintf(bar, n, " Delete the task? y deletes, any other key keeps it");
@@ -1364,10 +1436,12 @@ static void draw_overlay(App *a, const char *bar, int rows, int cols, int *cy, i
     case MODE_PICK:   draw_pick(a, rows, cols); break;
     case MODE_SWITCH: draw_switch(a, rows, cols, cy, cx); break;
     case MODE_HELP:   draw_help(a, rows, cols); break;
-    case MODE_AGENDA: draw_agenda(a, rows, cols); break;
-    case MODE_TASKIN: case MODE_TASKDEL:
-        draw_agenda(a, rows, cols);
-        draw_task_ask(a, rows, cols, cy, cx);
+    case MODE_AGENDA: case MODE_TASKIN:
+        draw_agenda(a, rows, cols, cy, cx);
+        break;
+    case MODE_TASKDEL:
+        draw_agenda(a, rows, cols, cy, cx);
+        draw_task_ask(a, rows, cols);
         break;
     case MODE_DELETE: draw_delete(a, rows, cols); break;
     case MODE_RUN: case MODE_RUNBOOK: draw_run(a, rows, cols); break;
