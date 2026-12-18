@@ -162,7 +162,7 @@ _cnotes() {
             '--print[copy them, print the links, leave the note]' \
             '--dry-run[show what would happen]' '1:note:_cnotes_notes' '*:file:_files' ;;
         help)
-          _arguments $common '1:topic:(links pictures tasks repeats search tags daily templates folders sessions ssh inventory subnet settings commands keys)' ;;
+          _arguments $common '1:topic:(links pictures tasks repeats search tags daily templates folders print sessions snapshots certs changes handoff databases sql inventory subnet tables reports publish sync settings tutorial courses commands keys)' ;;
         done)
           _arguments $common '1:note:_cnotes_notes' '2:line number: ' ;;
         new)

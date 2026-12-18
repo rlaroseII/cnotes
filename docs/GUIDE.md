@@ -154,8 +154,9 @@ it there whenever you want to look something up; `cnotes guide 9` (or
 `cnotes guide tasks`) opens it at that chapter.
 
 **Help while you work.** Press `?` anywhere in cnotes for Help: a topic for
-each thing cnotes does (links, tasks, repeats, search, properties, settings,
-sessions, the keys...) and, for each, examples you can use as they are. It
+each thing cnotes does (links, tasks, search, printing, sessions, snapshots,
+changes, databases, reports, sync, settings, the keys...) and, for each,
+examples you can use as they are. It
 looks the same wherever you press it, and opens on the topic you looked at
 last.
 

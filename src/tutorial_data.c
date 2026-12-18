@@ -133,7 +133,7 @@ static const char *const F1[] = {
     "\n",
     "When you finish, the practice vault stays: its `Guide` folder is this guide, a note per chapter, linked in order from `Start here`. `cnotes guide` opens it there whenever you want to look something up; `cnotes guide 9` (or `cnotes guide tasks`) opens it at that chapter.\n",
     "\n",
-    "**Help while you work.** Press `?` anywhere in cnotes for Help: a topic for each thing cnotes does (links, tasks, repeats, search, properties, settings, sessions, the keys...) and, for each, examples you can use as they are. It looks the same wherever you press it, and opens on the topic you looked at last.\n",
+    "**Help while you work.** Press `?` anywhere in cnotes for Help: a topic for each thing cnotes does (links, tasks, search, printing, sessions, snapshots, changes, databases, reports, sync, settings, the keys...) and, for each, examples you can use as they are. It looks the same wherever you press it, and opens on the topic you looked at last.\n",
     "\n",
     "- `j` and `k` move through the topics; `Tab` (or `Enter`) goes into the examples, `Shift-Tab` back.\n",
     "- `/` finds an example: `/due` leaves the topics and examples that mention \"due\". `Esc` clears it; `Esc` again, `q` or `?` closes Help.\n",

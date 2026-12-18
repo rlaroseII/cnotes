@@ -146,6 +146,14 @@ for t, e in ex:
         w = e["text"][1:].split()[0]
         check("  %s: :%s is a : command" % (t, w), w in colon, sorted(colon))
 
+# Every command cnotes --help lists has an example in some topic, so a new command
+# cannot ship without Help knowing it (help itself is the card the topics come from).
+shown = " ".join(e["text"] for t, e in ex if e["kind"] == "command")
+missing = sorted(w for w in words - {"help"}
+                 if not re.search(r"(?<![\w-])cnotes %s(?![\w-])" % re.escape(w), shown))
+check("every command in cnotes --help has a Help example (%d commands)" % len(words),
+      len(words) >= 50 and not missing, missing)
+
 # --- the UI ---------------------------------------------------------------------------------
 ROWS, COLS = 34, 112
 uv = os.path.join(tmp, "uv")

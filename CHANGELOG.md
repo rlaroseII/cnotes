@@ -24,9 +24,13 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   `:CnotesPasteImage` puts the clipboard's picture into the vault and its
   link where the cursor is. Help has a Pictures and files topic.
 - Help (`?`): a topic for each thing cnotes does (links, tasks, repeats,
-  search, tags and properties, daily notes, templates, folders, sessions,
-  the inventory, subnets, settings, `:` commands and the keys), each with
-  examples you can use as they are. It looks the same wherever `?` is
+  search, tags and properties, daily notes, templates, folders, printing
+  and spelling, sessions, the inventory, snapshots and certificates,
+  changes and the handoff, databases, subnets, tables and reports,
+  publishing, sync, settings, the lessons and courses, `:` commands and the
+  keys), each with examples you can use as they are. Every command in
+  `cnotes --help` has at least one, and the tests fail when a new one
+  does not. It looks the same wherever `?` is
   pressed and opens on the topic shown last. `/` filters the topics and
   examples as you type; `Enter` uses the one under the bar: note text goes
   at the end of the note on screen (selected there afterwards), properties

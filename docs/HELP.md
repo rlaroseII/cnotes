@@ -89,6 +89,15 @@ in the Links pane makes it. The note you link to lists yours in its Backlinks.
 ### cmd: what links to Groceries
     cnotes backlinks Groceries
 
+### cmd: what Groceries links to, and whether each exists
+    cnotes links Groceries
+
+### cmd: its headings and ^ids, to link to them
+    cnotes headings Groceries
+
+### cmd: notes that name Groceries without linking to it
+    cnotes mentions Groceries
+
 ## Pictures and files
 guide: 05 Link two notes
 also: picture, pictures, image, images, screenshot, attach, attachment, attachments, paste, file
@@ -299,6 +308,9 @@ also: find, query, filter, switcher
 ### cmd: the same searches from a shell, in quotes
     cnotes search 'task-todo:call path:projects'
 
+### cmd: every note's path, for a script
+    cnotes list
+
 ## Tags and properties
 guide: 06 Tags and properties
 also: tag, property, frontmatter, yaml, metadata, aliases
@@ -354,6 +366,9 @@ note's own.
 ### cmd: rename a property in every note
     cnotes rename-property status state
 
+### cmd: every tag, with how many notes have it
+    cnotes tags
+
 ## Daily notes and tickets
 guide: 08 Daily notes
 also: daily, journal, log, ticket, tickets, timesheet
@@ -363,6 +378,9 @@ also: daily, journal, log, ticket, tickets, timesheet
 
 ### key: today's daily note
     d
+
+### cmd: make today's note if needed and print its path
+    vim "$(cnotes daily)"
 
 ### cmd: a timed line under "## Log" in today's note
     cnotes log "called Ann: the printer in B12 is offline"
@@ -444,6 +462,9 @@ the vault's `.trash`, where it can be brought back.
 ### key: a new note: type recipes/Soup to make the folder too
     n
 
+### cmd: the same from a shell: it prints the new note's path
+    cnotes new recipes/Soup
+
 ### key: rename the note, updating links to it
     R
 
@@ -468,8 +489,59 @@ the vault's `.trash`, where it can be brought back.
 ### cmd: bring Groceries back from the trash
     cnotes restore Groceries
 
+### cmd: delete from a shell (to the trash); --dry-run says what would go
+    cnotes delete Groceries
+
+### cmd: what is in the trash, newest first
+    cnotes trash
+
 ### conf: delete for good: no .trash, no undo
     delete_mode = permanent
+
+## Printing and spelling
+guide: 04 Your first note
+also: print, printing, printer, paper, spell, spelling, dictionary
+
+`:print` lays the note out for paper: the title on top, headings
+underlined, tables in columns, no frontmatter. cnotes hands it to CUPS
+(`lp`, else `lpr`), or under WSL to Windows' printers. `:spell` checks a
+note before you share it, with hunspell or aspell.
+
+### cmd: the note on screen, to the default printer
+    :print
+
+### key: only some lines: select them first, then :print
+    v
+
+### key: or select lines 5 to 15 by number, then :print
+    :5-15
+
+### cmd: what it would print, without printing
+    :print --dry-run
+
+### cmd: the printers you can use
+    cnotes print --list
+
+### cmd: two copies of Runbook, on the printer by the desk
+    cnotes print Runbook --printer HP_B12 --copies 2
+
+### cmd: just lines 12 to 40
+    cnotes print Runbook --lines 12-40
+
+### cmd: as a page in your browser (fonts, pictures), which prints itself
+    cnotes print Runbook --browser
+
+### cmd: the words your dictionary does not know, with suggestions
+    :spell
+
+### cmd: the same from a shell
+    cnotes spell "Handoff notes"
+
+### cmd: a name that is right: never flag it again (kept in .spelling)
+    cnotes spell --add Zorbetta
+
+### conf: British spelling (by default it follows LANG)
+    spell_lang = en_GB
 
 ## Sessions and SSH
 guide: 15 Notes while you SSH
@@ -484,6 +556,12 @@ keeps one.
 
 ### cmd: anything you would type after ssh works
     cnotes ssh ann@web01 -p 2222
+
+### cmd: the same for any protocol: telnet, serial, RDP, a database
+    cnotes connect con1
+
+### cmd: sftp to web01 with its note's settings
+    cnotes sftp web01
 
 ### note: how to reach it: who and where, the port, the key, a jump host
     ---
@@ -577,8 +655,160 @@ keep their configurations.
 ### cmd: what changed since the last one
     cnotes backup-diff core-sw1
 
+### cmd: every configuration kept for it, and when
+    cnotes backups core-sw1
+
 ### cmd: the hosts as a spreadsheet
     cnotes inventory --xlsx hosts.xlsx
+
+## Snapshots and certificates
+guide: 15 Notes while you SSH
+also: snapshot, snapshots, snapshot-diff, certs, certificate, certificates, tls, ssl, expiry
+
+A snapshot keeps a command's output on a host, like a configuration
+backup, only when it changed. `certs` says when each TLS certificate
+ends, and adds a renewal task a month before. The note names what to
+keep; what runs comes from your settings, never from a note.
+
+### note: keep web01's disks, routes and listening ports
+    ---
+    host: web01
+    snapshot: disk, routes, listening
+    ---
+
+### cmd: take them on every host (nightly, from cron)
+    cnotes snapshot all
+
+### cmd: what changed in web01's disks since the last one
+    cnotes snapshot-diff web01 disk
+
+### cmd: every one kept for web01
+    cnotes snapshots web01
+
+### cmd: production's routes against staging's
+    cnotes snapshot-diff web01 routes --with web01-staging
+
+### conf: a snapshot of your own: ntp runs chronyc sources
+    snapshot_profile = ntp: chronyc sources
+
+### note: the ports whose certificates to check
+    ---
+    host: web01
+    cert: 443, 8443
+    ---
+
+### cmd: every host's certificates: ok, soon or EXPIRED (exit 1 if not ok)
+    cnotes certs all
+
+### cmd: warn two weeks ahead instead of 30 days
+    cnotes certs all --days 14
+
+### cmd: hosts whose notes do not say: try port 443
+    cnotes certs '#web' --ports 443
+
+### cmd: from cron, every night at 2
+    0 2 * * * cnotes snapshot all && cnotes certs all
+
+## Changes and handoff
+guide: 15 Notes while you SSH
+also: change, changes, chg, handoff, shift, maintenance, runbook
+
+A change record is a note with a plan, steps, rollback and checks, and
+each host's configuration and snapshots kept before and after. The
+handoff is the shift on one page, from what the vault already knows.
+
+### cmd: open a change on sw01 and sw02: its note, and "before" kept
+    cnotes change CHG0042 sw01 sw02 --title "Add VLAN 20"
+
+### cmd: after the work: keep "after", and write what changed as diffs
+    cnotes change CHG0042 --close
+
+### cmd: in a change's note: close that one
+    :change --close
+
+### cmd: the open changes (--all: closed ones too)
+    cnotes changes
+
+### cmd: step through the note's sh blocks: y runs, s skips, Esc stops
+    :runbook
+
+### conf: change notes go in this folder
+    change_folder = changes
+
+### cmd: the shift's handoff: down, tickets, tasks due, ending soon, today's log
+    cnotes handoff
+
+### cmd: the same inside cnotes
+    :handoff
+
+### cmd: into today's note, under ## Handoff, where its links work
+    cnotes handoff --save
+
+### cmd: only the core hosts; ending soon means within 14 days
+    cnotes handoff '#core' --days 14
+
+### cmd: as a workbook, a sheet per section
+    cnotes handoff --xlsx handoff.xlsx
+
+### cmd: from cron, at 4:45 on weekdays
+    45 16 * * 1-5 cnotes handoff --save
+
+## Databases
+guide: 15 Notes while you SSH
+also: database, databases, sql, postgres, mysql, mssql, sqlite, schema
+
+A database is a host note whose protocol names its client. The password
+is never in the note: the client keeps it where it always does
+(`~/.pgpass`, `~/.my.cnf`). A database's note is read-only until it says
+`readonly: off`.
+
+### note: a PostgreSQL database
+    ---
+    protocol: postgres
+    host: ann@db01
+    port: 5432
+    database: shop
+    ---
+
+### note: a SQLite file in the vault
+    ---
+    protocol: sqlite
+    file: files/shop.db
+    ---
+
+### note: a second note for changes: even here a change needs --write
+    ---
+    protocol: postgres
+    host: ann@db01
+    database: shop
+    readonly: off
+    ---
+
+### key: open its client (psql, mysql, sqlite3...) beside the note
+    C
+
+### cmd: one query, its rows printed
+    cnotes sql shop-db -- "select name, city from customers"
+
+### cmd: the query and its rows into the note, under the time
+    cnotes sql shop-db --save -- "select status, count(*) from orders group by status"
+
+### cmd: the rows as a spreadsheet
+    cnotes sql shop-db --xlsx orders.xlsx -- "select * from orders"
+
+### cmd: inside cnotes, the SQL as typed
+    :sql shop-db -- select count(*) from orders
+
+### cmd: a note per table, its foreign keys as links
+    cnotes import schema shop-db
+
+### note: keep the schema each time it changes (cnotes snapshot)
+    ---
+    snapshot: schema
+    ---
+
+### cmd: what a migration did; --with staging-db: against staging
+    cnotes snapshot-diff shop-db schema
 
 ## Subnet and scan
 guide: 15 Notes while you SSH
@@ -610,6 +840,114 @@ answers. Only sweep networks you look after.
 
 ### cmd: a host note for each that answers
     cnotes scan 10.20.0.0/24 --add --folder site2
+
+## Tables and reports
+guide: 15 Notes while you SSH
+also: table, tables, report, reports, spreadsheet, excel, xlsx, csv
+
+Every list cnotes makes can be an Excel workbook: add `--xlsx FILE` to any
+command that has `--json`. Headers stay in view, columns have filters,
+and what needs you is red or amber.
+
+### note: a Markdown table: :table shows it in columns
+    | VLAN | Name   | Subnet        |
+    |------|--------|---------------|
+    | 10   | Users  | 10.0.10.0/24  |
+    | 20   | Voice  | 10.0.20.0/24  |
+
+### cmd: the tables of the note on screen
+    :table
+
+### cmd: a folder's notes as rows, their properties as columns
+    cnotes table vendors
+
+### cmd: the same, for a spreadsheet or a script
+    cnotes table vendors --csv
+
+### cmd: a note's tables, a sheet each
+    cnotes table "VLAN plan" --xlsx vlans.xlsx
+
+### cmd: the open tasks as a workbook
+    cnotes tasks --xlsx tasks.xlsx
+
+### cmd: the fleet and the help desk in one workbook, a sheet each
+    cnotes report --xlsx week.xlsx
+
+### cmd: the week's hours by day and ticket; totals are formulas
+    cnotes timesheet --xlsx hours.xlsx
+
+### cmd: last month instead of this week
+    cnotes timesheet --from 2026-11-01 --to 2026-11-30
+
+### cmd: a blank sheet to give whoever installs the kit
+    cnotes inventory --template new.xlsx
+
+### cmd: bring it back (saved as CSV): see what would change first
+    cnotes import csv hosts.csv --replace --dry-run
+
+### cmd: from cron, every Monday at 7
+    0 7 * * 1 cnotes report --xlsx ~/reports/week.xlsx
+
+## Publishing a website
+guide: 15 Notes while you SSH
+also: publish, website, site, html, share, web
+
+`cnotes publish FOLDER` makes a folder of notes a small website anyone can
+read in a browser: a page per note, "Linked from" at the bottom of each,
+an index that filters as you type, and the pictures they show. Nothing in
+a note runs on the page.
+
+### cmd: runbooks/ as a website, in ~/cnotes-site/runbooks
+    cnotes publish runbooks
+
+### cmd: somewhere a web server serves, with a title
+    cnotes publish runbooks --to /srv/www/runbooks --title "Help desk runbooks"
+
+### cmd: the same from inside cnotes
+    :publish runbooks
+
+### note: keep this note off the site
+    ---
+    publish: false
+    ---
+
+### cmd: check its spelling first
+    :spell
+
+### cmd: open it: index.html is a file you can copy anywhere
+    xdg-open ~/cnotes-site/runbooks/index.html
+
+## Sync and Obsidian
+guide: 14 Using it with Obsidian
+also: sync, git, github, obsidian, computers, conflict
+
+cnotes reads and writes an Obsidian vault as it is. `cnotes sync` keeps a
+vault the same on all your computers through a private git repository,
+with the login git already uses (an ssh key, or `gh auth login`).
+
+### cmd: once, where your notes are: a private GitHub repository (needs gh)
+    cnotes sync create notes
+
+### cmd: or one you made on github.com; the same on each other computer
+    cnotes sync setup git@github.com:YOU/notes.git
+
+### cmd: send what changed here, bring in what changed elsewhere
+    cnotes sync
+
+### cmd: the same from inside cnotes
+    :sync
+
+### cmd: the remote, the last sync, and what waits to go
+    cnotes sync status
+
+### conf: sync by itself: at start, after edits, every 10 minutes, at quit
+    sync = on
+
+### search: copies made when a note changed on two computers
+    conflict
+
+### conf: open your Obsidian vault when no folder is given
+    vault = ~/Documents/Obsidian/Work
 
 ## Settings
 guide: 12 Settings
@@ -657,6 +995,48 @@ ones you want. `cnotes config` shows what cnotes understood.
 ### conf: Ctrl-N moves down, as in many editors
     key = ^n down
 
+## Lessons and courses
+guide: 00 Learning with the tutorial
+also: tutorial, lesson, lessons, guide, playground, course, courses, quiz, exam
+
+The tutorial is short lessons in a vault of practice notes (yours are not
+touched). The guide is the full explanation, a note per chapter; each
+topic here ends with its chapter. Course packs add lessons checked on a
+lab.
+
+### cmd: the lessons, from where you stopped
+    cnotes tutorial
+
+### cmd: start at lesson 8 (--restart: from the start)
+    cnotes tutorial --lesson 8
+
+### cmd: inside cnotes
+    :tutorial 8
+
+### cmd: the guide, at chapter 9; or by name
+    cnotes guide 9
+
+### cmd: the tutorial's vault with every lab ready, no lessons: try anything
+    cnotes playground
+
+### cmd: put the playground back as new
+    cnotes playground --reset
+
+### cmd: what each feature needs installed, and what is missing
+    cnotes setup --check
+
+### cmd: a course pack's lessons, checked on its lab
+    cnotes course ~/courses/ccna-practice
+
+### cmd: a 20-question quiz from it
+    cnotes course ~/courses/ccna-practice --quiz --count 20
+
+### cmd: how ready you are, weakest sections first
+    cnotes course ~/courses/ccna-practice --progress
+
+### cmd: the questions you missed, until each is right twice
+    cnotes course ~/courses/ccna-practice --review
+
 ## Commands (:)
 guide: 13 Using cnotes from scripts
 also: colon, command, commands, cli, scripts
@@ -696,6 +1076,9 @@ number goes to a line instead.
 
 ### cmd: every command
     cnotes --help
+
+### cmd: everything cnotes knows about the vault, for a bug report
+    cnotes dump
 
 ## Keys
 guide: 17 Cheat sheet

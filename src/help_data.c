@@ -22,6 +22,9 @@ static const HelpEx E0[] = {
     { HX_KEY, "back to the note you came from; ] goes forward again", "Backspace" },
     { HX_CMD, "broken links, and notes nothing links to", "cnotes check" },
     { HX_CMD, "what links to Groceries", "cnotes backlinks Groceries" },
+    { HX_CMD, "what Groceries links to, and whether each exists", "cnotes links Groceries" },
+    { HX_CMD, "its headings and ^ids, to link to them", "cnotes headings Groceries" },
+    { HX_CMD, "notes that name Groceries without linking to it", "cnotes mentions Groceries" },
 };
 static const HelpEx E1[] = {
     { HX_KEY, "paste the clipboard's picture (or copied files) into the note on screen", "Ctrl-V" },
@@ -91,6 +94,7 @@ static const HelpEx E4[] = {
     { HX_SEARCH, "open tasks about calls in projects, not tagged #someday", "task-todo:call path:projects -#someday" },
     { HX_KEY, "jump to a note by name: type a few of its letters, in order", "o" },
     { HX_CMD, "the same searches from a shell, in quotes", "cnotes search 'task-todo:call path:projects'" },
+    { HX_CMD, "every note's path, for a script", "cnotes list" },
 };
 static const HelpEx E5[] = {
     { HX_NOTE, "a tag", "#home" },
@@ -104,9 +108,11 @@ static const HelpEx E5[] = {
     { HX_SEARCH, "notes whose type is place", "[type:place]" },
     { HX_CMD, "one note's properties", "cnotes properties Groceries" },
     { HX_CMD, "rename a property in every note", "cnotes rename-property status state" },
+    { HX_CMD, "every tag, with how many notes have it", "cnotes tags" },
 };
 static const HelpEx E6[] = {
     { HX_KEY, "today's daily note", "d" },
+    { HX_CMD, "make today's note if needed and print its path", "vim \"$(cnotes daily)\"" },
     { HX_CMD, "a timed line under \"## Log\" in today's note", "cnotes log \"called Ann: the printer in B12 is offline\"" },
     { HX_CMD, "the same from inside cnotes (in a ticket's note: that ticket's)", ":log called Ann back" },
     { HX_CMD, "a ticket's note, in tickets/ (made if new)", "cnotes ticket 4521 Printer in B12" },
@@ -132,6 +138,7 @@ static const HelpEx E7[] = {
 };
 static const HelpEx E8[] = {
     { HX_KEY, "a new note: type recipes/Soup to make the folder too", "n" },
+    { HX_CMD, "the same from a shell: it prints the new note's path", "cnotes new recipes/Soup" },
     { HX_KEY, "rename the note, updating links to it", "R" },
     { HX_KEY, "delete it (to the trash), after y", "D" },
     { HX_KEY, "undo a delete; again: the one before", "u" },
@@ -140,11 +147,29 @@ static const HelpEx E8[] = {
     { HX_CMD, "the same from inside cnotes", ":move Groceries Home" },
     { HX_CMD, "rename from a shell", "cnotes rename Groceries \"Shopping list\"" },
     { HX_CMD, "bring Groceries back from the trash", "cnotes restore Groceries" },
+    { HX_CMD, "delete from a shell (to the trash); --dry-run says what would go", "cnotes delete Groceries" },
+    { HX_CMD, "what is in the trash, newest first", "cnotes trash" },
     { HX_CONF, "delete for good: no .trash, no undo", "delete_mode = permanent" },
 };
 static const HelpEx E9[] = {
+    { HX_CMD, "the note on screen, to the default printer", ":print" },
+    { HX_KEY, "only some lines: select them first, then :print", "v" },
+    { HX_KEY, "or select lines 5 to 15 by number, then :print", ":5-15" },
+    { HX_CMD, "what it would print, without printing", ":print --dry-run" },
+    { HX_CMD, "the printers you can use", "cnotes print --list" },
+    { HX_CMD, "two copies of Runbook, on the printer by the desk", "cnotes print Runbook --printer HP_B12 --copies 2" },
+    { HX_CMD, "just lines 12 to 40", "cnotes print Runbook --lines 12-40" },
+    { HX_CMD, "as a page in your browser (fonts, pictures), which prints itself", "cnotes print Runbook --browser" },
+    { HX_CMD, "the words your dictionary does not know, with suggestions", ":spell" },
+    { HX_CMD, "the same from a shell", "cnotes spell \"Handoff notes\"" },
+    { HX_CMD, "a name that is right: never flag it again (kept in .spelling)", "cnotes spell --add Zorbetta" },
+    { HX_CONF, "British spelling (by default it follows LANG)", "spell_lang = en_GB" },
+};
+static const HelpEx E10[] = {
     { HX_CMD, "SSH to web01 beside its note (in tmux)", "cnotes ssh web01" },
     { HX_CMD, "anything you would type after ssh works", "cnotes ssh ann@web01 -p 2222" },
+    { HX_CMD, "the same for any protocol: telnet, serial, RDP, a database", "cnotes connect con1" },
+    { HX_CMD, "sftp to web01 with its note's settings", "cnotes sftp web01" },
     { HX_NOTE, "how to reach it: who and where, the port, the key, a jump host", "---\nhost: admin@10.0.0.5\nport: 2222\nidentity: ~/.ssh/work_ed25519\njump: bastion.corp\n---" },
     { HX_NOTE, "the password, from pass: C logs in with it, :secret copies it", "---\nsecret: pass:network/sw01\n---" },
     { HX_NOTE, "a console cable", "---\nprotocol: serial\ndevice: /dev/ttyUSB0\nbaud: 115200\n---" },
@@ -158,7 +183,7 @@ static const HelpEx E9[] = {
     { HX_KEY, "run the command block under the bar, after asking", "!" },
     { HX_CMD, "the password onto the clipboard for 30 seconds", "cnotes secret sw01" },
 };
-static const HelpEx E10[] = {
+static const HelpEx E11[] = {
     { HX_CMD, "a host note for each host in ~/.ssh/config", "cnotes import ssh-config" },
     { HX_CMD, "from an asset list or RMM export, into hosts/hq", "cnotes import csv assets.csv --folder hq" },
     { HX_CMD, "from nmap -oX scan.xml 10.0.0.0/24", "cnotes import nmap scan.xml --folder scan" },
@@ -168,9 +193,50 @@ static const HelpEx E10[] = {
     { HX_NOTE, "a device whose configuration cnotes backup keeps", "---\nbackup: ios\n---" },
     { HX_CMD, "keep the configuration of every router", "cnotes backup '#routers'" },
     { HX_CMD, "what changed since the last one", "cnotes backup-diff core-sw1" },
+    { HX_CMD, "every configuration kept for it, and when", "cnotes backups core-sw1" },
     { HX_CMD, "the hosts as a spreadsheet", "cnotes inventory --xlsx hosts.xlsx" },
 };
-static const HelpEx E11[] = {
+static const HelpEx E12[] = {
+    { HX_NOTE, "keep web01's disks, routes and listening ports", "---\nhost: web01\nsnapshot: disk, routes, listening\n---" },
+    { HX_CMD, "take them on every host (nightly, from cron)", "cnotes snapshot all" },
+    { HX_CMD, "what changed in web01's disks since the last one", "cnotes snapshot-diff web01 disk" },
+    { HX_CMD, "every one kept for web01", "cnotes snapshots web01" },
+    { HX_CMD, "production's routes against staging's", "cnotes snapshot-diff web01 routes --with web01-staging" },
+    { HX_CONF, "a snapshot of your own: ntp runs chronyc sources", "snapshot_profile = ntp: chronyc sources" },
+    { HX_NOTE, "the ports whose certificates to check", "---\nhost: web01\ncert: 443, 8443\n---" },
+    { HX_CMD, "every host's certificates: ok, soon or EXPIRED (exit 1 if not ok)", "cnotes certs all" },
+    { HX_CMD, "warn two weeks ahead instead of 30 days", "cnotes certs all --days 14" },
+    { HX_CMD, "hosts whose notes do not say: try port 443", "cnotes certs '#web' --ports 443" },
+    { HX_CMD, "from cron, every night at 2", "0 2 * * * cnotes snapshot all && cnotes certs all" },
+};
+static const HelpEx E13[] = {
+    { HX_CMD, "open a change on sw01 and sw02: its note, and \"before\" kept", "cnotes change CHG0042 sw01 sw02 --title \"Add VLAN 20\"" },
+    { HX_CMD, "after the work: keep \"after\", and write what changed as diffs", "cnotes change CHG0042 --close" },
+    { HX_CMD, "in a change's note: close that one", ":change --close" },
+    { HX_CMD, "the open changes (--all: closed ones too)", "cnotes changes" },
+    { HX_CMD, "step through the note's sh blocks: y runs, s skips, Esc stops", ":runbook" },
+    { HX_CONF, "change notes go in this folder", "change_folder = changes" },
+    { HX_CMD, "the shift's handoff: down, tickets, tasks due, ending soon, today's log", "cnotes handoff" },
+    { HX_CMD, "the same inside cnotes", ":handoff" },
+    { HX_CMD, "into today's note, under ## Handoff, where its links work", "cnotes handoff --save" },
+    { HX_CMD, "only the core hosts; ending soon means within 14 days", "cnotes handoff '#core' --days 14" },
+    { HX_CMD, "as a workbook, a sheet per section", "cnotes handoff --xlsx handoff.xlsx" },
+    { HX_CMD, "from cron, at 4:45 on weekdays", "45 16 * * 1-5 cnotes handoff --save" },
+};
+static const HelpEx E14[] = {
+    { HX_NOTE, "a PostgreSQL database", "---\nprotocol: postgres\nhost: ann@db01\nport: 5432\ndatabase: shop\n---" },
+    { HX_NOTE, "a SQLite file in the vault", "---\nprotocol: sqlite\nfile: files/shop.db\n---" },
+    { HX_NOTE, "a second note for changes: even here a change needs --write", "---\nprotocol: postgres\nhost: ann@db01\ndatabase: shop\nreadonly: off\n---" },
+    { HX_KEY, "open its client (psql, mysql, sqlite3...) beside the note", "C" },
+    { HX_CMD, "one query, its rows printed", "cnotes sql shop-db -- \"select name, city from customers\"" },
+    { HX_CMD, "the query and its rows into the note, under the time", "cnotes sql shop-db --save -- \"select status, count(*) from orders group by status\"" },
+    { HX_CMD, "the rows as a spreadsheet", "cnotes sql shop-db --xlsx orders.xlsx -- \"select * from orders\"" },
+    { HX_CMD, "inside cnotes, the SQL as typed", ":sql shop-db -- select count(*) from orders" },
+    { HX_CMD, "a note per table, its foreign keys as links", "cnotes import schema shop-db" },
+    { HX_NOTE, "keep the schema each time it changes (cnotes snapshot)", "---\nsnapshot: schema\n---" },
+    { HX_CMD, "what a migration did; --with staging-db: against staging", "cnotes snapshot-diff shop-db schema" },
+};
+static const HelpEx E15[] = {
     { HX_CMD, "network, mask, wildcard, broadcast, first and last host, how many", "cnotes subnet 10.20.1.5/22" },
     { HX_CMD, "the same with a dotted mask", "cnotes subnet 10.20.1.5 255.255.252.0" },
     { HX_CMD, "its four /24s, with their hosts", "cnotes subnet 10.0.0.0/22 --split 24" },
@@ -180,7 +246,39 @@ static const HelpEx E11[] = {
     { HX_CMD, "only ssh and RDP, with each address's name", "cnotes scan 10.20.0.0/24 --ports 22,3389 --names" },
     { HX_CMD, "a host note for each that answers", "cnotes scan 10.20.0.0/24 --add --folder site2" },
 };
-static const HelpEx E12[] = {
+static const HelpEx E16[] = {
+    { HX_NOTE, "a Markdown table: :table shows it in columns", "| VLAN | Name   | Subnet        |\n|------|--------|---------------|\n| 10   | Users  | 10.0.10.0/24  |\n| 20   | Voice  | 10.0.20.0/24  |" },
+    { HX_CMD, "the tables of the note on screen", ":table" },
+    { HX_CMD, "a folder's notes as rows, their properties as columns", "cnotes table vendors" },
+    { HX_CMD, "the same, for a spreadsheet or a script", "cnotes table vendors --csv" },
+    { HX_CMD, "a note's tables, a sheet each", "cnotes table \"VLAN plan\" --xlsx vlans.xlsx" },
+    { HX_CMD, "the open tasks as a workbook", "cnotes tasks --xlsx tasks.xlsx" },
+    { HX_CMD, "the fleet and the help desk in one workbook, a sheet each", "cnotes report --xlsx week.xlsx" },
+    { HX_CMD, "the week's hours by day and ticket; totals are formulas", "cnotes timesheet --xlsx hours.xlsx" },
+    { HX_CMD, "last month instead of this week", "cnotes timesheet --from 2026-11-01 --to 2026-11-30" },
+    { HX_CMD, "a blank sheet to give whoever installs the kit", "cnotes inventory --template new.xlsx" },
+    { HX_CMD, "bring it back (saved as CSV): see what would change first", "cnotes import csv hosts.csv --replace --dry-run" },
+    { HX_CMD, "from cron, every Monday at 7", "0 7 * * 1 cnotes report --xlsx ~/reports/week.xlsx" },
+};
+static const HelpEx E17[] = {
+    { HX_CMD, "runbooks/ as a website, in ~/cnotes-site/runbooks", "cnotes publish runbooks" },
+    { HX_CMD, "somewhere a web server serves, with a title", "cnotes publish runbooks --to /srv/www/runbooks --title \"Help desk runbooks\"" },
+    { HX_CMD, "the same from inside cnotes", ":publish runbooks" },
+    { HX_NOTE, "keep this note off the site", "---\npublish: false\n---" },
+    { HX_CMD, "check its spelling first", ":spell" },
+    { HX_CMD, "open it: index.html is a file you can copy anywhere", "xdg-open ~/cnotes-site/runbooks/index.html" },
+};
+static const HelpEx E18[] = {
+    { HX_CMD, "once, where your notes are: a private GitHub repository (needs gh)", "cnotes sync create notes" },
+    { HX_CMD, "or one you made on github.com; the same on each other computer", "cnotes sync setup git@github.com:YOU/notes.git" },
+    { HX_CMD, "send what changed here, bring in what changed elsewhere", "cnotes sync" },
+    { HX_CMD, "the same from inside cnotes", ":sync" },
+    { HX_CMD, "the remote, the last sync, and what waits to go", "cnotes sync status" },
+    { HX_CONF, "sync by itself: at start, after edits, every 10 minutes, at quit", "sync = on" },
+    { HX_SEARCH, "copies made when a note changed on two computers", "conflict" },
+    { HX_CONF, "open your Obsidian vault when no folder is given", "vault = ~/Documents/Obsidian/Work" },
+};
+static const HelpEx E19[] = {
     { HX_CMD, "open the settings file", "nano ~/.config/cnotes/config" },
     { HX_CMD, "the settings in effect, and where each came from", "cnotes config" },
     { HX_CONF, "open this vault when no folder is given", "vault = ~/notes" },
@@ -195,7 +293,20 @@ static const HelpEx E12[] = {
     { HX_CONF, "no red against green", "theme = colorblind" },
     { HX_CONF, "Ctrl-N moves down, as in many editors", "key = ^n down" },
 };
-static const HelpEx E13[] = {
+static const HelpEx E20[] = {
+    { HX_CMD, "the lessons, from where you stopped", "cnotes tutorial" },
+    { HX_CMD, "start at lesson 8 (--restart: from the start)", "cnotes tutorial --lesson 8" },
+    { HX_CMD, "inside cnotes", ":tutorial 8" },
+    { HX_CMD, "the guide, at chapter 9; or by name", "cnotes guide 9" },
+    { HX_CMD, "the tutorial's vault with every lab ready, no lessons: try anything", "cnotes playground" },
+    { HX_CMD, "put the playground back as new", "cnotes playground --reset" },
+    { HX_CMD, "what each feature needs installed, and what is missing", "cnotes setup --check" },
+    { HX_CMD, "a course pack's lessons, checked on its lab", "cnotes course ~/courses/ccna-practice" },
+    { HX_CMD, "a 20-question quiz from it", "cnotes course ~/courses/ccna-practice --quiz --count 20" },
+    { HX_CMD, "how ready you are, weakest sections first", "cnotes course ~/courses/ccna-practice --progress" },
+    { HX_CMD, "the questions you missed, until each is right twice", "cnotes course ~/courses/ccna-practice --review" },
+};
+static const HelpEx E21[] = {
     { HX_KEY, "go to line 20", ":20" },
     { HX_KEY, "select lines 5 to 15 (then y copies them)", ":5-15" },
     { HX_KEY, "keep two chunks for y, a blank line between", ":5-15 20-25" },
@@ -207,8 +318,9 @@ static const HelpEx E13[] = {
     { HX_CMD, "a help card by name", ":help tasks" },
     { HX_CMD, "the same card from a shell", "cnotes help tasks" },
     { HX_CMD, "every command", "cnotes --help" },
+    { HX_CMD, "everything cnotes knows about the vault, for a bug report", "cnotes dump" },
 };
-static const HelpEx E14[] = {
+static const HelpEx E22[] = {
     { HX_GROUP, "Move", "" },
     { HX_KEY, "these topics and examples; again (or q, Esc) closes", "?" },
     { HX_KEY, "move in the focused pane; g and G (Home, End): its top and end", "j k" },
@@ -252,7 +364,7 @@ static const HelpEx E14[] = {
 const HelpCard HELP_CARDS[] = {
     { "Links", "Guide/05 Link two notes", "link, backlinks, embeds, wikilinks",
       "A link names another note. It does not have to exist yet: Enter on a red link in the Links pane makes it. The note you link to lists yours in its Backlinks.",
-      E0, 20 },
+      E0, 23 },
     { "Pictures and files", "Guide/05 Link two notes", "picture, pictures, image, images, screenshot, attach, attachment, attachments, paste, file",
       "A picture or file in a note is a file in the vault plus a link to it. Ctrl-V (or P) pastes the clipboard's picture into the note on screen; V shows a picture full screen.",
       E1, 15 },
@@ -264,36 +376,60 @@ const HelpCard HELP_CARDS[] = {
       E3, 11 },
     { "Search", "Guide/07 Finding things", "find, query, filter, switcher",
       "`/` searches as you type; `Esc` clears it. These are what you can type there (the same as Obsidian's search). Enter on one here searches for it.",
-      E4, 16 },
+      E4, 17 },
     { "Tags and properties", "Guide/06 Tags and properties", "tag, property, frontmatter, yaml, metadata, aliases",
       "A tag is a word starting with `#`, anywhere in a note. Properties are facts at the very top, between two `---` lines; Enter on one here adds it to the note's own.",
-      E5, 11 },
+      E5, 12 },
     { "Daily notes and tickets", "Guide/08 Daily notes", "daily, journal, log, ticket, tickets, timesheet",
       "`d` opens today's note, named after the date, and makes it the first time. `cnotes log` adds timed lines to it; tickets keep their own notes.",
-      E6, 11 },
+      E6, 12 },
     { "Templates and snippets", "Guide/10 Templates", "template, snippet, snippets, placeholder",
       "A template is a note in `templates/` that new notes start from (`N`). A snippet is a note in `snippets/`: a reply you send often, with blanks.",
       E7, 10 },
     { "Folders and renaming", "Guide/11 Folders, renaming and deleting", "folder, rename, move, delete, trash, undo, restore",
       "Renaming or moving a note updates every link to it. Deleting moves it to the vault's `.trash`, where it can be brought back.",
-      E8, 10 },
+      E8, 13 },
+    { "Printing and spelling", "Guide/04 Your first note", "print, printing, printer, paper, spell, spelling, dictionary",
+      "`:print` lays the note out for paper: the title on top, headings underlined, tables in columns, no frontmatter. cnotes hands it to CUPS (`lp`, else `lpr`), or under WSL to Windows' printers. `:spell` checks a note before you share it, with hunspell or aspell.",
+      E9, 12 },
     { "Sessions and SSH", "Guide/15 Notes while you SSH", "ssh, session, sessions, connect, sftp, telnet, serial, rdp, vnc, host, secret, password",
       "A host note is a saved session: its properties say how to reach the host. Passwords never go in notes; a `secret:` says where your password manager keeps one.",
-      E9, 14 },
+      E10, 16 },
     { "Inventory and many hosts", "Guide/15 Notes while you SSH", "inventory, import, status, fanout, backup, backups, hosts",
       "Host notes in bulk: import them, see which answer, run a command on many, keep their configurations.",
-      E10, 10 },
+      E11, 11 },
+    { "Snapshots and certificates", "Guide/15 Notes while you SSH", "snapshot, snapshots, snapshot-diff, certs, certificate, certificates, tls, ssl, expiry",
+      "A snapshot keeps a command's output on a host, like a configuration backup, only when it changed. `certs` says when each TLS certificate ends, and adds a renewal task a month before. The note names what to keep; what runs comes from your settings, never from a note.",
+      E12, 11 },
+    { "Changes and handoff", "Guide/15 Notes while you SSH", "change, changes, chg, handoff, shift, maintenance, runbook",
+      "A change record is a note with a plan, steps, rollback and checks, and each host's configuration and snapshots kept before and after. The handoff is the shift on one page, from what the vault already knows.",
+      E13, 12 },
+    { "Databases", "Guide/15 Notes while you SSH", "database, databases, sql, postgres, mysql, mssql, sqlite, schema",
+      "A database is a host note whose protocol names its client. The password is never in the note: the client keeps it where it always does (`~/.pgpass`, `~/.my.cnf`). A database's note is read-only until it says `readonly: off`.",
+      E14, 11 },
     { "Subnet and scan", "Guide/15 Notes while you SSH", "subnet, scan, cidr, network, ip, ipv6, mask",
       "A calculator for networks (it needs no vault), and a sweep to see who answers. Only sweep networks you look after.",
-      E11, 8 },
+      E15, 8 },
+    { "Tables and reports", "Guide/15 Notes while you SSH", "table, tables, report, reports, spreadsheet, excel, xlsx, csv",
+      "Every list cnotes makes can be an Excel workbook: add `--xlsx FILE` to any command that has `--json`. Headers stay in view, columns have filters, and what needs you is red or amber.",
+      E16, 12 },
+    { "Publishing a website", "Guide/15 Notes while you SSH", "publish, website, site, html, share, web",
+      "`cnotes publish FOLDER` makes a folder of notes a small website anyone can read in a browser: a page per note, \"Linked from\" at the bottom of each, an index that filters as you type, and the pictures they show. Nothing in a note runs on the page.",
+      E17, 6 },
+    { "Sync and Obsidian", "Guide/14 Using it with Obsidian", "sync, git, github, obsidian, computers, conflict",
+      "cnotes reads and writes an Obsidian vault as it is. `cnotes sync` keeps a vault the same on all your computers through a private git repository, with the login git already uses (an ssh key, or `gh auth login`).",
+      E18, 8 },
     { "Settings", "Guide/12 Settings", "config, configuration, settings, options",
       "Settings live in `~/.config/cnotes/config`, a line each; write only the ones you want. `cnotes config` shows what cnotes understood.",
-      E12, 13 },
+      E19, 13 },
+    { "Lessons and courses", "Guide/00 Learning with the tutorial", "tutorial, lesson, lessons, guide, playground, course, courses, quiz, exam",
+      "The tutorial is short lessons in a vault of practice notes (yours are not touched). The guide is the full explanation, a note per chapter; each topic here ends with its chapter. Course packs add lessons checked on a lab.",
+      E20, 11 },
     { "Commands (:)", "Guide/13 Using cnotes from scripts", "colon, command, commands, cli, scripts",
       "`:` runs a cnotes command without leaving cnotes; `Tab` lists them. A number goes to a line instead.",
-      E13, 11 },
+      E21, 12 },
     { "Keys", "Guide/17 Cheat sheet", "key, keys, keyboard, shortcuts, cheat",
       "Every key on the notes screen. Keys act on the pane whose title is lit.",
-      E14, 38 },
+      E22, 38 },
 };
-const int HELP_NCARDS = 15;
+const int HELP_NCARDS = 23;
