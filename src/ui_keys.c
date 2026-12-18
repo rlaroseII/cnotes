@@ -424,7 +424,9 @@ void key_prompt(App *a, int ch)
         }
         return;
     }
-    if (m == MODE_NEW && a->newsess) {
+    if (m == MODE_NEW && a->hw_put) {
+        help_put_named(a, r);
+    } else if (m == MODE_NEW && a->newsess) {
         a->newsess = 0;
         if (r == 1 && a->input[0])
             session_create(a, a->input);
@@ -472,6 +474,8 @@ static void enter_preview(App *a, int zoom)
 static void start_prompt(App *a, int mode)
 {
     a->mode = mode;
+    free(a->hw_put);                        /* (not Help's question any more) */
+    a->hw_put = NULL;
     a->newsess = mode == MODE_NEW && a->sessview && a->focus == FOCUS_LIST;
     a->tabbing = 0;
     a->tabhint[0] = '\0';

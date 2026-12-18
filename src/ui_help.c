@@ -7,9 +7,11 @@
  *   j/k, arrows   move: through the topics, or the card's examples
  *   Tab, -> <-    between the topics and the card (Enter on a topic too)
  *   /             filter the topics and examples as you type
- *   Enter         use the example: note text goes into the note you were
- *                 on, a search is searched for, anything else is copied;
- *                 on the card's last line, open its chapter of the guide
+ *   Enter         use the example: note text asks which note (a new
+ *                 one, or one that exists), a search is searched for,
+ *                 anything else is copied; on the card's last line, open
+ *                 its chapter of the guide
+ *   A             note text into the note you were on
  *   y             copy the example
  *   ?, q, Esc     close (Esc clears a filter first)
  * The mouse: a click selects, a double-click on a topic opens its card;
@@ -479,11 +481,13 @@ void draw_helpwin(App *a, int rows, int cols, int *cy, int *cx)
     else if (c && a->hw_ex == c->n)
         snprintf(bar, sizeof bar, " Enter opens the guide at this chapter (q there comes back)");
     else if (e && e->kind == HX_NOTE)
-        snprintf(bar, sizeof bar, " Enter puts it in %.200s  y copies it", into);
+        snprintf(bar, sizeof bar, " Enter: into which note?  A: into %.200s  y copies it", into);
     else if (e && e->kind == HX_SEARCH)
         snprintf(bar, sizeof bar, " Enter searches for it  y copies it");
     else if (e && e->kind == HX_KEY)
         snprintf(bar, sizeof bar, " a key: press it on the notes screen  Enter or y copies it");
+    else if (e && e->kind == HX_VIM)
+        snprintf(bar, sizeof bar, " in Vim, as you edit a note (e)  Enter or y copies it");
     else if (e && e->kind == HX_CONF)
         snprintf(bar, sizeof bar, " a line for ~/.config/cnotes/config  Enter or y copies it");
     else if (e && e->text[0] == ':')
@@ -580,6 +584,53 @@ static void put_in_note(App *a, const HelpEx *e)
              last > first ? "s" : "", lines, why[0] ? "; " : "", why);
 }
 
+/* Enter on note text: asks which note it goes into (MODE_NEW, with
+ * a->hw_put the text); help_put_named finishes. */
+static void ask_note(App *a, const HelpEx *e)
+{
+    free(a->hw_put);
+    a->hw_put = help_expand(e->text, cn_now());
+    a->mode = MODE_NEW;
+    a->newsess = 0;
+    a->tabbing = 0;
+    a->tabhint[0] = '\0';
+    a->input[0] = '\0';
+    a->iback = 0;
+    a->tpl[0] = '\0';
+}
+
+void help_put_named(App *a, int r)
+{
+    char *x = a->hw_put;
+    a->hw_put = NULL;
+    if (r != 1 || !a->input[0] || !x) {     /* Esc (or nothing typed): back to Help */
+        free(x);
+        a->mode = MODE_HELPWIN;
+        return;
+    }
+    hw_leave(a);
+    size_t before = a->vault.count;
+    if (!open_or_create(a, a->input) || !current(a)) {
+        free(x);
+        return;
+    }
+    int made = a->vault.count > before;
+    const Note *n = current(a);
+    char rel[600];
+    snprintf(rel, sizeof rel, "%s", n->rel);
+    size_t first = 0, last = 0;
+    char why[300] = "";
+    int rc = put_into(a, n, x, why, sizeof why, &first, &last);
+    free(x);
+    if (rc != 0)
+        return;
+    char lines[64];
+    snprintf(lines, sizeof lines, last > first ? "%zu-%zu" : "%zu", first, last);
+    snprintf(a->msg, sizeof a->msg, "%s %.200s, line%s %s%s%s  (e edits the note)",
+             made ? "made" : "added to", rel, last > first ? "s" : "", lines,
+             why[0] ? "; " : "", why);
+}
+
 static void use_example(App *a)
 {
     const HelpCard *c = card(a);
@@ -594,7 +645,7 @@ static void use_example(App *a)
     }
     const HelpEx *e = &c->ex[a->hw_ex];
     if (e->kind == HX_NOTE) {
-        put_in_note(a, e);
+        ask_note(a, e);
     } else if (e->kind == HX_SEARCH) {
         hw_leave(a);
         if (a->sessview)
@@ -777,6 +828,15 @@ void key_helpwin(App *a, int ch)
         if (a->hw_focus) page_example(a, a->hw_page > 2 ? -(a->hw_page - 2) : -1);
         else move_topic(a, a->hw_page > 2 ? -(a->hw_page - 2) : -1);
         return;
+    case 'A': {
+        const HelpCard *c = card(a);
+        if (a->hw_focus && c && a->hw_ex >= 0 && a->hw_ex < c->n && c->ex[a->hw_ex].kind == HX_NOTE)
+            put_in_note(a, &c->ex[a->hw_ex]);
+        else
+            snprintf(a->msg, sizeof a->msg, "A puts text for a note into the note you were on: "
+                     "Tab, then j/k to one");
+        return;
+    }
     case 'y':
         if (a->hw_msel) {                   /* what the mouse selected, again */
             char *s = xstrndup(g_text.s + a->hw_lo, a->hw_hi - a->hw_lo + 1);

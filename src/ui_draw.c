@@ -981,6 +981,8 @@ static void draw_input(const App *a, int rows, int cols, int *cy, int *cx)
     char title[600], info[600] = "";
     const char *keys = a->mode == MODE_RENAME ? "Enter  rename        Esc  cancel"
                                               : "Enter  create        Esc  cancel";
+    if (a->mode == MODE_NEW && a->hw_put)
+        keys = "Enter  put it there        Esc  back to Help";
     if (a->mode == MODE_RENAME && a->restoring) {
         snprintf(title, sizeof title, " Put back '%s' ", a->input[0] ? a->input : a->delname);
         snprintf(info, sizeof info, "Where it goes; change it to put it elsewhere (Tab: folders).");
@@ -995,6 +997,8 @@ static void draw_input(const App *a, int rows, int cols, int *cy, int *cx)
             snprintf(info, sizeof info, "%zu note%s link%s here; %s updated.", a->delback,
                      a->delback == 1 ? "" : "s", a->delback == 1 ? "s" : "",
                      a->delback == 1 ? "its link will be" : "their links will be");
+    } else if (a->mode == MODE_NEW && a->hw_put) {
+        snprintf(title, sizeof title, " Which note gets the example? ");
     } else if (a->newsess) {
         snprintf(title, sizeof title, " New session ");
     } else if (a->tpl[0]) {
@@ -1002,7 +1006,9 @@ static void draw_input(const App *a, int rows, int cols, int *cy, int *cx)
     } else {
         snprintf(title, sizeof title, " New note ");
     }
-    if (a->mode == MODE_NEW && a->newsess)
+    if (a->mode == MODE_NEW && a->hw_put)
+        snprintf(info, sizeof info, "A new note's title, or one that exists: the example goes at its end (Tab completes)");
+    else if (a->mode == MODE_NEW && a->newsess)
         snprintf(info, sizeof info, "user@host, with :port or a folder/ if you like (work/admin@web01:2222)");
     else if (a->mode == MODE_NEW)
         snprintf(info, sizeof info, "Title, or folder/title (Tab: folders). An existing note opens.");
@@ -1301,7 +1307,10 @@ static void status_text(const App *a, char *bar, size_t n)
     case MODE_DELETE: snprintf(bar, n, " %s", a->input); return;
     case MODE_ATTACHASK: snprintf(bar, n, " %s", a->input); return;
     case MODE_NEW:
-        snprintf(bar, n, " New note: type a title  Enter create  Esc cancel");
+        if (a->hw_put)
+            snprintf(bar, n, " The example's note: type a title  Enter puts it there  Esc back to Help");
+        else
+            snprintf(bar, n, " New note: type a title  Enter create  Esc cancel");
         return;
     case MODE_RENAME:
         snprintf(bar, n, " Rename: edit the name  Enter rename  Esc cancel");

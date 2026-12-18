@@ -163,6 +163,7 @@ typedef struct {
     int hw_typing;          /*   / is being typed */
     int hw_from;            /*   the mode it goes back to: MODE_NORMAL, MODE_AGENDA */
     char hw_q[128];         /*   the filter */
+    char *hw_put;           /*   Enter on note text: the text, while MODE_NEW asks which note */
     int hw_msel, hw_mdrag;  /*   the mouse: text selected in the card, and dragging */
     size_t hw_anchor, hw_lo, hw_hi;
     int ment_due;             /* unlinked mentions not yet found for this note */
@@ -486,6 +487,9 @@ void view_picture(App *a);                  /* V */
 void help_open(App *a, const char *topic);
 void draw_helpwin(App *a, int rows, int cols, int *cy, int *cx);
 void key_helpwin(App *a, int ch);
+/* MODE_NEW asked which note Help's example goes into (a->hw_put): r 1 puts
+ * it there (made if new), else back to Help. */
+void help_put_named(App *a, int r);
 
 /* ui_cmd.c: the : command line (a word: a cnotes command). 0: quit. */
 int run_colon(App *a, const char *line);

@@ -27,15 +27,16 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   search, tags and properties, daily notes, templates, folders, printing
   and spelling, sessions, the inventory, snapshots and certificates,
   changes and the handoff, databases, subnets, tables and reports,
-  publishing, sync, settings, the lessons and courses, `:` commands and the
-  keys), each with examples you can use as they are. Every command in
+  publishing, sync, Vim, settings, the lessons and courses, `:` commands
+  and the keys), each with examples you can use as they are. Every command in
   `cnotes --help` has at least one, and the tests fail when a new one
   does not. It looks the same wherever `?` is
   pressed and opens on the topic shown last. `/` filters the topics and
-  examples as you type; `Enter` uses the one under the bar: note text goes
-  at the end of the note on screen (selected there afterwards), properties
-  into the note's own (keeping any it has), a search is searched for, and
-  a key, command or settings line is copied; `y` copies it. Dates in
+  examples as you type; `Enter` uses the one under the bar: note text asks
+  which note it goes into (a new title makes one; `A` uses the note you
+  were on instead) and goes at its end, selected there afterwards;
+  properties go into the note's own (keeping any it has); a search is
+  searched for; a key, command, settings line or Vim's keys are copied; `y` copies it. Dates in
   examples are real (tomorrow's date for "due tomorrow"). The mouse: a
   click selects, a drag copies what it covers, a double-click copies a
   word. A topic's last line opens the guide at its chapter. The cards are

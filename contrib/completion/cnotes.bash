@@ -2,7 +2,7 @@
 # ~/.bashrc:  . /path/to/cnotes/contrib/completion/cnotes.bash
 # Completes commands, options, note names, tags and the vault directory.
 
-_cnotes_help_topics="links pictures tasks repeats search tags daily templates folders print sessions snapshots certs changes handoff databases sql inventory subnet tables reports publish sync settings tutorial courses commands keys"
+_cnotes_help_topics="links pictures tasks repeats search tags daily templates folders print sessions snapshots certs changes handoff databases sql inventory subnet tables reports publish sync vim settings tutorial courses commands keys"
 _cnotes_commands="attach list search links backlinks mentions headings properties rename-property trash restore tags daily new rename move delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff snapshot snapshots snapshot-diff certs scan log ticket tickets snip report timesheet table sql secret handoff change changes publish spell print sync subnet config setup tutorial guide help playground course dump"
 
 # The --vault given so far on the line, as arguments for cnotes.

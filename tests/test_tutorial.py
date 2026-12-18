@@ -268,7 +268,7 @@ step("n adds one: words, Tab, its date", ["n", ("Call the plumber",), "Tab", ("t
      "(or q) to close the list")
 check("  in today's daily note", "Call the plumber" in screen(), screen()[-800:])
 step("Esc", ["Escape"], "Help has an example of every way")
-step("? /routine Enter Enter: a routine into the note", ["?", "/", ("routine",), "Enter", "Enter"],
+step("? /routine Enter A: a routine into the note", ["?", "/", ("routine",), "Enter", "A"],
      "never ticked off")
 routine = [os.path.relpath(os.path.join(d, f), vault) for d, _, fs in os.walk(vault)
            for f in fs if f.endswith(".md") and "/Guide" not in d and

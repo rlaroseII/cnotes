@@ -31,7 +31,7 @@ With no command,
 opens the terminal interface. Press
 .B ?
 inside it for Help: a topic for each thing cnotes does (links, tasks,
-repeats, search, properties, the keys ...) down the left, and its examples
+repeats, search, properties, Vim, the keys ...) down the left, and its examples
 on the right, the same wherever it is pressed and on the topic shown last.
 .BR j / k
 move,
@@ -48,10 +48,14 @@ and
 .B ?
 or Esc close it.
 .B Enter
-uses the example under the bar: text for a note goes at the end of the note
-that was on screen (today's daily note from the trash or Sessions), and is
-shown there selected; properties go into the note's own, leaving any it
-has; a search is searched for; a key, a command or a settings line is
+uses the example under the bar. Text for a note asks which note: a new
+title makes the note, an existing note's title (or folder/title, Tab
+completing) uses that one, and Esc goes back to Help;
+.B A
+puts it into the note that was on screen instead (today's daily note from
+the trash or Sessions). Either way it goes at the note's end and is shown
+there selected; properties go into the note's own, leaving any it has. A
+search is searched for; a key, a command, a settings line or Vim's keys are
 copied. Nothing is written to a note that changed on disk since cnotes read
 it.
 .B y

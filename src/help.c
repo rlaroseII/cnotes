@@ -113,6 +113,7 @@ const char *help_kind_word(int kind)
     case HX_CMD: return "command";
     case HX_SEARCH: return "search";
     case HX_CONF: return "setting";
+    case HX_VIM: return "vim";
     }
     return "";
 }
@@ -393,7 +394,7 @@ static void json_card(FILE *f, const HelpCard *c, time_t now)
             group = e->what;
             continue;
         }
-        static const char *const kinds[] = { "", "note", "key", "command", "search", "setting" };
+        static const char *const kinds[] = { "", "note", "key", "command", "search", "setting", "vim" };
         char *x = help_expand(e->text, now);
         fputs(first ? "{\"kind\":" : ",{\"kind\":", f);
         first = 0;

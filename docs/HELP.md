@@ -14,11 +14,12 @@ How a card is written:
 - `#### Name` is a heading inside the card.
 - `### KIND: what it does` starts an example; the lines under it indented
   by four spaces are the example. KIND says what `Enter` does with it:
-  - `note`: text for a note: `Enter` puts it into the note you are on
-    (properties, between `---` lines, go into the note's own);
+  - `note`: text for a note: `Enter` asks which note (a new one is made),
+    `A` puts it into the note you were on (properties, between `---` lines,
+    go into the note's own);
   - `search`: a search: `Enter` searches for it;
   - `key`, `cmd` (a shell or `:` command), `conf` (a line of the settings
-    file): `Enter` copies it.
+    file), `vim` (keys or a command in Vim): `Enter` copies it.
 - `{%date%}` in an example is today's date when it is shown; `{%date+3%}`
   three days from today, `{%date-1%}` yesterday.
 
@@ -948,6 +949,122 @@ with the login git already uses (an ssh key, or `gh auth login`).
 
 ### conf: open your Obsidian vault when no folder is given
     vault = ~/Documents/Obsidian/Work
+
+## Vim
+guide: 03 Pick an editor
+also: vim, vi, neovim, nvim, editor, vimrc
+
+`e` opens a note in your editor and cnotes comes back when you leave it.
+In Vim, `i` starts typing and `Esc` stops; everything else here is typed
+after `Esc`. `make install-vim` (from where you built cnotes, without
+sudo) adds completion of links, tags and properties.
+
+#### Save and leave
+
+### vim: save and go back to cnotes
+    :wq
+
+### vim: save, and keep writing
+    :w
+
+### vim: leave without saving
+    :q!
+
+#### Write
+
+### vim: a new line below this one, typing; O: above
+    o
+
+### vim: type at the end of the line
+    A
+
+### vim: replace the word under the cursor
+    ciw
+
+### vim: undo; Ctrl-R: redo
+    u
+
+### vim: do the last change again (here, or on the next line)
+    .
+
+### vim: make lines 2 to 6 tasks: Ctrl-V, j down to 6, I, type, Esc
+    Ctrl-V jjjj I- [ ] Esc
+
+### vim: rewrap the paragraph to the line width
+    gqip
+
+#### Move and find
+
+### vim: the top of the note; G: the end
+    gg
+
+### vim: to line 20
+    :20
+
+### vim: find a word; n: the next one
+    /plumber
+
+### vim: change every old to new in the note
+    :%s/old/new/g
+
+### vim: open the web address under the cursor in your browser
+    gx
+
+#### Copy and move lines
+
+### vim: delete a line (it can be pasted); 3dd: three
+    dd
+
+### vim: copy a line; then p pastes it below the cursor
+    yy p
+
+### vim: select lines (j and k grow it), then copy, delete or indent
+    V y d >
+
+#### Links and pictures (with the plugin)
+
+### vim: your notes, to pick one; Enter closes the link
+    [[
+
+### vim: that note's headings; [[#: this note's
+    [[Groceries#
+
+### vim: your tags (after a space)
+    #
+
+### vim: complete by hand, where it did not open by itself
+    Ctrl-X Ctrl-O
+
+### vim: the clipboard's picture into the vault, its link at the cursor
+    :CnotesPasteImage
+
+#### Spelling
+
+### vim: check as you type (en_us)
+    :setlocal spell spelllang=en_us
+
+### vim: the next misspelled word; [s: the one before
+    ]s
+
+### vim: suggestions for the word under the cursor; zg: it is right
+    z=
+
+#### Your vimrc
+
+### cmd: install the plugin (from the folder you built cnotes in)
+    make install-vim
+
+### cmd: in your vimrc: \p pastes a picture
+    nnoremap <leader>p :CnotesPasteImage<CR>
+
+### cmd: in your vimrc: complete only on Ctrl-X Ctrl-O
+    let g:cnotes_auto = 0
+
+### cmd: in your vimrc: do not add ]] after [[
+    let g:cnotes_close_brackets = 0
+
+### cmd: in your vimrc: spell check every note
+    autocmd FileType markdown setlocal spell spelllang=en_us
 
 ## Settings
 guide: 12 Settings

@@ -155,7 +155,7 @@ it there whenever you want to look something up; `cnotes guide 9` (or
 
 **Help while you work.** Press `?` anywhere in cnotes for Help: a topic for
 each thing cnotes does (links, tasks, search, printing, sessions, snapshots,
-changes, databases, reports, sync, settings, the keys...) and, for each,
+changes, databases, reports, sync, Vim, settings, the keys...) and, for each,
 examples you can use as they are. It
 looks the same wherever you press it, and opens on the topic you looked at
 last.
@@ -164,11 +164,13 @@ last.
   examples, `Shift-Tab` back.
 - `/` finds an example: `/due` leaves the topics and examples that mention
   "due". `Esc` clears it; `Esc` again, `q` or `?` closes Help.
-- `Enter` uses the example under the bar. Text for a note goes into the note
-  you were on, at its end, and is shown there selected; properties (between
-  `---` lines) go into the note's own, leaving the ones it has. A search is
-  searched for. Anything else (a key, a command, a line for the settings
-  file) is copied. Dates in the examples are real ones: "due tomorrow" shows
+- `Enter` uses the example under the bar. Text for a note asks which note it
+  goes into: type a new title and the note is made, or an existing note's
+  (`Tab` completes); `Esc` goes back to Help. `A` puts it into the note you
+  were on instead. Either way it goes at the note's end and is shown there
+  selected; properties (between `---` lines) go into the note's own, leaving
+  the ones it has. A search is searched for. Anything else (a key, a
+  command, a line for the settings file, keys for Vim) is copied. Dates in the examples are real ones: "due tomorrow" shows
   tomorrow's date.
 - `y` copies the example instead. With the mouse, a click selects an
   example, a drag copies the text it covers and a double-click copies a
@@ -1954,7 +1956,7 @@ what you expected, and what happened.
 | `T` | the trash: `Enter` puts a note back, `D` deletes it for good |
 | `PgUp` `PgDn` | scroll the note text |
 | `r` | reload from disk |
-| `?` | Help: examples for every topic; `Enter` puts one in your note, `y` copies it |
+| `?` | Help: examples for every topic; `Enter` puts one in a note you name, `A` in the one you were on, `y` copies it |
 | `q` | quit |
 
 **Commands for the desk and the network.** Each works from a shell

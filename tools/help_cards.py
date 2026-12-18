@@ -14,7 +14,7 @@ SRC = os.path.join(ROOT, "docs", "HELP.md")
 OUT = os.path.join(ROOT, "src", "help_data.c")
 TUTORIAL = os.path.join(ROOT, "src", "tutorial_data.c")
 KINDS = {"note": "HX_NOTE", "key": "HX_KEY", "cmd": "HX_CMD", "search": "HX_SEARCH",
-         "conf": "HX_CONF"}
+         "conf": "HX_CONF", "vim": "HX_VIM"}
 PLACEHOLDER = re.compile(r"\{%(.*?)%\}")
 
 

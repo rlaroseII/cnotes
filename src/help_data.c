@@ -279,6 +279,46 @@ static const HelpEx E18[] = {
     { HX_CONF, "open your Obsidian vault when no folder is given", "vault = ~/Documents/Obsidian/Work" },
 };
 static const HelpEx E19[] = {
+    { HX_GROUP, "Save and leave", "" },
+    { HX_VIM, "save and go back to cnotes", ":wq" },
+    { HX_VIM, "save, and keep writing", ":w" },
+    { HX_VIM, "leave without saving", ":q!" },
+    { HX_GROUP, "Write", "" },
+    { HX_VIM, "a new line below this one, typing; O: above", "o" },
+    { HX_VIM, "type at the end of the line", "A" },
+    { HX_VIM, "replace the word under the cursor", "ciw" },
+    { HX_VIM, "undo; Ctrl-R: redo", "u" },
+    { HX_VIM, "do the last change again (here, or on the next line)", "." },
+    { HX_VIM, "make lines 2 to 6 tasks: Ctrl-V, j down to 6, I, type, Esc", "Ctrl-V jjjj I- [ ] Esc" },
+    { HX_VIM, "rewrap the paragraph to the line width", "gqip" },
+    { HX_GROUP, "Move and find", "" },
+    { HX_VIM, "the top of the note; G: the end", "gg" },
+    { HX_VIM, "to line 20", ":20" },
+    { HX_VIM, "find a word; n: the next one", "/plumber" },
+    { HX_VIM, "change every old to new in the note", ":%s/old/new/g" },
+    { HX_VIM, "open the web address under the cursor in your browser", "gx" },
+    { HX_GROUP, "Copy and move lines", "" },
+    { HX_VIM, "delete a line (it can be pasted); 3dd: three", "dd" },
+    { HX_VIM, "copy a line; then p pastes it below the cursor", "yy p" },
+    { HX_VIM, "select lines (j and k grow it), then copy, delete or indent", "V y d >" },
+    { HX_GROUP, "Links and pictures (with the plugin)", "" },
+    { HX_VIM, "your notes, to pick one; Enter closes the link", "[[" },
+    { HX_VIM, "that note's headings; [[#: this note's", "[[Groceries#" },
+    { HX_VIM, "your tags (after a space)", "#" },
+    { HX_VIM, "complete by hand, where it did not open by itself", "Ctrl-X Ctrl-O" },
+    { HX_VIM, "the clipboard's picture into the vault, its link at the cursor", ":CnotesPasteImage" },
+    { HX_GROUP, "Spelling", "" },
+    { HX_VIM, "check as you type (en_us)", ":setlocal spell spelllang=en_us" },
+    { HX_VIM, "the next misspelled word; [s: the one before", "]s" },
+    { HX_VIM, "suggestions for the word under the cursor; zg: it is right", "z=" },
+    { HX_GROUP, "Your vimrc", "" },
+    { HX_CMD, "install the plugin (from the folder you built cnotes in)", "make install-vim" },
+    { HX_CMD, "in your vimrc: \\p pastes a picture", "nnoremap <leader>p :CnotesPasteImage<CR>" },
+    { HX_CMD, "in your vimrc: complete only on Ctrl-X Ctrl-O", "let g:cnotes_auto = 0" },
+    { HX_CMD, "in your vimrc: do not add ]] after [[", "let g:cnotes_close_brackets = 0" },
+    { HX_CMD, "in your vimrc: spell check every note", "autocmd FileType markdown setlocal spell spelllang=en_us" },
+};
+static const HelpEx E20[] = {
     { HX_CMD, "open the settings file", "nano ~/.config/cnotes/config" },
     { HX_CMD, "the settings in effect, and where each came from", "cnotes config" },
     { HX_CONF, "open this vault when no folder is given", "vault = ~/notes" },
@@ -293,7 +333,7 @@ static const HelpEx E19[] = {
     { HX_CONF, "no red against green", "theme = colorblind" },
     { HX_CONF, "Ctrl-N moves down, as in many editors", "key = ^n down" },
 };
-static const HelpEx E20[] = {
+static const HelpEx E21[] = {
     { HX_CMD, "the lessons, from where you stopped", "cnotes tutorial" },
     { HX_CMD, "start at lesson 8 (--restart: from the start)", "cnotes tutorial --lesson 8" },
     { HX_CMD, "inside cnotes", ":tutorial 8" },
@@ -306,7 +346,7 @@ static const HelpEx E20[] = {
     { HX_CMD, "how ready you are, weakest sections first", "cnotes course ~/courses/ccna-practice --progress" },
     { HX_CMD, "the questions you missed, until each is right twice", "cnotes course ~/courses/ccna-practice --review" },
 };
-static const HelpEx E21[] = {
+static const HelpEx E22[] = {
     { HX_KEY, "go to line 20", ":20" },
     { HX_KEY, "select lines 5 to 15 (then y copies them)", ":5-15" },
     { HX_KEY, "keep two chunks for y, a blank line between", ":5-15 20-25" },
@@ -320,7 +360,7 @@ static const HelpEx E21[] = {
     { HX_CMD, "every command", "cnotes --help" },
     { HX_CMD, "everything cnotes knows about the vault, for a bug report", "cnotes dump" },
 };
-static const HelpEx E22[] = {
+static const HelpEx E23[] = {
     { HX_GROUP, "Move", "" },
     { HX_KEY, "these topics and examples; again (or q, Esc) closes", "?" },
     { HX_KEY, "move in the focused pane; g and G (Home, End): its top and end", "j k" },
@@ -419,17 +459,20 @@ const HelpCard HELP_CARDS[] = {
     { "Sync and Obsidian", "Guide/14 Using it with Obsidian", "sync, git, github, obsidian, computers, conflict",
       "cnotes reads and writes an Obsidian vault as it is. `cnotes sync` keeps a vault the same on all your computers through a private git repository, with the login git already uses (an ssh key, or `gh auth login`).",
       E18, 8 },
+    { "Vim", "Guide/03 Pick an editor", "vim, vi, neovim, nvim, editor, vimrc",
+      "`e` opens a note in your editor and cnotes comes back when you leave it. In Vim, `i` starts typing and `Esc` stops; everything else here is typed after `Esc`. `make install-vim` (from where you built cnotes, without sudo) adds completion of links, tags and properties.",
+      E19, 38 },
     { "Settings", "Guide/12 Settings", "config, configuration, settings, options",
       "Settings live in `~/.config/cnotes/config`, a line each; write only the ones you want. `cnotes config` shows what cnotes understood.",
-      E19, 13 },
+      E20, 13 },
     { "Lessons and courses", "Guide/00 Learning with the tutorial", "tutorial, lesson, lessons, guide, playground, course, courses, quiz, exam",
       "The tutorial is short lessons in a vault of practice notes (yours are not touched). The guide is the full explanation, a note per chapter; each topic here ends with its chapter. Course packs add lessons checked on a lab.",
-      E20, 11 },
+      E21, 11 },
     { "Commands (:)", "Guide/13 Using cnotes from scripts", "colon, command, commands, cli, scripts",
       "`:` runs a cnotes command without leaving cnotes; `Tab` lists them. A number goes to a line instead.",
-      E21, 12 },
+      E22, 12 },
     { "Keys", "Guide/17 Cheat sheet", "key, keys, keyboard, shortcuts, cheat",
       "Every key on the notes screen. Keys act on the pane whose title is lit.",
-      E22, 38 },
+      E23, 38 },
 };
-const int HELP_NCARDS = 23;
+const int HELP_NCARDS = 24;

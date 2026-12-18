@@ -97,6 +97,7 @@ static void app_free(App *a)
     sv_free(&a->tabc);
     sv_free(&a->out);
     sv_free(&a->attach_ask);
+    free(a->hw_put);
     status_stop(a);
     iv_free(&a->lnum);
     iv_free(&a->kept);

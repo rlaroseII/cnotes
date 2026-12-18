@@ -136,7 +136,7 @@ check("  j: the next topic", help_title().startswith("Help \u00b7 Pictures and f
 send("j")
 send(TAB)
 check("  Tab: into the examples; the bottom line says what Enter does",
-      "Enter puts it in" in row(ROWS - 1) and "Buy milk" in text(), row(ROWS - 1))
+      "Enter: into which note?" in row(ROWS - 1) and "Buy milk" in text(), row(ROWS - 1))
 send("j")
 plumber = "- [ ] Call the plumber [due:: %s]" % time.strftime(
     "%Y-%m-%d", time.localtime(int(os.environ["CNOTES_NOW"]) + 86400))
@@ -152,7 +152,7 @@ typ("rating")
 check("/ filters: the topics with a match, counted", row(1).startswith(" Tags and properties (1) ")
       and row(2)[:20].strip() == "" and "rating: 4" in text(), text())
 send(ENTER)
-check("  Enter: into its examples", "Enter puts it in" in row(ROWS - 1), row(ROWS - 1))
+check("  Enter: into its examples", "Enter: into which note?" in row(ROWS - 1), row(ROWS - 1))
 send(ESC)
 check("  Esc clears the filter (Help stays)", help_title().startswith("Help \u00b7 Tags") and
       "Links" in text(), help_title())

@@ -607,7 +607,7 @@ static const Step L8[] = {
       "after asking. Press `Esc` (or `q`) to close the list.", m_normal, 0, NULL, 0, NULL },
     { "Help has an example of every way to write a task. Press `?`, then `/`, type "
       "`routine` and press `Enter`: the first example is a reminder every evening. Press "
-      "`Enter` again to put it into the note on screen.", t_routine, 0, NULL, 0, "?" },
+      "`A` to put it into the note on screen (`Enter` would ask which note).", t_routine, 0, NULL, 0, "?" },
     { "It is at the end of the note, selected. A routine has a time and a schedule but no "
       "date, so it is never ticked off: it reminds you on every day it hits. Press `Enter` "
       "to finish.", NULL, 0, NULL, 0, NULL },

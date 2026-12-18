@@ -20,6 +20,7 @@ enum {
     HX_CMD,         /* a shell or : command: Enter copies it */
     HX_SEARCH,      /* a search: Enter searches for it */
     HX_CONF,        /* a line of the settings file: Enter copies it */
+    HX_VIM,         /* keys or a command in Vim, as you edit a note: Enter copies it */
 };
 
 typedef struct {

@@ -68,7 +68,7 @@ rc, out, err = run("help", "nonsense")
 check("an unknown topic: says so, lists them, status 2", rc == 2 and "no help topic" in err and
       "Links" in err and not out, (rc, out, err))
 check("--json: every example has a kind, what it does, and its text",
-      all(e["kind"] in ("note", "key", "command", "search", "setting") and e["what"] and e["text"]
+      all(e["kind"] in ("note", "key", "command", "search", "setting", "vim") and e["what"] and e["text"]
           for c in cards for e in c["examples"]), cards[0])
 check("  no placeholder is left in any of them",
       not any("{%" in e["text"] for c in cards for e in c["examples"]))
@@ -225,38 +225,38 @@ drain(1)
 
 goto("Chores")
 help_to("Buy milk")
-check("Help: the filter's first example is selected; Enter puts it in Chores",
-      "Enter puts it in Chores" in bottom(), bottom())
-send("\r", 0.4)
-check("Enter: a task goes at the end, right under the list it follows (no blank line)",
+check("Help: the filter's first example is selected; A puts it in Chores",
+      "A: into Chores" in bottom(), bottom())
+send("A", 0.4)
+check("A: a task goes at the end, right under the list it follows (no blank line)",
       read("Chores") == "# Chores\n- [ ] sweep\n- [ ] Buy milk\n", read("Chores"))
 check("  Help closes; the note shows, the line said", "added to Chores, line 3" in bottom() and
       not row(0).startswith(" Help"), bottom())
 goto("Plain")
 help_to("reminder at 14:30")
-send("\r", 0.4)
+send("A", 0.4)
 check("  after a paragraph: a blank line first; the date is tomorrow's",
       read("Plain") == "# Plain\nSome words\n\n- [ ] Call the plumber [due:: %s] [remind:: 14:30]\n"
       % day(1), read("Plain"))
 goto("Shop")
 help_to("rating")
-send("\r", 0.4)
+send("A", 0.4)
 check("properties go into the note's own, keeping the ones it has",
       read("Shop").startswith("---\ntype: shop\nrating: 4\nopen: true\nvisited: %s\n---\n# Shop" % day(0))
       and "kept its own type" in bottom(), (read("Shop"), bottom()))
 help_to("rating")
-send("\r", 0.4)
+send("A", 0.4)
 check("  again: nothing added, and why", "nothing added to Shop: it has type, rating, open, "
       "visited already" in bottom(), bottom())
 send("q")
 goto("Chores")
 help_to("1977")
-send("\r", 0.4)
+send("A", 0.4)
 check("  a note with none: they go at the top", read("Chores").startswith('---\nyear: "1977"\n---\n# Chores'),
       read("Chores"))
 open(os.path.join(uv, "Chores.md"), "a").write("changed elsewhere\n")
 help_to("Paint the shed")
-send("\r", 0.4)
+send("A", 0.4)
 check("a note changed on disk since it was read: nothing added, said",
       "changed on disk" in bottom() and "Paint the shed" not in read("Chores"), bottom())
 send("q")
@@ -275,10 +275,52 @@ check("  y copies too", cb() == "x")
 send("q")
 send("T")
 help_to("Buy milk")
-send("\r", 0.4)
+send("A", 0.4)
 daily = os.listdir(os.path.join(uv, "daily"))
 check("from the trash view: into today's daily note", len(daily) == 1 and
       "- [ ] Buy milk" in open(os.path.join(uv, "daily", daily[0])).read(), daily)
+
+
+# Enter on note text: asks which note; a new title makes it, an existing one gets it
+goto("Chores")
+before = read("Chores")
+help_to("Buy milk")
+send("\r", 0.4)
+check("Enter on note text: asks which note (nothing written yet)",
+      "Which note gets the example?" in text() and read("Chores") == before, text()[-900:])
+send("\x1b", 0.3)
+check("  Esc: back in Help, on the same example", row(0).startswith(" Help") and
+      "A: into Chores" in bottom() and read("Chores") == before, (row(0), bottom()))
+send("\r", 0.4)
+typ("lists/Shopping")
+send("\r", 0.5)
+shop = os.path.join(uv, "lists", "Shopping.md")
+check("  a new title: the note is made, the example at its end, said",
+      os.path.exists(shop) and open(shop).read().rstrip().endswith("- [ ] Buy milk") and
+      "made lists/Shopping" in bottom() and not row(0).startswith(" Help") and
+      read("Chores") == before, (bottom(), os.path.exists(shop) and open(shop).read()))
+help_to("Paint the shed")
+send("\r", 0.4)
+typ("Plain")
+send("\r", 0.5)
+check("  an existing note's title: it goes there", read("Plain").rstrip().endswith(
+      "Paint the shed") and "added to Plain" in bottom() and read("Chores") == before,
+      (read("Plain"), bottom()))
+help_to("Buy milk")
+send("\r", 0.4)
+send("\x1b", 0.3)
+send("q")
+send("n", 0.3)
+check("  n after Esc there: an ordinary new note again", " New note " in text() and
+      "Which note" not in text(), text()[-600:])
+send("\x1b")
+help_to("ciw")
+check("a Vim example says where it is typed", "in Vim, as you edit a note" in bottom(), bottom())
+send("\r", 0.3)
+check("  Enter copies it", cb() == "ciw", cb())
+send("A", 0.3)
+check("  A on it: says A is for note text", "A puts text for a note" in bottom(), bottom())
+send("q")
 
 # from the task list: ? opens Help, and closing it goes back there
 send("a")
