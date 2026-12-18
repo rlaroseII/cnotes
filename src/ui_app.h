@@ -143,6 +143,7 @@ typedef struct {
     StrVec run;             /* !: commands waiting for a yes */
     int run_local;          /* ...to run on this computer (no session open) */
     char run_state[300];    /* how the last ! ended: "exit 0", "stopped", "sent" */
+    char run_title[200];    /* :ping and the like: the heading's words, not "on this computer" */
     char run_writes[40];    /* the SQL to send changes data (its verb): Y, not y */
     /* :runbook: the note's code blocks, one step at a time */
     StrVec *rb_steps;       /* each step's commands */
@@ -403,6 +404,16 @@ int no_session(App *a, const char *what);
 void capture_screen(App *a);
 void ask_run(App *a);
 void run_commands(App *a);
+/* :ping, :trace, :dns, :port, :http (kind NT_*, words after it) and
+ * :capture: run here, the answer kept at the end of the note (ui_net.c). */
+void net_check(App *a, int kind, const StrVec *words);
+void capture_here(App *a, const StrVec *words);
+/* V on a packet capture: termshark, else tshark or tcpdump in a pager:
+ * the one linked on the bar's line, else (unless only_line) the note's
+ * last. 1 if there was one (shown), 0 if not. */
+int view_capture(App *a, int only_line);
+/* The attachment link `name` as a file's path, or NULL (ui_attach.c). */
+char *attachment_path(const App *a, const char *name);
 /* :runbook: steps through the note's code blocks; y runs one, s skips it,
  * Esc stops; the run is recorded at the end of the note. */
 void runbook_start(App *a);

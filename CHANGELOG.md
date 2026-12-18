@@ -5,6 +5,19 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 ## [Unreleased]
 
 ### Added
+- **Network tools.** `:capture` (and `cnotes capture`) records packets with
+  tcpdump, on this computer or on a host's note's host over ssh (its own
+  ssh port left out), until a count, a time or `Ctrl-C`; the `.pcap` goes
+  into the attachment folder, linked in the note with what it holds (the
+  packets and how long, their kinds, the busiest conversations, the first
+  lines). `V` on it opens termshark, else tshark or tcpdump in a pager.
+  `--sudo`, or `setcap` once, for root. `:ping`, `:trace` (mtr), `:dns`
+  (dig), `:port` (cnotes's own TCP check) and `:http` (curl) run a check and
+  keep its output in the note on screen, a host's note's host by default;
+  `cnotes net CHECK TARGET [--note NOTE]` from a shell. Help has a "Packet
+  capture" topic with a filter for each usual problem and what working
+  looks like, and a "Network checks" topic; `cnotes setup --check` lists
+  what they need.
 - Pictures and files in notes. `Ctrl-V` (or `P`, for terminals that keep
   `Ctrl-V`) pastes the clipboard's picture into the note on screen: saved
   in the vault as `Pasted image YYYYMMDDHHMMSS.png`, as Obsidian names one,
@@ -26,9 +39,9 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - Help (`?`): a topic for each thing cnotes does (links, tasks, repeats,
   search, tags and properties, daily notes, templates, folders, printing
   and spelling, sessions, the inventory, snapshots and certificates,
-  changes and the handoff, databases, subnets, tables and reports,
-  publishing, sync, Vim, settings, the lessons and courses, `:` commands
-  and the keys), each with examples you can use as they are. Every command in
+  changes and the handoff, databases, packet capture, network checks,
+  subnets, tables and reports, publishing, sync, Vim, settings, the
+  lessons and courses, `:` commands and the keys), each with examples you can use as they are. Every command in
   `cnotes --help` has at least one, and the tests fail when a new one
   does not. It looks the same wherever `?` is
   pressed and opens on the topic shown last. `/` filters the topics and

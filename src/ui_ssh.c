@@ -587,12 +587,16 @@ static void run_here(App *a)
     if (cut)
         buf_adds(&body, "(the output went on past 4 MB: the rest is not kept)\n");
     free(plain);
-    char when[40], head[160];
+    char when[40], head[300];
     time_t now = time(NULL);
     struct tm tmv;
     localtime_r(&now, &tmv);
     strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tmv);
-    snprintf(head, sizeof head, "%s on this computer (%s)", when, state);
+    if (a->run_title[0])                    /* :ping web01 and the like */
+        snprintf(head, sizeof head, "%s %.100s (%s)", when, a->run_title, state);
+    else
+        snprintf(head, sizeof head, "%s on this computer (%s)", when, state);
+    a->run_title[0] = '\0';
     char *path = ops_note_path(a->root, rel);
     char *text = read_file(path);
     char *with = hosts_add_visit(text ? text : "", head, NULL);

@@ -125,11 +125,11 @@ keys("Enter")                               # daily notes: Next
 check("what you will use: sessions, copying and opening ticked",
       "[x] Copying" in screen() and "[x] Opening" in screen() and "[ ] Serial" in screen(),
       screen()[:900])
-for _ in range(7):                          # up to Serial consoles, the second row
+for _ in range(9):                          # up to Serial consoles, the second row
     keys("Up", wait=0.15)
 keys("Enter")
 check("  Enter ticks one", "[x] Serial" in screen(), screen()[:900])
-keys("Down", "Down", "Down", "Down", "Down", "Down", "Down", "Enter")   # Next
+keys(*["Down"] * 9, "Enter")                 # Next
 check("software: what is missing, and the command for it",
       sudo + "dnf install -y picocom xclip xdg-utils" in screen() and
       "Serial consoles: needs picocom" in screen() and "Install them now" in screen(),

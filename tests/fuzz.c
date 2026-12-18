@@ -30,6 +30,7 @@
 #include "course.h"
 #include "help.h"
 #include "attach.h"
+#include "nettools.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -748,11 +749,53 @@ static void run_attach(const char *t)
         abort();
 }
 
+static int fz_have(const char *p) { return p[0] != 'm'; }    /* (no mtr: traceroute) */
+
+/* The network tools: a capture's summary of any text (the counts add up,
+ * no more first lines than asked); each check's lines from words of it
+ * (a line only when the words were allowed, never starting with '-'). */
+static void run_net(const char *t)
+{
+    Buf sum = {0}, head = {0};
+    long n = -1;
+    capture_summary(t, 3, &sum, &head, &n);
+    size_t lines = 0;
+    for (const char *p = head.s ? head.s : ""; *p; p++)
+        lines += *p == '\n';
+    if (n < 0 || lines > 3 || !sum.s)
+        abort();
+    buf_free(&sum);
+    buf_free(&head);
+    StrVec words = {0};
+    char *copy = xstrdup(t);
+    for (char *w = strtok(copy, " \n"); w && words.len < 6; w = strtok(NULL, " \n"))
+        sv_push(&words, xstrdup(w));
+    free(copy);
+    for (int k = 0; k < NT_COUNT; k++) {
+        StrVec out = {0};
+        char err[300];
+        if (nettool_lines(k, &words, "/x/cnotes", fz_have, &out, err, sizeof err) == 0 &&
+            (out.len != 1 || out.items[0][0] == '-' || !words.len || words.items[0][0] == '-'))
+            abort();
+        if (out.len == 0 && !err[0])
+            abort();
+        sv_free(&out);
+    }
+    StrVec a = {0};
+    char err[300];
+    if (capture_args(words.len ? words.items[0] : "", t, 5, &a, err, sizeof err) == 0 &&
+        (a.len < 7 || (words.len && words.items[0][0] == '-') || t[0] == '-'))
+        abort();
+    sv_free(&a);
+    sv_free(&words);
+}
+
 static void run_text(const char *t)
 {
     size_t n = strlen(t);
     run_help(t);
     run_attach(t);
+    run_net(t);
     JsonValue j;
     if (json_parse(t, &j) == 0) {
         json_object_get(&j, "a");

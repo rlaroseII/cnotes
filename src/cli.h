@@ -125,5 +125,8 @@ int cmd_snip(const Ctx *c, const Vault *v);
 
 /* cli_net.c: no vault, no settings; `split`: --split N, or 0 */
 int cmd_subnet(int argc, char **argv, int json, int split);
+/* cli_capture.c: packet captures and the network checks */
+int cmd_capture(const Ctx *c, const Vault *v);
+int cmd_net(const Ctx *c, const Vault *v);
 
 #endif

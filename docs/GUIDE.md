@@ -1434,6 +1434,61 @@ after.
 
 > **Practice it:** lesson 25 (`cnotes tutorial --lesson 25`).
 
+### Quick checks: ping, trace, DNS, ports, the web
+
+```text
+:ping 8.8.8.8                    four pings
+:trace 8.8.8.8                   every hop, with loss (mtr, else traceroute)
+:dns example.com MX @1.1.1.1     a lookup (dig), of one server if you name it
+:port 22 443                     does each TCP port answer: open, refused, or nothing
+:http intranet.example.com       status, redirects, headers and timing (curl)
+```
+
+Each runs here with the tool that does it, shows its output as it comes
+(`Ctrl-C` stops it, `Enter` comes back), and keeps it at the end of the note
+on screen under a dated heading, so a ticket's note holds the evidence. On
+a host's note the host can be left out: `:ping` pings that host, `:port`
+tries its session's port. From a shell it is `cnotes net ping web01`, and
+`--note NOTE` keeps the answer in a note. `:port` is cnotes's own; the
+others need mtr, dig and curl (`cnotes setup --check` says what is missing).
+
+### Packet captures
+
+```text
+:capture                              on a host's note: on that host, over ssh
+:capture here --filter "port 53"      on this computer, DNS only
+:capture -i eth0 --seconds 300        one interface, for five minutes
+cnotes capture web01 --filter "host 10.0.0.5" --sudo
+```
+
+`:capture` records packets with tcpdump until 1000 have come, 60 seconds
+have passed (`--count`, `--seconds`), or you press `Ctrl-C`. The `.pcap` goes
+into the attachment folder, linked at the end of the note with what it
+holds: how many packets and over how long, their kinds (DNS, HTTPS, ARP...),
+the conversations with the most packets, and the first lines. `V` on its
+line opens it in termshark, or in tshark or tcpdump through a pager; Enter
+on it in Links opens Wireshark if you have it.
+
+On a host's note it runs tcpdump on that host over ssh and writes the
+packets back through ssh, leaving out the session's own port so it does
+not capture itself. Elsewhere it captures on this computer, into the note on
+screen (`cnotes capture` from a shell: today's note, or `--note`).
+
+tcpdump needs root. `--sudo` runs it through sudo (on a host, sudo must not
+ask for a password there), or once, here or on the host:
+
+```sh
+sudo setcap cap_net_raw,cap_net_admin=eip $(command -v tcpdump)
+```
+
+Under WSL, tcpdump sees WSL's own virtual network, not Windows' Wi-Fi or
+Ethernet, unless `networkingMode=mirrored` is set in `.wslconfig`.
+
+Help's "Packet capture" topic (`:help capture`) has a filter for each usual
+problem (DHCP, DNS, one host, pings with no reply, ARP, resets, SYNs with no
+answer, VLAN tags, TLS) with what working looks like, and the tshark display
+filters for reading one. Only capture on networks you look after.
+
 ### Snapshots of any command
 
 ```markdown
@@ -1934,6 +1989,8 @@ what you expected, and what happened.
 | `cnotes ticket 4521 --copy` | a ticket's summary, to paste; `cnotes tickets` the open ones |
 | `cnotes snip NAME user=jdoe`, `:snip` | a canned reply, filled in (`--copy`) |
 | `cnotes scan 10.0.0.0/24` | who answers, on which ports (`--add` host notes) |
+| `:ping`, `:trace`, `:dns`, `:port`, `:http` | a quick check, its answer kept in the note (`cnotes net ...` from a shell) |
+| `:capture` | packets with tcpdump, here or on a host's note's host; the `.pcap` and what it holds into the note; `V` reads it |
 | `cnotes snapshot`, `cnotes certs` | keep any command's output when it changes; certificates about to end |
 | `:runbook` | step through a note's ```` ```sh ```` blocks, the run recorded |
 | `z` | the note fills the window (for copying with the mouse); `z` or `Esc` to go back |

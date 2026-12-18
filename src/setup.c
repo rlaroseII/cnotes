@@ -65,6 +65,7 @@ static const char *const FEAT_NAMES[FEAT_COUNT] = {
     [FEAT_TELNET] = "Telnet (console servers)", [FEAT_RDP] = "Remote desktop (RDP)",
     [FEAT_VNC] = "VNC", [FEAT_CLIPBOARD] = "Copying to the clipboard",
     [FEAT_OPEN] = "Opening links and attachments", [FEAT_REMINDERS] = "Desktop reminders",
+    [FEAT_CAPTURE] = "Packet captures", [FEAT_NETCHECK] = "Network checks",
 };
 static const char *const FEAT_WHY[FEAT_COUNT] = {
     [FEAT_SESSIONS] = "S, C, F and $: connections and a shell beside your notes, in tmux",
@@ -75,6 +76,8 @@ static const char *const FEAT_WHY[FEAT_COUNT] = {
     [FEAT_CLIPBOARD] = "y, Y and Ctrl-C put text on your desktop's clipboard",
     [FEAT_OPEN] = "Enter on a web link, PDF or image opens it",
     [FEAT_REMINDERS] = "a notification when a task is due, even with cnotes closed",
+    [FEAT_CAPTURE] = ":capture and cnotes capture: tcpdump, here or on a host, kept in a note",
+    [FEAT_NETCHECK] = ":trace, :dns and :http (ping and :port need nothing more)",
 };
 
 const char *setup_feature_name(int f)
@@ -119,13 +122,22 @@ static const SetupNeed NEED_OPEN = { FEAT_OPEN, "xdg-open", {
     [PM_DNF] = "xdg-utils", [PM_YUM] = "xdg-utils", [PM_APT] = "xdg-utils",
     [PM_ZYPPER] = "xdg-utils", [PM_PACMAN] = "xdg-utils", [PM_APK] = "xdg-utils" } };
 #endif
+static const SetupNeed NEED_TCPDUMP = { FEAT_CAPTURE, "tcpdump", ALL("tcpdump") };
+static const SetupNeed NEED_MTR = { FEAT_NETCHECK, "mtr traceroute tracepath", {
+    [PM_DNF] = "mtr", [PM_YUM] = "mtr", [PM_APT] = "mtr-tiny", [PM_ZYPPER] = "mtr",
+    [PM_PACMAN] = "mtr", [PM_APK] = "mtr", [PM_BREW] = "mtr" } };
+static const SetupNeed NEED_DIG = { FEAT_NETCHECK, "dig host nslookup", {
+    [PM_DNF] = "bind-utils", [PM_YUM] = "bind-utils", [PM_APT] = "dnsutils",
+    [PM_ZYPPER] = "bind-utils", [PM_PACMAN] = "bind", [PM_APK] = "bind-tools",
+    [PM_BREW] = "bind" } };
+static const SetupNeed NEED_CURL = { FEAT_NETCHECK, "curl", ALL("curl") };
 static const SetupNeed NEED_NOTIFY = { FEAT_REMINDERS, "notify-send", {
     [PM_DNF] = "libnotify", [PM_YUM] = "libnotify", [PM_APT] = "libnotify-bin",
     [PM_ZYPPER] = "libnotify-tools", [PM_PACMAN] = "libnotify", [PM_APK] = "libnotify" } };
 
 size_t setup_needs(int feature, const SetupNeed **out, size_t cap)
 {
-    const SetupNeed *list[2];
+    const SetupNeed *list[3];
     size_t n = 0;
     switch (feature) {
     case FEAT_SESSIONS:
@@ -145,6 +157,12 @@ size_t setup_needs(int feature, const SetupNeed **out, size_t cap)
     case FEAT_OPEN:      list[n++] = &NEED_OPEN; break;
 #endif
     case FEAT_REMINDERS: list[n++] = &NEED_NOTIFY; break;
+    case FEAT_CAPTURE:   list[n++] = &NEED_TCPDUMP; break;
+    case FEAT_NETCHECK:
+        list[n++] = &NEED_MTR;
+        list[n++] = &NEED_DIG;
+        list[n++] = &NEED_CURL;
+        break;
     default: break;
     }
     size_t k = 0;

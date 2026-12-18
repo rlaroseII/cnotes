@@ -345,7 +345,12 @@ cuts a network into smaller ones. `cnotes scan 10.20.0.0/24 --add` finds
 what answers and makes host notes; `cnotes snapshot` keeps any command's
 output (disk, routes, ...) when it changes; `cnotes certs` warns before
 TLS certificates end; `:runbook` steps through a note's commands and
-records the run.
+records the run. `:ping`, `:trace`, `:dns`, `:port` and `:http` run a quick
+check (with ping, mtr, dig and curl) and keep the answer in the note on
+screen, and `:capture` records packets with tcpdump, here or on a host over
+ssh: the `.pcap` goes into the vault, linked with what it holds, and `V`
+opens it in termshark. Help's "Packet capture" topic has a filter for each
+usual problem. See [the guide](docs/GUIDE.md#packet-captures).
 
 **Spreadsheets and reports:** `--xlsx FILE` writes any list as an Excel
 workbook, built in with no library (a frozen header with filters, dates as
@@ -419,6 +424,10 @@ Its commands:
       backups HOST / backup-diff HOST    the kept versions / what changed
       subnet ADDR/PREFIX [--split N]     netmask, broadcast, hosts (IPv4, IPv6)
       scan NET/PREFIX [--add]    which addresses answer, on which ports
+      capture [HOST]             packets with tcpdump, here or on a host over ssh: the
+                                 .pcap and what it holds into the note
+      net CHECK TARGET           ping, trace, dns, port or http, the answer kept with
+                                 --note
       snapshot [HOSTS]           keep each host's snapshots (disk, routes...)
       snapshots HOST / snapshot-diff HOST NAME   the kept ones / what changed
       certs [HOSTS]              when TLS certificates end; renewal tasks

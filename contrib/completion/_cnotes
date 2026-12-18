@@ -128,6 +128,8 @@ _cnotes() {
     'guide:the beginner'"'"'s guide, a note per chapter'
     'help:examples of what to write and type, by topic'
     'attach:copy files (or the clipboard'"'"'s picture) into the vault, linked in a note'
+    'capture:packets with tcpdump, here or on a host over ssh, kept in a note'
+    'net:ping, trace, dns, port or http, the answer kept with --note'
     'dump:everything, for debugging'
   )
   common=(
@@ -161,8 +163,18 @@ _cnotes() {
           _arguments $common '--clipboard[the clipboard'"'"'s picture or copied files]' \
             '--print[copy them, print the links, leave the note]' \
             '--dry-run[show what would happen]' '1:note:_cnotes_notes' '*:file:_files' ;;
+        capture)
+          _arguments $common '(-i --interface)'{-i,--interface}'[the interface]:interface: ' \
+            '--filter[tcpdump'"'"'s filter]:filter (port 53): ' '--count[packets at most]:number: ' \
+            '--seconds[seconds at most]:seconds: ' '--sudo[through sudo]' \
+            '--note[keep it in this note]:note:_cnotes_notes' '--dry-run[show what would run]' \
+            '1:host:_cnotes_hosts' ;;
+        net)
+          _arguments $common '--note[keep the answer in this note]:note:_cnotes_notes' \
+            '--dry-run[show what would run]' '1:check:(ping trace dns port http)' \
+            '2:host:_cnotes_hosts' '*:more: ' ;;
         help)
-          _arguments $common '1:topic:(links pictures tasks repeats search tags daily templates folders print sessions snapshots certs changes handoff databases sql inventory subnet tables reports publish sync vim settings tutorial courses commands keys)' ;;
+          _arguments $common '1:topic:(links pictures tasks repeats search tags daily templates folders print sessions snapshots certs changes handoff databases sql inventory capture network subnet tables reports publish sync vim settings tutorial courses commands keys)' ;;
         done)
           _arguments $common '1:note:_cnotes_notes' '2:line number: ' ;;
         new)

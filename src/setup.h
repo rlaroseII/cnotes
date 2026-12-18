@@ -19,7 +19,7 @@ const char *setup_pm_name(int pm);            /* "dnf", "apt", ... "" */
 
 /* What a feature needs. */
 enum { FEAT_SESSIONS, FEAT_SERIAL, FEAT_TELNET, FEAT_RDP, FEAT_VNC, FEAT_CLIPBOARD,
-       FEAT_OPEN, FEAT_REMINDERS, FEAT_COUNT };
+       FEAT_OPEN, FEAT_REMINDERS, FEAT_CAPTURE, FEAT_NETCHECK, FEAT_COUNT };
 typedef struct {
     int feature;
     const char *progs;       /* any one of these, space-separated: "tmux" */

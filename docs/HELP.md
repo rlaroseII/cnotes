@@ -811,6 +811,135 @@ is never in the note: the client keeps it where it always does
 ### cmd: what a migration did; --with staging-db: against staging
     cnotes snapshot-diff shop-db schema
 
+## Packet capture
+guide: 15 Notes while you SSH
+also: capture, captures, tcpdump, tshark, termshark, wireshark, pcap, packets, sniff, sniffing
+
+`:capture` records packets with tcpdump and keeps them with the note on
+screen: the `.pcap` in the attachment folder, linked, with what it holds
+(packets, kinds, the busiest conversations, the first lines). On a host's
+note it captures on that host over ssh, leaving out its own ssh packets.
+It stops at 1000 packets, after 60 seconds, or at `Ctrl-C`. tcpdump needs
+root: `--sudo`, or `setcap` once.
+
+### cmd: here, on every interface
+    :capture here
+
+### cmd: on a host's note: on that host, over ssh
+    :capture
+
+### cmd: one interface, only DNS
+    :capture -i eth0 --filter "port 53"
+
+### cmd: longer and more (Ctrl-C still stops it)
+    :capture --seconds 300 --count 20000
+
+### cmd: from a shell, on web01, into web01's note
+    cnotes capture web01 --filter "host 10.0.0.5"
+
+### cmd: here, through sudo, into today's note
+    cnotes capture --sudo --filter icmp
+
+### cmd: once, so tcpdump runs without sudo (here or on a host)
+    sudo setcap cap_net_raw,cap_net_admin=eip $(command -v tcpdump)
+
+### key: read the capture on the bar's line: termshark, else tshark or tcpdump
+    V
+
+#### Recipes: the filter, and what working looks like
+
+### cmd: no address from DHCP: Discover, Offer, Request, ACK (no Offer: the server or the relay)
+    :capture --filter "port 67 or port 68"
+
+### cmd: slow or failing names: each A? gets an answer (none: the server or the path)
+    :capture --filter "port 53"
+
+### cmd: everything to and from one host
+    :capture --filter "host 10.0.0.5"
+
+### cmd: ping with no replies: requests only means the reply's path or a firewall
+    :capture --filter icmp
+
+### cmd: who has 10.0.0.1? two different answers is a duplicate address
+    :capture --filter arp
+
+### cmd: connections refused or cut: resets, and who sends them
+    :capture --filter "tcp[tcpflags] & tcp-rst != 0"
+
+### cmd: connection attempts: a SYN with no SYN-ACK is filtered on the way
+    :capture --filter "tcp[tcpflags] & (tcp-syn|tcp-ack) == tcp-syn"
+
+### cmd: VLAN tags on a trunk (an interface that keeps them, not any)
+    :capture -i eth0 --filter vlan
+
+### cmd: a TLS handshake that fails: the hello, then an alert or a reset
+    :capture --filter "tcp port 443"
+
+### cmd: everything but your own ssh session, here
+    :capture here --filter "not port 22"
+
+#### Reading one with tshark's display filters
+
+### cmd: the TLS hellos: which name and versions the client asked for
+    tshark -r capture.pcap -Y "tls.handshake.type == 1"
+
+### cmd: only DNS, with the names
+    tshark -r capture.pcap -Y dns
+
+### cmd: retransmissions: loss on the path
+    tshark -r capture.pcap -Y tcp.analysis.retransmission
+
+### cmd: who talked to whom, and how much
+    tshark -r capture.pcap -q -z conv,ip
+
+### cmd: the web requests
+    tshark -r capture.pcap -Y http.request
+
+## Network checks
+guide: 15 Notes while you SSH
+also: ping, traceroute, mtr, dig, nslookup, curl, check, checks, reachability, latency
+
+Each check runs here with the tool that does it best, shows its output as
+it comes, and keeps it at the end of the note on screen under a dated
+heading, so the ticket has the evidence. On a host's note, with no host
+given, it checks that host. `Ctrl-C` stops one; `Enter` comes back.
+
+### cmd: four pings (on a host's note: to that host)
+    :ping 8.8.8.8
+
+### cmd: every hop to it, with loss at each (mtr, else traceroute)
+    :trace 8.8.8.8
+
+### cmd: what a name points to (dig)
+    :dns example.com
+
+### cmd: its mail servers, asked of one server
+    :dns example.com MX @1.1.1.1
+
+### cmd: do TCP ports answer? open, refused or nothing (on a host's note: that host)
+    :port 22 443
+
+### cmd: a web page: its status, redirects, headers and timing
+    :http intranet.example.com
+
+### cmd: the same from a shell (a host's note works as the host)
+    cnotes net ping web01
+
+### cmd: the ports, kept in web01's note
+    cnotes net port web01 22 443 --note web01
+
+### cmd: the route, kept in a ticket's note
+    cnotes net trace 8.8.8.8 --note "tickets/INC0042"
+
+### cmd: what it would run, without running it
+    cnotes net dns example.com MX @1.1.1.1 --dry-run
+
+### cmd: the subnet 10.20.1.5/22 is in, and its hosts
+    :subnet 10.20.1.5/22
+
+### cmd: who answers on a network, on which ports
+    cnotes scan 10.20.0.0/24 --names
+
 ## Subnet and scan
 guide: 15 Notes while you SSH
 also: subnet, scan, cidr, network, ip, ipv6, mask

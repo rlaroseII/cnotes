@@ -237,6 +237,47 @@ static const HelpEx E14[] = {
     { HX_CMD, "what a migration did; --with staging-db: against staging", "cnotes snapshot-diff shop-db schema" },
 };
 static const HelpEx E15[] = {
+    { HX_CMD, "here, on every interface", ":capture here" },
+    { HX_CMD, "on a host's note: on that host, over ssh", ":capture" },
+    { HX_CMD, "one interface, only DNS", ":capture -i eth0 --filter \"port 53\"" },
+    { HX_CMD, "longer and more (Ctrl-C still stops it)", ":capture --seconds 300 --count 20000" },
+    { HX_CMD, "from a shell, on web01, into web01's note", "cnotes capture web01 --filter \"host 10.0.0.5\"" },
+    { HX_CMD, "here, through sudo, into today's note", "cnotes capture --sudo --filter icmp" },
+    { HX_CMD, "once, so tcpdump runs without sudo (here or on a host)", "sudo setcap cap_net_raw,cap_net_admin=eip $(command -v tcpdump)" },
+    { HX_KEY, "read the capture on the bar's line: termshark, else tshark or tcpdump", "V" },
+    { HX_GROUP, "Recipes: the filter, and what working looks like", "" },
+    { HX_CMD, "no address from DHCP: Discover, Offer, Request, ACK (no Offer: the server or the relay)", ":capture --filter \"port 67 or port 68\"" },
+    { HX_CMD, "slow or failing names: each A? gets an answer (none: the server or the path)", ":capture --filter \"port 53\"" },
+    { HX_CMD, "everything to and from one host", ":capture --filter \"host 10.0.0.5\"" },
+    { HX_CMD, "ping with no replies: requests only means the reply's path or a firewall", ":capture --filter icmp" },
+    { HX_CMD, "who has 10.0.0.1? two different answers is a duplicate address", ":capture --filter arp" },
+    { HX_CMD, "connections refused or cut: resets, and who sends them", ":capture --filter \"tcp[tcpflags] & tcp-rst != 0\"" },
+    { HX_CMD, "connection attempts: a SYN with no SYN-ACK is filtered on the way", ":capture --filter \"tcp[tcpflags] & (tcp-syn|tcp-ack) == tcp-syn\"" },
+    { HX_CMD, "VLAN tags on a trunk (an interface that keeps them, not any)", ":capture -i eth0 --filter vlan" },
+    { HX_CMD, "a TLS handshake that fails: the hello, then an alert or a reset", ":capture --filter \"tcp port 443\"" },
+    { HX_CMD, "everything but your own ssh session, here", ":capture here --filter \"not port 22\"" },
+    { HX_GROUP, "Reading one with tshark's display filters", "" },
+    { HX_CMD, "the TLS hellos: which name and versions the client asked for", "tshark -r capture.pcap -Y \"tls.handshake.type == 1\"" },
+    { HX_CMD, "only DNS, with the names", "tshark -r capture.pcap -Y dns" },
+    { HX_CMD, "retransmissions: loss on the path", "tshark -r capture.pcap -Y tcp.analysis.retransmission" },
+    { HX_CMD, "who talked to whom, and how much", "tshark -r capture.pcap -q -z conv,ip" },
+    { HX_CMD, "the web requests", "tshark -r capture.pcap -Y http.request" },
+};
+static const HelpEx E16[] = {
+    { HX_CMD, "four pings (on a host's note: to that host)", ":ping 8.8.8.8" },
+    { HX_CMD, "every hop to it, with loss at each (mtr, else traceroute)", ":trace 8.8.8.8" },
+    { HX_CMD, "what a name points to (dig)", ":dns example.com" },
+    { HX_CMD, "its mail servers, asked of one server", ":dns example.com MX @1.1.1.1" },
+    { HX_CMD, "do TCP ports answer? open, refused or nothing (on a host's note: that host)", ":port 22 443" },
+    { HX_CMD, "a web page: its status, redirects, headers and timing", ":http intranet.example.com" },
+    { HX_CMD, "the same from a shell (a host's note works as the host)", "cnotes net ping web01" },
+    { HX_CMD, "the ports, kept in web01's note", "cnotes net port web01 22 443 --note web01" },
+    { HX_CMD, "the route, kept in a ticket's note", "cnotes net trace 8.8.8.8 --note \"tickets/INC0042\"" },
+    { HX_CMD, "what it would run, without running it", "cnotes net dns example.com MX @1.1.1.1 --dry-run" },
+    { HX_CMD, "the subnet 10.20.1.5/22 is in, and its hosts", ":subnet 10.20.1.5/22" },
+    { HX_CMD, "who answers on a network, on which ports", "cnotes scan 10.20.0.0/24 --names" },
+};
+static const HelpEx E17[] = {
     { HX_CMD, "network, mask, wildcard, broadcast, first and last host, how many", "cnotes subnet 10.20.1.5/22" },
     { HX_CMD, "the same with a dotted mask", "cnotes subnet 10.20.1.5 255.255.252.0" },
     { HX_CMD, "its four /24s, with their hosts", "cnotes subnet 10.0.0.0/22 --split 24" },
@@ -246,7 +287,7 @@ static const HelpEx E15[] = {
     { HX_CMD, "only ssh and RDP, with each address's name", "cnotes scan 10.20.0.0/24 --ports 22,3389 --names" },
     { HX_CMD, "a host note for each that answers", "cnotes scan 10.20.0.0/24 --add --folder site2" },
 };
-static const HelpEx E16[] = {
+static const HelpEx E18[] = {
     { HX_NOTE, "a Markdown table: :table shows it in columns", "| VLAN | Name   | Subnet        |\n|------|--------|---------------|\n| 10   | Users  | 10.0.10.0/24  |\n| 20   | Voice  | 10.0.20.0/24  |" },
     { HX_CMD, "the tables of the note on screen", ":table" },
     { HX_CMD, "a folder's notes as rows, their properties as columns", "cnotes table vendors" },
@@ -260,7 +301,7 @@ static const HelpEx E16[] = {
     { HX_CMD, "bring it back (saved as CSV): see what would change first", "cnotes import csv hosts.csv --replace --dry-run" },
     { HX_CMD, "from cron, every Monday at 7", "0 7 * * 1 cnotes report --xlsx ~/reports/week.xlsx" },
 };
-static const HelpEx E17[] = {
+static const HelpEx E19[] = {
     { HX_CMD, "runbooks/ as a website, in ~/cnotes-site/runbooks", "cnotes publish runbooks" },
     { HX_CMD, "somewhere a web server serves, with a title", "cnotes publish runbooks --to /srv/www/runbooks --title \"Help desk runbooks\"" },
     { HX_CMD, "the same from inside cnotes", ":publish runbooks" },
@@ -268,7 +309,7 @@ static const HelpEx E17[] = {
     { HX_CMD, "check its spelling first", ":spell" },
     { HX_CMD, "open it: index.html is a file you can copy anywhere", "xdg-open ~/cnotes-site/runbooks/index.html" },
 };
-static const HelpEx E18[] = {
+static const HelpEx E20[] = {
     { HX_CMD, "once, where your notes are: a private GitHub repository (needs gh)", "cnotes sync create notes" },
     { HX_CMD, "or one you made on github.com; the same on each other computer", "cnotes sync setup git@github.com:YOU/notes.git" },
     { HX_CMD, "send what changed here, bring in what changed elsewhere", "cnotes sync" },
@@ -278,7 +319,7 @@ static const HelpEx E18[] = {
     { HX_SEARCH, "copies made when a note changed on two computers", "conflict" },
     { HX_CONF, "open your Obsidian vault when no folder is given", "vault = ~/Documents/Obsidian/Work" },
 };
-static const HelpEx E19[] = {
+static const HelpEx E21[] = {
     { HX_GROUP, "Save and leave", "" },
     { HX_VIM, "save and go back to cnotes", ":wq" },
     { HX_VIM, "save, and keep writing", ":w" },
@@ -318,7 +359,7 @@ static const HelpEx E19[] = {
     { HX_CMD, "in your vimrc: do not add ]] after [[", "let g:cnotes_close_brackets = 0" },
     { HX_CMD, "in your vimrc: spell check every note", "autocmd FileType markdown setlocal spell spelllang=en_us" },
 };
-static const HelpEx E20[] = {
+static const HelpEx E22[] = {
     { HX_CMD, "open the settings file", "nano ~/.config/cnotes/config" },
     { HX_CMD, "the settings in effect, and where each came from", "cnotes config" },
     { HX_CONF, "open this vault when no folder is given", "vault = ~/notes" },
@@ -333,7 +374,7 @@ static const HelpEx E20[] = {
     { HX_CONF, "no red against green", "theme = colorblind" },
     { HX_CONF, "Ctrl-N moves down, as in many editors", "key = ^n down" },
 };
-static const HelpEx E21[] = {
+static const HelpEx E23[] = {
     { HX_CMD, "the lessons, from where you stopped", "cnotes tutorial" },
     { HX_CMD, "start at lesson 8 (--restart: from the start)", "cnotes tutorial --lesson 8" },
     { HX_CMD, "inside cnotes", ":tutorial 8" },
@@ -346,7 +387,7 @@ static const HelpEx E21[] = {
     { HX_CMD, "how ready you are, weakest sections first", "cnotes course ~/courses/ccna-practice --progress" },
     { HX_CMD, "the questions you missed, until each is right twice", "cnotes course ~/courses/ccna-practice --review" },
 };
-static const HelpEx E22[] = {
+static const HelpEx E24[] = {
     { HX_KEY, "go to line 20", ":20" },
     { HX_KEY, "select lines 5 to 15 (then y copies them)", ":5-15" },
     { HX_KEY, "keep two chunks for y, a blank line between", ":5-15 20-25" },
@@ -360,7 +401,7 @@ static const HelpEx E22[] = {
     { HX_CMD, "every command", "cnotes --help" },
     { HX_CMD, "everything cnotes knows about the vault, for a bug report", "cnotes dump" },
 };
-static const HelpEx E23[] = {
+static const HelpEx E25[] = {
     { HX_GROUP, "Move", "" },
     { HX_KEY, "these topics and examples; again (or q, Esc) closes", "?" },
     { HX_KEY, "move in the focused pane; g and G (Home, End): its top and end", "j k" },
@@ -447,32 +488,38 @@ const HelpCard HELP_CARDS[] = {
     { "Databases", "Guide/15 Notes while you SSH", "database, databases, sql, postgres, mysql, mssql, sqlite, schema",
       "A database is a host note whose protocol names its client. The password is never in the note: the client keeps it where it always does (`~/.pgpass`, `~/.my.cnf`). A database's note is read-only until it says `readonly: off`.",
       E14, 11 },
+    { "Packet capture", "Guide/15 Notes while you SSH", "capture, captures, tcpdump, tshark, termshark, wireshark, pcap, packets, sniff, sniffing",
+      "`:capture` records packets with tcpdump and keeps them with the note on screen: the `.pcap` in the attachment folder, linked, with what it holds (packets, kinds, the busiest conversations, the first lines). On a host's note it captures on that host over ssh, leaving out its own ssh packets. It stops at 1000 packets, after 60 seconds, or at `Ctrl-C`. tcpdump needs root: `--sudo`, or `setcap` once.",
+      E15, 25 },
+    { "Network checks", "Guide/15 Notes while you SSH", "ping, traceroute, mtr, dig, nslookup, curl, check, checks, reachability, latency",
+      "Each check runs here with the tool that does it best, shows its output as it comes, and keeps it at the end of the note on screen under a dated heading, so the ticket has the evidence. On a host's note, with no host given, it checks that host. `Ctrl-C` stops one; `Enter` comes back.",
+      E16, 12 },
     { "Subnet and scan", "Guide/15 Notes while you SSH", "subnet, scan, cidr, network, ip, ipv6, mask",
       "A calculator for networks (it needs no vault), and a sweep to see who answers. Only sweep networks you look after.",
-      E15, 8 },
+      E17, 8 },
     { "Tables and reports", "Guide/15 Notes while you SSH", "table, tables, report, reports, spreadsheet, excel, xlsx, csv",
       "Every list cnotes makes can be an Excel workbook: add `--xlsx FILE` to any command that has `--json`. Headers stay in view, columns have filters, and what needs you is red or amber.",
-      E16, 12 },
+      E18, 12 },
     { "Publishing a website", "Guide/15 Notes while you SSH", "publish, website, site, html, share, web",
       "`cnotes publish FOLDER` makes a folder of notes a small website anyone can read in a browser: a page per note, \"Linked from\" at the bottom of each, an index that filters as you type, and the pictures they show. Nothing in a note runs on the page.",
-      E17, 6 },
+      E19, 6 },
     { "Sync and Obsidian", "Guide/14 Using it with Obsidian", "sync, git, github, obsidian, computers, conflict",
       "cnotes reads and writes an Obsidian vault as it is. `cnotes sync` keeps a vault the same on all your computers through a private git repository, with the login git already uses (an ssh key, or `gh auth login`).",
-      E18, 8 },
+      E20, 8 },
     { "Vim", "Guide/03 Pick an editor", "vim, vi, neovim, nvim, editor, vimrc",
       "`e` opens a note in your editor and cnotes comes back when you leave it. In Vim, `i` starts typing and `Esc` stops; everything else here is typed after `Esc`. `make install-vim` (from where you built cnotes, without sudo) adds completion of links, tags and properties.",
-      E19, 38 },
+      E21, 38 },
     { "Settings", "Guide/12 Settings", "config, configuration, settings, options",
       "Settings live in `~/.config/cnotes/config`, a line each; write only the ones you want. `cnotes config` shows what cnotes understood.",
-      E20, 13 },
+      E22, 13 },
     { "Lessons and courses", "Guide/00 Learning with the tutorial", "tutorial, lesson, lessons, guide, playground, course, courses, quiz, exam",
       "The tutorial is short lessons in a vault of practice notes (yours are not touched). The guide is the full explanation, a note per chapter; each topic here ends with its chapter. Course packs add lessons checked on a lab.",
-      E21, 11 },
+      E23, 11 },
     { "Commands (:)", "Guide/13 Using cnotes from scripts", "colon, command, commands, cli, scripts",
       "`:` runs a cnotes command without leaving cnotes; `Tab` lists them. A number goes to a line instead.",
-      E22, 12 },
+      E24, 12 },
     { "Keys", "Guide/17 Cheat sheet", "key, keys, keyboard, shortcuts, cheat",
       "Every key on the notes screen. Keys act on the pane whose title is lit.",
-      E23, 38 },
+      E25, 38 },
 };
-const int HELP_NCARDS = 24;
+const int HELP_NCARDS = 26;

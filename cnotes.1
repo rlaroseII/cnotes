@@ -911,6 +911,58 @@ makes a host note (in
 .BR \-\-folder ,
 or scan) for each with ssh, telnet, RDP or VNC open.
 .TP
+.B capture \fR[\fP\fIhost\fP\fR] [\fP\-i \fIiface\fP\fR] [\fP\-\-filter \fIexpr\fP\fR] [\fP\-\-count \fIN\fP\fR] [\fP\-\-seconds \fIN\fP\fR] [\fP\-\-sudo\fR] [\fP\-\-note \fInote\fP\fR]\fP
+Records packets with
+.BR tcpdump (8)
+until
+.B \-\-count
+(1000) have come,
+.B \-\-seconds
+(60) have passed, or Ctrl-C: on this computer, or on
+.I host
+(a host's note, over ssh, its session's port left out so it does not
+capture itself). The
+.I .pcap
+goes into the attachment folder, linked at the end of the note
+.RB ( \-\-note ,
+else the host's note, else today's) under a dated heading with what it
+holds: packets and how long, their kinds, the conversations with the most
+packets, and the first lines.
+.B \-i
+is the interface (any);
+.B \-\-filter
+is tcpdump's (port 53, host 10.0.0.5).
+.B \-\-sudo
+runs it through sudo (on a host, sudo must not ask there); or once,
+.BR "sudo setcap cap_net_raw,cap_net_admin=eip $(command -v tcpdump)" .
+.B \-\-dry\-run
+shows what would run.
+.TP
+.B net ping\fR|\fPtrace\fR|\fPdns\fR|\fPport\fR|\fPhttp \fItarget\fP \fR[...] [\fP\-\-note \fInote\fP\fR]\fP
+A quick check with the tool that does it:
+.B ping
+(four),
+.B trace
+.RB ( mtr\ \-r ,
+else traceroute or tracepath),
+.B dns
+.I name
+.RI [ type ]
+.RI [@ server ]
+(dig, else host or nslookup),
+.B port
+.I host port...
+(cnotes's own: open, refused or no answer in 3 s), and
+.B http
+.I url
+(curl: status, redirects, headers, timing).
+.I target
+may be a host's note. The output is printed;
+.B \-\-note
+also keeps it at the end of that note.
+.B \-\-dry\-run
+shows what would run.
+.TP
 .B snapshot \fR[\fP\fIhosts\fP\fR]\fP
 Runs the snapshots a host's note names
 .RB ( "snapshot: disk, routes" )
@@ -1264,7 +1316,25 @@ or
 .BR timg ,
 whichever is installed; Enter comes back. The preview shows a line under
 each embedded file: a picture's kind, size in pixels and bytes, or that the
-file is missing.
+file is missing. On a packet capture's link (or in a note with captures and
+no pictures),
+.B V
+opens it in
+.BR termshark ,
+else tshark or tcpdump through a pager.
+.B :capture
+.RI [ "host" | here ]
+.RI [ options ]
+records one into the note on screen (on a host's note, on that host);
+.BR :ping ,
+.BR :trace ,
+.BR :dns ,
+.B :port
+and
+.B :http
+run a check here, the terminal theirs until it ends, its output added to
+the end of the note under a dated heading (on a host's note, with no host,
+that host).
 .TP
 .B L
 In the backlinks pane, below the backlinks, are the unlinked mentions:

@@ -197,7 +197,7 @@ void paste_answer(App *a, int ch)
 }
 
 /* The attachment link `name` as a file's path, or NULL. */
-static char *attachment_path(const App *a, const char *name)
+char *attachment_path(const App *a, const char *name)
 {
     long at = vault_resolve_attachment(&a->vault, name);
     if (at < 0)
@@ -278,10 +278,14 @@ static char *picture_to_show(App *a)
 
 void view_picture(App *a)
 {
+    if (a->focus == FOCUS_PREVIEW && view_capture(a, 1))
+        return;                             /* a capture's link on the bar's line */
     char *path = picture_to_show(a);
+    if (!path && view_capture(a, 0))
+        return;
     if (!path) {
-        snprintf(a->msg, sizeof a->msg, current(a) ? "no picture in this note (Ctrl-V or P "
-                 "pastes one)" : "no note open");
+        snprintf(a->msg, sizeof a->msg, current(a) ? "no picture or capture in this note (Ctrl-V "
+                 "or P pastes a picture)" : "no note open");
         return;
     }
     static const char *const viewers[] = { "chafa", "viu", "timg", NULL };

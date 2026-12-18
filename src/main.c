@@ -126,6 +126,14 @@ static void usage(FILE *f)
           "                            data, not on a readonly note; --json, --csv, --xlsx)\n"
           "  scan NET/PREFIX           which addresses answer, and on which ports (--ports\n"
           "                            22,3389; --names; --add: host notes for them)\n"
+          , f);
+    fputs("  capture [HOST]            packets, with tcpdump: here, or on a host's note over\n"
+          "                            ssh; the .pcap and what it holds into the note (-i IF,\n"
+          "                            --filter 'port 53', --count N, --seconds N, --sudo,\n"
+          "                            --note NOTE)\n"
+          "  net CHECK TARGET          ping, trace, dns NAME [TYPE] [@SERVER], port HOST\n"
+          "                            PORT..., http URL (TARGET may be a host's note;\n"
+          "                            --note NOTE keeps the answer there)\n"
           "  log TEXT                  a timestamped line in today's note (--ticket ID: and in\n"
           "                            the ticket's; --spent 20m; --close closes the ticket)\n"
           "  ticket ID [TITLE]         a ticket's note (made if new) and its summary: its\n"
@@ -2526,7 +2534,8 @@ static const struct {
     { "backup", cmd_backup },     { "backups", cmd_backups },
     { "backup-diff", cmd_backup_diff },
     { "certs", cmd_certs },
-    { "scan", cmd_scan },         { "snapshot", cmd_snapshot },
+    { "scan", cmd_scan },         { "capture", cmd_capture },
+    { "net", cmd_net },           { "snapshot", cmd_snapshot },
     { "snapshots", cmd_snapshots }, { "snapshot-diff", cmd_snapshot_diff },
     { "log", cmd_log },           { "ticket", cmd_ticket },
     { "tickets", cmd_tickets },   { "snip", cmd_snip },
@@ -3191,6 +3200,8 @@ int main(int argc, char **argv)
         const char *a = argv[i];
         if (npos >= 2 && (!strcmp(pos[0], "ssh") || !strcmp(pos[0], "connect")))
             opts_done = 1;                  /* after the host: ssh's own options */
+        if (npos >= 1 && (!strcmp(pos[0], "capture") || !strcmp(pos[0], "net")))
+            opts_done = 1;                  /* (they read their own options) */
         if (opts_done || a[0] != '-' || !a[1]) {
             pos[npos++] = argv[i];
         } else if (!strcmp(a, "--")) {

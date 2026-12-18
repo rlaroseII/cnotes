@@ -13,6 +13,7 @@
 #include "datefmt.h"
 #include "help.h"
 #include "attach.h"
+#include "nettools.h"
 #include "hosts.h"
 #include "inventory.h"
 #include "netcalc.h"
@@ -2025,6 +2026,116 @@ static void test_help(void)
 
 /* Attachments (attach.h): where they go, a picture's kind and size, names,
  * copying in, links, pasted names, base64. */
+static int have_all(const char *p) { (void)p; return 1; }
+static int have_none(const char *p) { (void)p; return 0; }
+static int have_host(const char *p) { return !strcmp(p, "host") || !strcmp(p, "traceroute"); }
+
+static void test_nettools(void)
+{
+    CHECK(nettool_kind("ping") == NT_PING && nettool_kind("http") == NT_HTTP &&
+          nettool_kind("nope") < 0 && nettool_kind(NULL) < 0, "nettool kinds");
+    Buf w = {0};
+    nettool_word(&w, "web01.example.com");
+    nettool_word(&w, " ");
+    nettool_word(&w, "a b'c");
+    CHECK(w.s && !strcmp(w.s, "web01.example.com' ''a b'\\''c'"), "nettool_word: %s", w.s);
+    buf_free(&w);
+    CHECK(nettool_target_ok("10.0.0.5") && nettool_target_ok("[fe80::1]") &&
+          !nettool_target_ok("-oProxyCommand=x") && !nettool_target_ok("a b") &&
+          !nettool_target_ok(""), "nettool targets");
+    struct { int kind; const char *words; int (*have)(const char *); const char *want; } c[] = {
+        { NT_PING, "web01", have_all, "ping -c 4 web01" },
+        { NT_PING, "web01 x", have_all, NULL },
+        { NT_PING, "-f", have_all, NULL },
+        { NT_TRACE, "8.8.8.8", have_all, "mtr -r -n -c 5 8.8.8.8" },
+        { NT_TRACE, "8.8.8.8", have_host, "traceroute -n 8.8.8.8" },
+        { NT_TRACE, "8.8.8.8", have_none, NULL },
+        { NT_DNS, "example.com MX @1.1.1.1", have_all, "dig +noall +answer +stats example.com MX @1.1.1.1" },
+        { NT_DNS, "example.com @1.1.1.1 AAAA", have_all, "dig +noall +answer +stats example.com AAAA @1.1.1.1" },
+        { NT_DNS, "example.com MX", have_host, "host -t MX example.com" },
+        { NT_DNS, "example.com $(x)", have_all, NULL },
+        { NT_DNS, "example.com", have_none, NULL },
+        { NT_PORT, "web01 22 443", have_all, "/x/cnotes net port web01 22 443" },
+        { NT_PORT, "web01", have_all, NULL },
+        { NT_PORT, "web01 70000", have_all, NULL },
+        { NT_PORT, "web01 2a", have_all, NULL },
+        { NT_HTTP, "example.com", have_none, NULL },
+        { NT_HTTP, "http://a/b?c=1&d=2", have_all, NULL },  /* (checked below: quoted) */
+    };
+    for (size_t k = 0; k < sizeof c / sizeof c[0]; k++) {
+        StrVec words = {0}, out = {0};
+        char *copy = xstrdup(c[k].words);
+        for (char *t = strtok(copy, " "); t; t = strtok(NULL, " "))
+            sv_push(&words, xstrdup(t));
+        free(copy);
+        char err[300] = "";
+        int rc = nettool_lines(c[k].kind, &words, "/x/cnotes", c[k].have, &out, err, sizeof err);
+        if (k == sizeof c / sizeof c[0] - 1)
+            CHECK(rc == 0 && out.len == 1 && strstr(out.items[0], "curl -sS ") &&
+                  strstr(out.items[0], " 'http://a/b?c=1&d=2'"), "http: the address quoted: %s",
+                  out.len ? out.items[0] : err);
+        else if (c[k].want)
+            CHECK(rc == 0 && out.len == 1 && !strcmp(out.items[0], c[k].want),
+                  "net %s [%s]: %s", nettool_name(c[k].kind), c[k].words, out.len ? out.items[0] : err);
+        else
+            CHECK(rc != 0 && err[0] && !out.len, "net %s [%s] refused: %s",
+                  nettool_name(c[k].kind), c[k].words, err);
+        sv_free(&words);
+        sv_free(&out);
+    }
+    char said[300];
+    CHECK(nettool_port("no-such-host.invalid", 80, 500, said, sizeof said) == 3, "port: no host: %s",
+          said);
+
+    StrVec a = {0};
+    char err[300];
+    CHECK(capture_args("", "port 53", 50, &a, err, sizeof err) == 0 && a.len == 10 &&
+          !strcmp(a.items[2], "any") && !strcmp(a.items[6], "-") && !strcmp(a.items[8], "50") &&
+          !strcmp(a.items[9], "port 53"), "capture args");
+    sv_free(&a);
+    CHECK(capture_args("eth0;rm", "", 0, &a, err, sizeof err) != 0 && !a.len, "capture: bad iface");
+    CHECK(capture_args("-w", "", 0, &a, err, sizeof err) != 0, "capture: iface not an option");
+    CHECK(capture_args("eth0", "-w /etc/x", 0, &a, err, sizeof err) != 0, "capture: filter not an option");
+    CHECK(capture_args("eth0", "port 53\nx", 0, &a, err, sizeof err) != 0, "capture: one-line filter");
+    CHECK(capture_args("eth0", "", 0, &a, err, sizeof err) == 0 && a.len == 7, "capture: no count");
+    sv_free(&a);
+
+    const char *lines =
+        "23:59:58.100000 IP 10.0.0.5.51514 > 93.184.216.34.443: Flags [S], seq 1, length 0\n"
+        "23:59:58.200000 IP 93.184.216.34.443 > 10.0.0.5.51514: Flags [S.], seq 2, length 0\n"
+        "23:59:59.000000 eth0  Out IP 10.0.0.5.40000 > 10.0.0.1.53: 1234+ A? example.com. (29)\n"
+        "23:59:59.100000 eth0  In  IP 10.0.0.1.53 > 10.0.0.5.40000: 1234 1/0/0 A 1.2.3.4 (45)\n"
+        "    0x0000:  4500 0054\n"
+        "00:00:01.000000 ARP, Request who-has 10.0.0.1 tell 10.0.0.5, length 28\n"
+        "00:00:01.500000 IP 10.0.0.5 > 10.0.0.1: ICMP echo request, id 1, seq 1, length 64\n"
+        "00:00:02.000000 IP6 fe80::1.546 > ff02::1:2.547: dhcp6 solicit\n"
+        "00:00:02.100000 IP 10.0.0.2 > 224.0.0.5: OSPFv2, Hello, length 44\n"
+        "00:00:03.000000 IP 10.0.0.5.51514 > 93.184.216.34.443: Flags [.], ack 1, length 0\n";
+    Buf sum = {0}, head = {0};
+    long np = 0;
+    capture_summary(lines, 2, &sum, &head, &np);
+    CHECK(np == 9, "summary: 9 packets (not the hex line): %ld", np);
+    CHECK(sum.s && strstr(sum.s, "- 9 packets over 5 s (23:59:58 to 00:00:03)"), "summary: past midnight: %s", sum.s);
+    CHECK(sum.s && strstr(sum.s, "Kinds: HTTPS 3 · DNS 2 · ARP 1 · DHCPv6 1 · ICMP 1 · OSPFv2 1"),
+          "summary: kinds: %s", sum.s);
+    CHECK(sum.s && strstr(sum.s, "  - 10.0.0.5 ↔ 93.184.216.34:443 (HTTPS): 3\n") &&
+          strstr(sum.s, "  - 10.0.0.5 ↔ 10.0.0.1:53 (DNS): 2\n") &&
+          strstr(sum.s, "fe80::1 ↔ [ff02::1:2]:547 (DHCPv6): 1"), "summary: conversations: %s", sum.s);
+    CHECK(head.s && !strncmp(head.s, "23:59:58.100000", 15) && strchr(head.s, 0x0a) && strchr(strchr(head.s, 0x0a) + 1, 0x0a) && !strchr(strchr(strchr(head.s, 0x0a) + 1, 0x0a) + 1, 0x0a),
+          "summary: the first lines");
+    buf_free(&sum);
+    buf_free(&head);
+    capture_summary("", 5, &sum, &head, &np);
+    CHECK(np == 0 && sum.s && !strcmp(sum.s, "- no packets\n") && !head.len, "summary: none");
+    buf_free(&sum);
+    buf_free(&head);
+    char name[200];
+    capture_name(0, "web 01/x", name, sizeof name);
+    CHECK(!strncmp(name, "Capture 19", 10) && strstr(name, " web-01-x.pcap"), "capture name: %s", name);
+    CHECK(capture_is_file("a/b.PCAP") && capture_is_file("x.pcapng") && !capture_is_file("x.png") &&
+          !capture_is_file("pcap"), "capture files");
+}
+
 static void test_attach(void)
 {
     Settings st;
@@ -4066,6 +4177,7 @@ int main(void)
     test_task_edits();
     test_help();
     test_attach();
+    test_nettools();
     test_certs();
     test_xlsx();
     test_dbs();
