@@ -101,6 +101,11 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   can be up to 500 characters (220).
 
 ### Fixed
+- A note made for the editor (`n`, `N`, `Enter` on a link to a note that
+  does not exist) is no longer left behind when you leave the editor
+  without saving (`:q!` in Vim, nano without saving): cnotes removes the
+  file it made, and any folders made for it, and says so. Saving it, even
+  unchanged, keeps it; notes that existed are never touched.
 - The empty task list's example task ("Call the plumber", due
   2026-12-01) looked like a real task left behind. It says it is an
   example now, is due tomorrow, and points to `?` for the other ways to

@@ -259,7 +259,7 @@ void key_switch(App *a, int ch)
         } else if (a->input[0]) {
             a->tpl[0] = '\0';
             if (open_or_create(a, a->input) && current(a))
-                edit_note(a, current(a));
+                edit_made(a);
         }
     } else if (strcmp(before, a->input) != 0) {
         a->swsel = 0;
@@ -432,7 +432,7 @@ void key_prompt(App *a, int ch)
             session_create(a, a->input);
     } else if (m == MODE_NEW) {
         if (r == 1 && open_or_create(a, a->input) && current(a))
-            edit_note(a, current(a));
+            edit_made(a);
         a->tpl[0] = '\0';
     } else if (m == MODE_RENAME && r == 1 && a->restoring) {
         char rel[608];

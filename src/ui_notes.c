@@ -29,10 +29,51 @@ void mouse_drags(int on)
     fflush(stdout);
 }
 
+/* The note open_or_create made for this edit, never written by the editor:
+ * removed, with the folders made for it if they are empty. */
+static int drop_unwritten(App *a, const char *path, const char *rel, const struct stat *was)
+{
+    struct stat now;
+    if (stat(path, &now) != 0 || now.st_ino != was->st_ino || now.st_size != was->st_size ||
+        now.st_mtim.tv_sec != was->st_mtim.tv_sec || now.st_mtim.tv_nsec != was->st_mtim.tv_nsec)
+        return 0;                           /* (written, even unchanged: :w keeps it) */
+    if (unlink(path) != 0)
+        return 0;
+    if (a->made_top[0]) {                   /* its folders, innermost first, while empty */
+        char dir[1200];
+        snprintf(dir, sizeof dir, "%s/%s", a->root, rel);
+        size_t top = strlen(a->root) + 1 + strlen(a->made_top);
+        for (char *s = strrchr(dir, '/'); s && (size_t)(s - dir) >= top; s = strrchr(dir, '/')) {
+            *s = '\0';
+            if (rmdir(dir) != 0)
+                break;
+        }
+    }
+    const char *base = strrchr(rel, '/');
+    base = base ? base + 1 : rel;
+    size_t bl = strlen(base);
+    if (bl > 3 && !strcmp(base + bl - 3, ".md"))
+        bl -= 3;
+    snprintf(a->msg, sizeof a->msg, "%.*s was not kept: nothing was saved", (int)(bl > 200 ? 200 : bl),
+             base);
+    return 1;
+}
+
+void edit_made(App *a)
+{
+    a->drop_untouched = a->made_now;
+    if (current(a))
+        edit_note(a, current(a));
+    a->drop_untouched = 0;
+}
+
 void edit_note(App *a, const Note *n)
 {
     char *path = xstrdup(n->path);
     char *rel = xstrdup(n->rel);
+    struct stat was;
+    int drop = a->drop_untouched && stat(path, &was) == 0;
+    a->drop_untouched = 0;
 
     sync_bg_wait(a);                        /* (no merge under the editor's feet) */
     def_prog_mode();
@@ -69,7 +110,10 @@ void edit_note(App *a, const Note *n)
     refresh();
     mouse_drags(1);
 
-    reload(a, rel);
+    if (drop && drop_unwritten(a, path, rel, &was))
+        reload(a, NULL);
+    else
+        reload(a, rel);
     sync_bg_start(a);                       /* sync = on: the edit goes out */
     free(path);
     free(rel);
@@ -100,13 +144,28 @@ int open_or_create(App *a, const char *raw)
     long idx = vault_find_rel(&a->vault, rel);
     if (idx < 0 && !strchr(name, '/'))
         idx = vault_resolve(&a->vault, name);
+    a->made_now = 0;
+    a->made_top[0] = '\0';
+    if (idx < 0) {                          /* the first folder of its path not there yet */
+        char dir[1200];
+        for (const char *s = strchr(rel, '/'); s; s = strchr(s + 1, '/')) {
+            struct stat st;
+            snprintf(dir, sizeof dir, "%s/%.*s", a->root, (int)(s - rel), rel);
+            if (stat(dir, &st) != 0) {
+                snprintf(a->made_top, sizeof a->made_top, "%.*s", (int)(s - rel), rel);
+                break;
+            }
+        }
+    }
     if (idx < 0 &&
         ops_new_note(&a->vault, a->set, rel, a->tpl[0] ? a->tpl : NULL,
                      err, sizeof err) != 0) {
         snprintf(a->msg, sizeof a->msg, "%s", err);
         free(name);
+        a->made_top[0] = '\0';
         return 0;
     }
+    a->made_now = idx < 0;
     a->query[0] = '\0';
     a->tagview = a->sessview = 0;
     reload(a, idx >= 0 ? a->vault.notes[idx].rel : rel);
@@ -268,7 +327,7 @@ static void follow_link(App *a)
     } else if (links_is_attachment_name(name)) {
         snprintf(a->msg, sizeof a->msg, "missing attachment: %s", name);
     } else if ((nav_mark(a), open_or_create(a, name)) && current(a)) {
-        edit_note(a, current(a));
+        edit_made(a);
     }
     free(name);
     free(anchor);

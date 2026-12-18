@@ -157,7 +157,7 @@ class Tty:
 ui = os.path.join(tmp, "ui")
 os.makedirs(ui)
 write(ui, "Existing.md", "# Existing\n")
-t = Tty(ui, {"CNOTES_EDITOR": "true"})
+t = Tty(ui, {"CNOTES_EDITOR": "touch"})
 t.send("n")
 t.send("helo wrld")
 t.send(b"\x1bOD\x1bOD\x1bOD")           # Left x3 (xterm's keypad form): before "rld"
@@ -195,7 +195,7 @@ rows = tm("capture-pane", "-p", "-t", "q").split("\n")
 row = next((i for i, l in enumerate(rows) if "abcdef" in l), -1)
 col = rows[row].index("abcdef") if row >= 0 else -1
 tm("kill-server")
-t = Tty(ui, {"CNOTES_EDITOR": "true"})
+t = Tty(ui, {"CNOTES_EDITOR": "touch"})
 t.send("n")
 t.send("abcdef")
 x, y = col + 3, row + 1                  # (1-based: on the "c")

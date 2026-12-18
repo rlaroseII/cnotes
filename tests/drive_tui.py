@@ -41,7 +41,7 @@ pid, fd = pty.fork()
 if pid == 0:
     for k in ("VISUAL", "CNOTES_EDITOR", "CNOTES_VAULT"):
         os.environ.pop(k, None)
-    os.environ.update(TERM="linux", EDITOR="true", CNOTES_CONFIG=conf)
+    os.environ.update(TERM="linux", EDITOR="touch", CNOTES_CONFIG=conf)
     os.environ.setdefault("ASAN_OPTIONS", "detect_leaks=1")
     os.execv("./cnotes", ["./cnotes", vault])
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLS, 0, 0))

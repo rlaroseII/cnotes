@@ -79,6 +79,8 @@ jobs:
         run: python3 tests/test_help.py
       - name: Pictures and files in notes (sanitizers on)
         run: python3 tests/test_attach.py
+      - name: A note made for the editor and never saved is not kept (sanitizers on)
+        run: python3 tests/test_newnote.py
       - name: The practice vault matches the guide
         run: python3 tools/tutorial_vault.py --check
       - name: Fuzz the parsers (sanitizers on)
@@ -202,6 +204,8 @@ jobs:
         run: python3 tests/test_help.py
       - name: Pictures and files in notes (sanitizers on)
         run: python3 tests/test_attach.py
+      - name: A note made for the editor and never saved is not kept (sanitizers on)
+        run: python3 tests/test_newnote.py
       - name: The practice vault matches the guide
         run: python3 tools/tutorial_vault.py --check
       - name: Fuzz the parsers (sanitizers on)

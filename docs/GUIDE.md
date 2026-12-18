@@ -288,6 +288,10 @@ cnotes` lists the settings, and `make uninstall-vim` removes it. Neovim users:
 
 4. Save and close the editor.
 
+   Changed your mind? Leave without saving (`:q!` in Vim, `Ctrl-X` then `N` in
+   nano) and the note is not kept: cnotes made the file for the editor, and
+   removes it again when nothing was saved in it.
+
 You are back in cnotes, with `Welcome` in the list on the left and its text on
 the right. Here is the screen with a few more notes in it:
 

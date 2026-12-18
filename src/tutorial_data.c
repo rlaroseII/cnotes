@@ -259,6 +259,8 @@ static const char *const F5[] = {
     "\n",
     "4. Save and close the editor.\n",
     "\n",
+    "   Changed your mind? Leave without saving (`:q!` in Vim, `Ctrl-X` then `N` in nano) and the note is not kept: cnotes made the file for the editor, and removes it again when nothing was saved in it.\n",
+    "\n",
     "You are back in cnotes, with `Welcome` in the list on the left and its text on the right. Here is the screen with a few more notes in it:\n",
     "\n",
     "![The cnotes screen](screenshots/main.png)\n",

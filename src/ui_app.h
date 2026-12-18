@@ -164,6 +164,11 @@ typedef struct {
     int hw_from;            /*   the mode it goes back to: MODE_NORMAL, MODE_AGENDA */
     char hw_q[128];         /*   the filter */
     char *hw_put;           /*   Enter on note text: the text, while MODE_NEW asks which note */
+    /* open_or_create made the note it selected (made_top: the first folder of its
+     * path it made too, or ""); edit_note with drop_untouched removes such a note
+     * again when the editor never wrote it (:q!) */
+    int made_now, drop_untouched;
+    char made_top[512];
     int hw_msel, hw_mdrag;  /*   the mouse: text selected in the card, and dragging */
     size_t hw_anchor, hw_lo, hw_hi;
     int ment_due;             /* unlinked mentions not yet found for this note */
@@ -333,6 +338,9 @@ int check_self(App *a);     /* the program on disk replaced: says so, once */
 /* ui_notes.c */
 void mouse_drags(int on);
 void edit_note(App *a, const Note *n);
+/* edit_note for a note open_or_create just selected: when it made the note
+ * and the editor leaves the file unwritten, the note is removed again. */
+void edit_made(App *a);
 void sync_bg_start(App *a);     /* ui_sync.c: sync = on */
 int sync_bg_poll(App *a);
 void sync_bg_wait(App *a);

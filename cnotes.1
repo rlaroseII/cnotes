@@ -1536,7 +1536,14 @@ stops; the run is recorded at the end of the note.
 .TP
 .B e n N d R D r q
 Edit, new note, new note from a template, daily note, rename, delete (asks
-first), reload, quit.
+first), reload, quit. A note made for the editor (by
+.BR n ,
+.B N
+or Enter on a link to a note that does not exist) is removed again if the
+editor never writes it (Vim's
+.BR :q! ,
+nano left without saving), with any folders made for it; saving it, even
+unchanged, keeps it.
 .SH PROPERTIES
 The frontmatter is a block at the very start of a note between two lines of
 exactly
