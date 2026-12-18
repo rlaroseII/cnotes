@@ -45,11 +45,13 @@ void search_hits(const char *text, const char *query, IdxVec *out);
  *   SEARCH_COMPLETE_QUERY  the last word of a search: #tag, -#tag, tag:tag,
  *                          path:folder/, file:name, or an operator (task-todo:)
  *   SEARCH_COMPLETE_FOLDER the whole text, as folder/ names for a new note
+ *   SEARCH_COMPLETE_NOTE   the same, and the notes: folder/Title, found by
+ *                          its path or its title (a note that exists opens)
  * Candidates go to `out` (sorted, each the full replacement for the part
  * from *start on). A finished value ends with a space; folders and
  * operators don't, so more can follow.
  */
-enum { SEARCH_COMPLETE_QUERY, SEARCH_COMPLETE_FOLDER };
+enum { SEARCH_COMPLETE_QUERY, SEARCH_COMPLETE_FOLDER, SEARCH_COMPLETE_NOTE };
 void search_complete(const Vault *v, const char *input, int kind, StrVec *out, size_t *start);
 
 /* The longest start shared by all of `v`, ignoring case, in bytes of v[0]. */

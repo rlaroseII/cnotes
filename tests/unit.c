@@ -479,6 +479,10 @@ static void test_queries(void)
         { "pro", SEARCH_COMPLETE_FOLDER, "projects/", 0 },
         { "", SEARCH_COMPLETE_FOLDER, "projects/", 0 },
         { "x/", SEARCH_COMPLETE_FOLDER, "", 0 },
+        { "bud", SEARCH_COMPLETE_NOTE, "projects/Budget", 0 },  /* by its title */
+        { "pro", SEARCH_COMPLETE_NOTE, "projects/|projects/Budget", 0 },
+        { "REV", SEARCH_COMPLETE_NOTE, "Review", 0 },
+        { "zz", SEARCH_COMPLETE_NOTE, "", 0 },
         { "[al", SEARCH_COMPLETE_QUERY, "[aliases:", 0 },
         { "budget [aliases:a", SEARCH_COMPLETE_QUERY, "[aliases:Ancient] ", 7 },
     };

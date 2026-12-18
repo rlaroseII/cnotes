@@ -1940,7 +1940,7 @@ what you expected, and what happened.
 | `Enter` | notes: edit · backlinks: go there · links: follow or create |
 | `L` | backlinks: turn the selected unlinked mention into a link |
 | `e` | edit the selected note |
-| `n` | new note (`folder/Name` makes the folder; `Tab` completes folders) |
+| `n` | new note (`folder/Name` makes the folder; `Tab` completes folders and notes: an existing one opens) |
 | `N` | new note from a template |
 | `d` | today's daily note |
 | `a` | tasks; `x` ticks one off, `n` adds one, `e` edits, `d` due date, `Del` deletes |

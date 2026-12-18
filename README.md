@@ -145,7 +145,8 @@ program (needs pyte and Pillow).
     r             reload                       q                quit
 In the quick switcher, Enter opens the top match, or creates the note if
 nothing matches. In prompts, Ctrl-U clears the line; in the search and
-new-note boxes, Tab completes tags, operators, folders and file names.
+new-note boxes, Tab completes tags, operators, folders and file names, and
+in the new-note box the notes that exist.
 
 ## Command line
     cnotes [--vault DIR] COMMAND [args] [--json]

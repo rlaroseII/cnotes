@@ -684,11 +684,23 @@ static void folders(const Vault *v, StrVec *out)
 void search_complete(const Vault *v, const char *input, int kind, StrVec *out, size_t *start)
 {
     StrVec dirs = {0};
-    if (kind == SEARCH_COMPLETE_FOLDER) {
+    if (kind == SEARCH_COMPLETE_FOLDER || kind == SEARCH_COMPLETE_NOTE) {
         *start = 0;
         folders(v, &dirs);
         for (size_t k = 0; k < dirs.len; k++)
             add_cand(out, "", dirs.items[k], "", input);
+        for (size_t i = 0; kind == SEARCH_COMPLETE_NOTE && i < v->count; i++) {
+            const Note *n = &v->notes[i];
+            size_t ml;
+            if (n->excluded)
+                continue;
+            char *stem = xstrdup(n->rel);   /* (rel has no .md) */
+            if ((str_istarts(stem, input, &ml) || str_istarts(n->title, input, &ml)) &&
+                !sv_has_i(out, stem))
+                sv_push(out, stem);         /* (Leek finds recipes/Leek) */
+            else
+                free(stem);
+        }
     } else {
         size_t s = strlen(input);
         while (s > 0 && input[s - 1] != ' ' && input[s - 1] != '\t' && input[s - 1] != '(')

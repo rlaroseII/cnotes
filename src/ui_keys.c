@@ -304,7 +304,9 @@ static void tab_complete(App *a)
     a->tabhint[0] = '\0';
     size_t start;
     search_complete(&a->vault, a->input,
-                    a->mode == MODE_SEARCH ? SEARCH_COMPLETE_QUERY : SEARCH_COMPLETE_FOLDER,
+                    a->mode == MODE_SEARCH ? SEARCH_COMPLETE_QUERY
+                    : a->mode == MODE_NEW && !a->newsess ? SEARCH_COMPLETE_NOTE
+                    : SEARCH_COMPLETE_FOLDER,
                     &a->tabc, &start);
     if (a->tabc.len == 0) {
         snprintf(a->tabhint, sizeof a->tabhint, "(nothing to complete)");

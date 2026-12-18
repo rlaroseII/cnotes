@@ -101,6 +101,10 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   can be up to 500 characters (220).
 
 ### Fixed
+- `Tab` in the new-note box (`n`, and Help's "Which note gets the
+  example?") completed only folders, so a note's name said "nothing to
+  complete". It now completes notes too, by their title or their path
+  (`Leek` finds `recipes/Leek`).
 - A note made for the editor (`n`, `N`, `Enter` on a link to a note that
   does not exist) is no longer left behind when you leave the editor
   without saving (`:q!` in Vim, nano without saving): cnotes removes the

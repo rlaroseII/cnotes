@@ -1397,7 +1397,7 @@ static const char *const F18[] = {
     "| `Enter` | notes: edit \302\267 backlinks: go there \302\267 links: follow or create |\n",
     "| `L` | backlinks: turn the selected unlinked mention into a link |\n",
     "| `e` | edit the selected note |\n",
-    "| `n` | new note (`folder/Name` makes the folder; `Tab` completes folders) |\n",
+    "| `n` | new note (`folder/Name` makes the folder; `Tab` completes folders and notes: an existing one opens) |\n",
     "| `N` | new note from a template |\n",
     "| `d` | today's daily note |\n",
     "| `a` | tasks; `x` ticks one off, `n` adds one, `e` edits, `d` due date, `Del` deletes |\n",

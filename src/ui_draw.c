@@ -1011,7 +1011,7 @@ static void draw_input(const App *a, int rows, int cols, int *cy, int *cx)
     else if (a->mode == MODE_NEW && a->newsess)
         snprintf(info, sizeof info, "user@host, with :port or a folder/ if you like (work/admin@web01:2222)");
     else if (a->mode == MODE_NEW)
-        snprintf(info, sizeof info, "Title, or folder/title (Tab: folders). An existing note opens.");
+        snprintf(info, sizeof info, "Title, or folder/title (Tab: folders and notes). An existing note opens.");
     if (a->tabhint[0])
         snprintf(info, sizeof info, "Tab: %s", a->tabhint);
 

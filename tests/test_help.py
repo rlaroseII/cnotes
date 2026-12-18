@@ -306,6 +306,16 @@ send("\r", 0.5)
 check("  an existing note's title: it goes there", read("Plain").rstrip().endswith(
       "Paint the shed") and "added to Plain" in bottom() and read("Chores") == before,
       (read("Plain"), bottom()))
+help_to("Pay rent")
+send("\r", 0.4)
+typ("shopp")
+send("\t", 0.3)
+check("  Tab completes a note's title, found by its title (lists/Shopping)",
+      "lists/Shopping" in text(), text()[-900:])
+send("\r", 0.5)
+check("  and Enter puts it there", "Pay rent" in
+      open(os.path.join(uv, "lists", "Shopping.md")).read() and "added to lists/Shopping" in bottom(),
+      bottom())
 help_to("Buy milk")
 send("\r", 0.4)
 send("\x1b", 0.3)
@@ -313,6 +323,10 @@ send("q")
 send("n", 0.3)
 check("  n after Esc there: an ordinary new note again", " New note " in text() and
       "Which note" not in text(), text()[-600:])
+typ("Cho")
+send("\t", 0.3)
+check("  n: Tab completes notes too (an existing one opens)", "Chores" in text() and
+      "nothing to complete" not in text(), text()[-600:])
 send("\x1b")
 help_to("ciw")
 check("a Vim example says where it is typed", "in Vim, as you edit a note" in bottom(), bottom())
