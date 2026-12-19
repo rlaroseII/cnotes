@@ -114,6 +114,9 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   can be up to 500 characters (220).
 
 ### Fixed
+- In a course, `$` pressed outside tmux moved cnotes into tmux and opened
+  a plain shell in the vault's folder beside it, not the lesson's host
+  (a device's console, or ssh to it) as `$` does inside tmux.
 - `Tab` in the new-note box (`n`, and Help's "Which note gets the
   example?") completed only folders, so a note's name said "nothing to
   complete". It now completes notes too, by their title or their path

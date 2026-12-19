@@ -711,6 +711,8 @@ static int memmem_ok(const char *hay, size_t n, const char *needle)
  * the home closes the lot. A "cnotes" session that is already there (from
  * before, detached) is used as it is. `name`: the host to connect to, or
  * NULL for a shell. Returns only if it could not (the message says why). */
+static const char *shell_command(App *a, Buf *cmd, int *device);
+
 static void move_into_tmux(App *a, const char *name)
 {
     char *tv[] = { "tmux", "-V", NULL };
@@ -778,9 +780,14 @@ static void move_into_tmux(App *a, const char *name)
         if (name) {                         /* "--": the name is never an option */
             char *argv[] = { exe, "--vault", a->root, "connect", "--", (char *)name, NULL };
             rc = hosts_run_all(argv, &out);
-        } else {
-            char *argv[] = { "tmux", "split-window", "-h", "-c", a->root, "-t", pane, NULL };
+        } else {                            /* (in a course: the lesson's host, as $ in tmux) */
+            Buf cmd = {0};
+            int device = 0;
+            shell_command(a, &cmd, &device);
+            char *argv[] = { "tmux", "split-window", "-h", "-c", a->root, "-t", pane,
+                             cmd.len ? cmd.s : NULL, NULL };
             rc = hosts_run_all(argv, &out);
+            buf_free(&cmd);
         }
         unsetenv("TMUX");
         unsetenv("TMUX_PANE");
@@ -1151,6 +1158,31 @@ int watch_session(App *a)
     return quit ? 1 : fresh ? -1 : 0;
 }
 
+/* What $ runs in its pane: in a course, the lesson's host (its device's
+ * console, or ssh to it); else nothing (the user's shell). *device: 1 for a
+ * device's console. Returns the host, or NULL. */
+static const char *shell_command(App *a, Buf *cmd, int *device)
+{
+    const char *lab = tut_lab_host();       /* a course: a shell on its lesson's host */
+    char *console = lab ? tut_lab_console() : NULL;
+    *device = console != NULL;
+    if (console) {                          /* a device: its console */
+        buf_adds(cmd, console);
+        buf_adds(cmd, "; echo; printf '(the console of ");
+        buf_adds(cmd, lab);
+        buf_adds(cmd, " closed) Enter closes this pane. '; read x");
+        free(console);
+    } else if (lab) {                       /* (the host: a-z 0-9 . _ -, checked) */
+        buf_adds(cmd, a->set->ssh_command);
+        buf_adds(cmd, " ");
+        buf_adds(cmd, lab);
+        buf_adds(cmd, "; echo; printf '(ssh to ");
+        buf_adds(cmd, lab);
+        buf_adds(cmd, " ended) Enter closes this pane. '; read x");
+    }
+    return lab;
+}
+
 /* $: a shell beside cnotes, in the vault's folder: a tmux pane to the
  * right; outside tmux, cnotes moves into tmux first, as C does. */
 void open_shell(App *a)
@@ -1160,24 +1192,9 @@ void open_shell(App *a)
         move_into_tmux(a, NULL);
         return;
     }
-    const char *lab = tut_lab_host();       /* a course: a shell on its lesson's host */
     Buf cmd = {0};
-    char *console = lab ? tut_lab_console() : NULL;
-    int device = console != NULL;
-    if (console) {                          /* a device: its console */
-        buf_adds(&cmd, console);
-        buf_adds(&cmd, "; echo; printf '(the console of ");
-        buf_adds(&cmd, lab);
-        buf_adds(&cmd, " closed) Enter closes this pane. '; read x");
-        free(console);
-    } else if (lab) {                       /* (the host: a-z 0-9 . _ -, checked) */
-        buf_adds(&cmd, a->set->ssh_command);
-        buf_adds(&cmd, " ");
-        buf_adds(&cmd, lab);
-        buf_adds(&cmd, "; echo; printf '(ssh to ");
-        buf_adds(&cmd, lab);
-        buf_adds(&cmd, " ended) Enter closes this pane. '; read x");
-    }
+    int device = 0;
+    const char *lab = shell_command(a, &cmd, &device);
     char *with[] = { "tmux", "split-window", "-h", "-c", a->root, "-t", (char *)me,
                      cmd.s, NULL };
     char *without[] = { "tmux", "split-window", "-h", "-c", a->root, cmd.s, NULL };

@@ -634,6 +634,35 @@ check("$: the device's console in a pane beside, through the script",
       wait_for(lambda: "console of R1, pretended" in screen("s:0.1")) and
       "the console of R1, beside the lesson" in flat("s:0.0"), screen("s:0.1") + flat())
 tm("kill-server")
+# outside tmux, $ moves cnotes into a tmux of its own: the pane beside is still the console
+import pty
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ.clear()
+    os.environ.update({k: v for k, v in env.items() if k not in ("TMUX", "TMUX_PANE")})
+    os.execv(cnotes, [cnotes, "course", dev])
+def pty_keys(s, wait=1.5):
+    os.write(fd, s.encode())
+    end = time.time() + wait
+    while time.time() < end:
+        try:
+            import select
+            if select.select([fd], [], [], 0.2)[0]:
+                os.read(fd, 65536)
+        except OSError:
+            break
+pty_keys("", 2)
+pty_keys("\r", 1.5)
+pty_keys("\r", 1.5)
+pty_keys("$", 3)
+check("$ outside tmux: cnotes moves into tmux, the pane beside is the device's console",
+      wait_for(lambda: "console of R1, pretended" in screen("cnotes:notes.1")),
+      tm("list-panes", "-a", "-F", "#{pane_id} #{pane_current_command}") + screen("cnotes:notes.1"))
+tm("kill-server")
+try:
+    os.waitpid(pid, 0)
+except ChildProcessError:
+    pass
 r = subprocess.run([cnotes, "course", dev, "--verify"], env=env, capture_output=True, text=True)
 check("--verify: solutions go in through the script's run", r.returncode == 0 and
       "2 checks, 0 failed" in r.stdout and "run R1" in open(devstate + "/calls").read() and
