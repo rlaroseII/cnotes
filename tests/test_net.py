@@ -137,7 +137,7 @@ check("  no packets: said, nothing kept", rc == 1 and "no packets matched the fi
       len(os.listdir(os.path.join(vault, "attachments"))) == 2, (rc, err))
 del env["TD_OUT"], env["TD_RC"]
 for args, why in ((["-i", "eth0;x"], "an interface"), (["--filter", "-w /tmp/x"], "a filter"),
-                  (["--count", "0"], "--count"), (["--seconds", "x"], "--seconds"),
+                  (["--count", "x"], "--count"), (["--seconds", "999999"], "--seconds"),
                   (["a", "b"], "two hosts"), (["nohost"], "no such host note")):
     rc, out, err = run("capture", *args, "--note", "Home")
     check("capture refuses %s" % why, rc in (1, 2) and err, (rc, err))

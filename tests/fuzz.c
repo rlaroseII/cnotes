@@ -32,6 +32,7 @@
 #include "attach.h"
 #include "nettools.h"
 #include "nmapxml.h"
+#include "evidence.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -871,6 +872,21 @@ static void run_nmap(const char *t)
     nm_in_list(t, 80);
 }
 
+/* The evidence helpers on random text: a hash never crashes, job fields and
+ * the progress line stay in bounds. */
+static void run_evidence(const char *t)
+{
+    char h[65];
+    ev_sha256_hex(t, strlen(t), h);
+    if (strlen(h) != 64)
+        abort();
+    char out[64];
+    ev_job_field(t, "state", out, sizeof out);
+    ev_job_field(t, "pid", out, sizeof out);
+    char dur[24];
+    ev_duration((long)(rnd(100000)) - 10, dur, sizeof dur);
+}
+
 static void run_text(const char *t)
 {
     size_t n = strlen(t);
@@ -878,6 +894,7 @@ static void run_text(const char *t)
     run_attach(t);
     run_net(t);
     run_nmap(t);
+    run_evidence(t);
     JsonValue j;
     if (json_parse(t, &j) == 0) {
         json_object_get(&j, "a");

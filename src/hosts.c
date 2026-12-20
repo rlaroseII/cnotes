@@ -1033,6 +1033,63 @@ int hosts_run_all(char *const argv[], Buf *out)
     return run(argv, out, 1);
 }
 
+/* Runs argv with `data` (n bytes) on its standard input; its output into
+ * `out`. For small data (a credential store): writes then reads, which is
+ * safe while the child's output stays well under a pipe's room. */
+int hosts_run_in(char *const argv[], const char *data, size_t n, Buf *out)
+{
+    int ip[2], op[2];
+    if (pipe(ip) != 0)
+        return -1;
+    if (pipe(op) != 0) {
+        close(ip[0]);
+        close(ip[1]);
+        return -1;
+    }
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(ip[0]);
+        close(ip[1]);
+        close(op[0]);
+        close(op[1]);
+        return -1;
+    }
+    if (pid == 0) {
+        dup2(ip[0], 0);
+        dup2(op[1], 1);
+        int null = open("/dev/null", O_WRONLY);
+        if (null >= 0)
+            dup2(null, 2);
+        close(ip[0]);
+        close(ip[1]);
+        close(op[0]);
+        close(op[1]);
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    close(ip[0]);
+    close(op[1]);
+    signal(SIGPIPE, SIG_IGN);
+    size_t w = 0;
+    while (w < n) {
+        ssize_t k = write(ip[1], data + w, n - w);
+        if (k <= 0)
+            break;
+        w += (size_t)k;
+    }
+    close(ip[1]);
+    char tmp[4096];
+    ssize_t r;
+    while ((r = read(op[0], tmp, sizeof tmp)) > 0 || (r < 0 && errno == EINTR))
+        if (out && r > 0)
+            buf_add(out, tmp, (size_t)r);
+    close(op[0]);
+    int st;
+    if (cn_waitpid(pid, &st) < 0)
+        return -1;
+    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
 static int run(char *const argv[], Buf *out, int with_err)
 {
     int fd[2];

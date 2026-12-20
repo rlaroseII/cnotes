@@ -7,6 +7,7 @@
 #include "clip.h"
 #include "util.h"
 
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -62,6 +63,64 @@ int cn_clip_copy(const Settings *s, const char *text, const char **via)
     int rc = pclose(f);
     cn_log("copy %zu bytes with '%s' -> %d", strlen(text), cmd, rc);
     return rc == 0 ? 0 : -1;
+}
+
+/* The command to read back what `via` copied, to check before clearing. */
+static const char *clip_paste(const char *via)
+{
+    if (!via)
+        return NULL;
+    if (!strcmp(via, "wl-copy"))
+        return "wl-paste -n";
+    if (!strcmp(via, "xclip"))
+        return "xclip -o -selection clipboard";
+    if (!strcmp(via, "xsel"))
+        return "xsel --clipboard --output";
+    if (!strcmp(via, "pbcopy"))
+        return "pbpaste";
+    return NULL;
+}
+
+int cn_clip_hold(const Settings *s, const char *text, int seconds, const char **via)
+{
+    if (cn_clip_copy(s, text, via) != 0)
+        return -1;
+    char *keep = xstrdup(text);
+    const char *v = *via;
+    pid_t pid = fork();
+    if (pid != 0) {                         /* the parent returns at once */
+        free(keep);
+        return 0;
+    }
+    setsid();
+    int null = open("/dev/null", O_RDWR);
+    if (null >= 0) {
+        dup2(null, 0);
+        dup2(null, 1);
+        dup2(null, 2);
+        if (null > 2)
+            close(null);
+    }
+    sleep((unsigned)seconds);
+    const char *paste = clip_paste(v);
+    int same = 1;
+    if (paste) {
+        FILE *f = popen(paste, "r");
+        if (f) {
+            char now[8192];
+            size_t k = fread(now, 1, sizeof now - 1, f);
+            now[k] = '\0';
+            pclose(f);
+            same = strlen(keep) == k && !memcmp(now, keep, k);
+            memset(now, 0, sizeof now);
+        }
+    }
+    if (same) {
+        const char *v2;
+        cn_clip_copy(s, "", &v2);
+    }
+    memset(keep, 0, strlen(keep));
+    _exit(0);
 }
 
 void cn_clip_osc52(const char *s, Buf *out)

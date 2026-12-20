@@ -356,6 +356,11 @@ their versions, the NSE results, the OS guess, and what changed since the
 last scan (`--bg` for long ones, `cnotes jobs` to watch them). See [the
 guide](docs/GUIDE.md#packet-captures) and
 [Scanning with nmap](docs/GUIDE.md#scanning-with-nmap).
+`cnotes engagement new NAME` makes a vault for one job with a UTC activity
+log (each evidence file named by its SHA-256), `cnotes loot` keeps
+credentials and hashes encrypted with age (never in the vault), and `cnotes
+import` files masscan, naabu, nuclei, httpx, ffuf, testssl, Nessus, Burp and
+nikto output into the host notes. See [Engagements](docs/GUIDE.md#engagements-the-activity-log-and-loot).
 
 **Spreadsheets and reports:** `--xlsx FILE` writes any list as an Excel
 workbook, built in with no library (a frozen header with filters, dates as

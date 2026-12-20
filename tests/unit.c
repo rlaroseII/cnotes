@@ -15,6 +15,7 @@
 #include "attach.h"
 #include "nettools.h"
 #include "nmapxml.h"
+#include "evidence.h"
 #include "hosts.h"
 #include "inventory.h"
 #include "netcalc.h"
@@ -4244,6 +4245,36 @@ static void test_nmapxml(void)
           !nm_in_list("x", 1) && !nm_in_list("", 1), "lists");
 }
 
+static void test_evidence(void)
+{
+    char h[65];
+    ev_sha256_hex("abc", 3, h);
+    CHECK(!strcmp(h, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
+          "sha256(abc) (%s)", h);
+    ev_sha256_hex("", 0, h);
+    CHECK(!strcmp(h, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+          "sha256() (%s)", h);
+    char big[1000];
+    memset(big, 'a', sizeof big);           /* crosses the 64-byte block boundary many times */
+    ev_sha256_hex(big, sizeof big, h);
+    CHECK(!strcmp(h, "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3"),
+          "sha256(a*1000) (%s)", h);
+    char dur[24];
+    ev_duration(5, dur, sizeof dur);
+    CHECK(!strcmp(dur, "5s"), "dur 5 (%s)", dur);
+    ev_duration(64, dur, sizeof dur);
+    CHECK(!strcmp(dur, "1m04s"), "dur 64 (%s)", dur);
+    ev_duration(3725, dur, sizeof dur);
+    CHECK(!strcmp(dur, "1h02m"), "dur 3725 (%s)", dur);
+    ev_duration(-1, dur, sizeof dur);
+    CHECK(!dur[0], "dur -1 empty");
+    char v[40];
+    ev_job_field("pid=12\nstate=running\nstate=done\n", "state", v, sizeof v);
+    CHECK(!strcmp(v, "done"), "job field, last wins (%s)", v);
+    ev_job_field("pid=12\n", "state", v, sizeof v);
+    CHECK(!v[0], "job field missing");
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -4277,6 +4308,7 @@ int main(void)
     test_attach();
     test_nettools();
     test_nmapxml();
+    test_evidence();
     test_certs();
     test_xlsx();
     test_dbs();

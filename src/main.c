@@ -137,6 +137,12 @@ static void usage(FILE *f)
           "                            are; --bg: in the background; --sudo; --resume F.gnmap;\n"
           "                            nmap profiles: find top full udp svc vuln os)\n"
           "  jobs [log|stop ID|clear]  background scans: their progress, log, stop\n"
+          "  engagement new NAME       a vault for one job: scope, rules of engagement, an\n"
+          "                            activity log (UTC, with each evidence file's sha256),\n"
+          "                            and folders for hosts, findings and evidence; cnotes\n"
+          "                            engagement says where it stands\n"
+          "  loot [add|show|rm]        credentials and hashes, kept encrypted (age), never in\n"
+          "                            the vault; cnotes loot lists them, values hidden\n"
           "  net CHECK TARGET          ping, trace, dns NAME [TYPE] [@SERVER], port HOST\n"
           "                            PORT..., http URL (TARGET may be a host's note;\n"
           "                            --note NOTE keeps the answer there)\n"
@@ -1540,6 +1546,9 @@ static int cmd_config(const Ctx *c)
         { "link_style", s->markdown_links ? "markdown" : "wiki" },
         { "ssh_folder", s->ssh_folder },
         { "evidence_folder", s->evidence_folder },
+        { "engagement", s->engagement[0] ? s->engagement : "(not an engagement)" },
+        { "credentials", s->credentials[0] ? s->credentials : "(none set)" },
+        { "age_identity", s->age_identity[0] ? s->age_identity : "(default)" },
         { "ssh_command", s->ssh_command },
         { "ssh_record", s->ssh_record ? "on" : "off" },
         { "ssh_side", s->ssh_left ? "left" : "right" },
@@ -2544,6 +2553,7 @@ static const struct {
     { "certs", cmd_certs },
     { "scan", cmd_scan },         { "capture", cmd_capture },
     { "nmap", cmd_nmap },         { "jobs", cmd_jobs },
+    { "engagement", cmd_engagement }, { "loot", cmd_loot },
     { "net", cmd_net },           { "snapshot", cmd_snapshot },
     { "snapshots", cmd_snapshots }, { "snapshot-diff", cmd_snapshot_diff },
     { "log", cmd_log },           { "ticket", cmd_ticket },
@@ -3210,7 +3220,8 @@ int main(int argc, char **argv)
         if (npos >= 2 && (!strcmp(pos[0], "ssh") || !strcmp(pos[0], "connect")))
             opts_done = 1;                  /* after the host: ssh's own options */
         if (npos >= 1 && (!strcmp(pos[0], "capture") || !strcmp(pos[0], "net") ||
-                          !strcmp(pos[0], "nmap")))
+                          !strcmp(pos[0], "nmap") || !strcmp(pos[0], "engagement") ||
+                          !strcmp(pos[0], "loot")))
             opts_done = 1;                  /* (they read their own options) */
         if (opts_done || a[0] != '-' || !a[1]) {
             pos[npos++] = argv[i];

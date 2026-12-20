@@ -181,6 +181,9 @@ static int set_key(Settings *s, const char *k, const char *v)
         { "new_note_folder",   s->new_folder,        sizeof s->new_folder, 1 },
         { "ssh_folder",        s->ssh_folder,        sizeof s->ssh_folder, 1 },
         { "evidence_folder",   s->evidence_folder,   sizeof s->evidence_folder, 1 },
+        { "engagement",        s->engagement,        sizeof s->engagement, 0 },
+        { "credentials",       s->credentials,       sizeof s->credentials, 0 },
+        { "age_identity",      s->age_identity,      sizeof s->age_identity, 0 },
         { "ssh_command",       s->ssh_command,       sizeof s->ssh_command, 0 },
         { "telnet_command",    s->telnet_command,    sizeof s->telnet_command, 0 },
         { "serial_command",    s->serial_command,    sizeof s->serial_command, 0 },
@@ -600,8 +603,15 @@ int settings_load(Settings *s, char *err, size_t errlen)
 
 int settings_finish(Settings *s, const char *root, char *err, size_t errlen)
 {
-    if (root)
+    if (root) {
         settings_read_obsidian(s, root);
+        char vpath[1024];
+        snprintf(vpath, sizeof vpath, "%s/.cnotes/config", root);
+        struct stat vst;
+        if (stat(vpath, &vst) == 0 &&
+            read_settings_file(s, vpath, 1, NULL, 0, err, errlen) < 0)
+            return -1;
+    }
     return settings_apply_policy(s, err, errlen);
 }
 

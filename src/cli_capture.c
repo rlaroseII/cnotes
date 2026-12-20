@@ -14,6 +14,7 @@
  */
 #define _XOPEN_SOURCE 700
 #include "attach.h"
+#include "evidence.h"
 #include "cli.h"
 #include "clip.h"
 #include "hosts.h"
@@ -125,13 +126,13 @@ int cmd_capture(const Ctx *c, const Vault *v)
             if (!(filter = value(c, &i, a)))
                 return 2;
         } else if (!strcmp(a, "--count") || !strcmp(a, "-c")) {
-            if ((count = number(value(c, &i, a), 1, 1000000)) < 0) {
-                fprintf(stderr, "cnotes: --count is 1 to 1000000 packets\n");
+            if ((count = number(value(c, &i, a), 0, 1000000)) < 0) {
+                fprintf(stderr, "cnotes: --count is 0 (until Ctrl-C) to 1000000 packets\n");
                 return 2;
             }
         } else if (!strcmp(a, "--seconds")) {
-            if ((seconds = number(value(c, &i, a), 1, 86400)) < 0) {
-                fprintf(stderr, "cnotes: --seconds is 1 to 86400\n");
+            if ((seconds = number(value(c, &i, a), 0, 86400)) < 0) {
+                fprintf(stderr, "cnotes: --seconds is 0 (until Ctrl-C) to 86400\n");
                 return 2;
             }
         } else if (!strcmp(a, "--sudo")) {
@@ -246,7 +247,9 @@ int cmd_capture(const Ctx *c, const Vault *v)
         printf("would run:");
         for (size_t i = 0; i < cmd.len; i++)
             printf(" %s", cmd.items[i]);
-        printf("\nfor at most %d packets or %d s, and keep it in %s\n", count, seconds, rel);
+        printf("\n%s%s, and keep it in %s\n",
+               count ? "for a count of packets" : "until Ctrl-C",
+               seconds ? " or a time limit" : "", rel);
         sv_free(&cmd);
         return 0;
     }
@@ -304,7 +307,8 @@ int cmd_capture(const Ctx *c, const Vault *v)
         close(fds[1]);
         if (pid > 0) {
             started = 1;
-            alarm((unsigned)seconds + (host ? 15 : 1));     /* (the far side stops itself) */
+            if (seconds > 0)
+                alarm((unsigned)seconds + (host ? 15 : 1));     /* (the far side stops itself) */
             int signalled = 0;
             char chunk[65536];
             for (;;) {
@@ -379,7 +383,10 @@ int cmd_capture(const Ctx *c, const Vault *v)
 
     char folder[1024], name[200], put_rel[1024];
     int copied = 0;
-    attach_folder(c->set, rel, folder, sizeof folder);
+    if (c->set->engagement[0])
+        ev_dir(c->set, "capture", folder, sizeof folder);   /* an engagement: kept as evidence */
+    else
+        attach_folder(c->set, rel, folder, sizeof folder);
     capture_name((long long)cn_now(), host ? host : "", name, sizeof name);
     if (attach_put(v, folder, name, tmp, NULL, 0, 0, put_rel, sizeof put_rel, &copied, err,
                    sizeof err) != 0) {
@@ -404,9 +411,17 @@ int cmd_capture(const Ctx *c, const Vault *v)
              host ? host : "this computer", iface[0] ? iface : "any", filter[0] ? ", " : "",
              filter);
     int rc = add_section(c->root, rel, heading, body.s, head.s);
-    if (rc == 0)
+    if (rc == 0) {
         printf("kept %s (%ld packets, %zu bytes) in %s, with what it holds\n", put_rel, packets,
                bytes, rel);
+        char sha[65] = "", *kept = ops_note_path(c->root, put_rel);
+        ev_sha256_file(kept, sha);
+        free(kept);
+        char logcmd[900];
+        snprintf(logcmd, sizeof logcmd, "capture %.80s%s%.64s -> %.600s", host ? host : "here",
+                 iface[0] ? " -i " : "", iface[0] ? iface : "", put_rel);
+        ev_log(c->root, logcmd, 0, -1, sha);
+    }
     buf_free(&body);
     buf_free(&sum);
     buf_free(&head);
@@ -506,6 +521,9 @@ int cmd_net(const Ctx *c, const Vault *v)
             if (ni < 0 || add_section(c->root, v->notes[ni].rel, heading, NULL, all.s) != 0)
                 rc = 1;
         }
+        char lc[200];
+        snprintf(lc, sizeof lc, "net port %.120s", words.items[0]);
+        ev_log(c->root, lc, rc, -1, "");
         buf_free(&all);
         sv_free(&words);
         return rc;
@@ -562,6 +580,11 @@ int cmd_net(const Ctx *c, const Vault *v)
         code = WIFEXITED(st) ? WEXITSTATUS(st) : 1;
     }
     int rc = code == 0 ? 0 : 1;
+    {
+        char lc[220];
+        snprintf(lc, sizeof lc, "net %s %.120s", nettool_name(kind), words.len ? words.items[0] : "");
+        ev_log(c->root, lc, code, -1, "");
+    }
     if (ni >= 0) {
         char when[40], heading[400];
         when_now(when, sizeof when);

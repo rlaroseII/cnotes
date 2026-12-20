@@ -159,6 +159,8 @@ void logclean_end(LogClean *c, Buf *out);                            /* the rest
 int hosts_run(char *const argv[], Buf *out);
 /* hosts_run that also collects what the program writes to stderr. */
 int hosts_run_all(char *const argv[], Buf *out);
+/* hosts_run with `data` on the child's standard input (small data only). */
+int hosts_run_in(char *const argv[], const char *data, size_t n, Buf *out);
 
 /* Quotes `s` for sh: 'it'\''s'. */
 void hosts_shell_quote(Buf *b, const char *s);

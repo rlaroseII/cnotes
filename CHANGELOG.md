@@ -5,6 +5,25 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 ## [Unreleased]
 
 ### Added
+- **Engagements.** `cnotes engagement new NAME` makes a vault for one job:
+  scope, rules of engagement, a loot index, folders for hosts, findings and
+  evidence, and `.cnotes/config` (read from any vault now) naming it and its
+  credential store; `cnotes engagement` reports where it stands. Every tool
+  cnotes runs appends a UTC line to the activity log (`log.md`): time,
+  source address and interface, command, exit, duration and the SHA-256 of
+  its file. A capture in an engagement is kept in `evidence/capture/`.
+- **Loot store.** `cnotes loot add|show|rm` keeps credentials and hashes
+  verbatim in an age file encrypted to your identity (`age_identity`, made
+  on first use), never in the vault: `credentials = local:PATH`, or
+  `host:NOTE` for a host you control (fetched and pushed over its ssh
+  session). Where it lives is printed every time; values never reach the
+  log; `--stdin` keeps them off the command line; `show` puts one on the
+  clipboard for 30 seconds.
+- **Imports.** `cnotes import masscan|rustscan|naabu` (into the services
+  table through nmap's importer) and `nuclei|httpx|ffuf|feroxbuster|
+  gobuster|testssl|nessus|burp|nikto` (a marked section per host), each
+  file kept in `evidence/TOOL/` and logged with its SHA-256.
+- `cnotes capture --count 0` and `--seconds 0` capture until `Ctrl-C`.
 - **nmap, kept whole.** `:nmap` (and `cnotes nmap [PROFILE] TARGET... [--
   NMAP ARGS]`) runs nmap with `-oA` into `evidence/nmap/` and passes
   everything after `--` through untouched; a target may be a host's note, a
@@ -120,6 +139,8 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - The man page documents `cnotes sync`, `sync = on` and `CNOTES_SYNC_HOST`.
 
 ### Changed
+- `cnotes import nmap` counts a host with open ports and no `<status>`
+  (masscan's XML) as up.
 - `cnotes import nmap` reads every fact in nmap's XML (it kept only open
   port numbers, without their protocol, and named hosts by their first DNS
   label, merging different hosts), takes several files, keeps them in the

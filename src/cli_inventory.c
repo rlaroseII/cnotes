@@ -7,6 +7,7 @@
 #include "clip.h"
 #include "hosts.h"
 #include "inventory.h"
+#include "evidence.h"
 #include "json.h"
 #include "netcalc.h"
 #include "ops.h"
@@ -132,10 +133,17 @@ int cmd_import(const Ctx *c, const Vault *v)
     int kind = c->argc >= 1 ? inv_import_kind(c->argv[0]) : -1;
     if (kind == IMPORT_NMAP && c->argc >= 2)     /* every fact, notes by address (cli_nmap.c) */
         return cmd_import_nmap(c, v, c->argc - 1, c->argv + 1);
+    static const char *const TOOLS[] = { "masscan", "rustscan", "naabu", "nuclei", "httpx",
+        "ffuf", "feroxbuster", "gobuster", "testssl", "nessus", "burp", "nikto", NULL };
+    if (c->argc >= 2)
+        for (size_t t = 0; TOOLS[t]; t++)
+            if (!strcmp(c->argv[0], TOOLS[t]))
+                return cmd_import_tool(c, v, TOOLS[t], c->argc - 1, c->argv + 1);
     if (kind < 0 || c->argc > 2 || (kind != IMPORT_SSH_CONFIG && c->argc != 2)) {
         fprintf(stderr, "usage: cnotes import ssh-config [FILE]\n"
                         "       cnotes import csv|ansible FILE\n"
-                        "       cnotes import nmap FILE.xml...\n"
+                        "       cnotes import nmap|masscan|rustscan|naabu FILE...  (into the services)\n"
+                        "       cnotes import nuclei|httpx|ffuf|testssl|nessus|burp|nikto FILE...\n"
                         "       cnotes import schema HOST\n"
                         "  (FILE - reads standard input)\n");
         return 2;
@@ -1441,6 +1449,11 @@ int cmd_scan(const Ctx *c, const Vault *v)
     }
     inv_import_free(&set);
     free(hs);
+    if (!c->json) {
+        char logcmd[200];
+        snprintf(logcmd, sizeof logcmd, "scan %.100s", c->argv[0]);
+        ev_log(c->root, logcmd, 0, -1, "");
+    }
     return failed ? 1 : 0;
 }
 

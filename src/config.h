@@ -74,6 +74,9 @@ typedef struct {
     char snapshot_profiles[2048];   /* cnotes snapshot: "name: command", one per line */
     char nmap_profiles[2048];       /* cnotes nmap: "name: nmap arguments", one per line */
     char evidence_folder[256];      /* where tools' output files are kept (evidence) */
+    char engagement[120];           /* set in an engagement vault: its name (marks the vault) */
+    char credentials[300];          /* where loot is kept: local:PATH (age file) or host:NOTE */
+    char age_identity[512];         /* the age identity file for the loot store (age -i) */
     int  backup_redact;          /* hide secrets in kept configurations */
     int  host_status;            /* S checks, every minute, which hosts answer */
     int  local_run;              /* ! with no session runs a note's commands here */

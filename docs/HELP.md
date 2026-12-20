@@ -940,6 +940,76 @@ given, it checks that host. `Ctrl-C` stops one; `Enter` comes back.
 ### cmd: who answers on a network, on which ports
     cnotes scan 10.20.0.0/24 --names
 
+## Engagements and loot
+guide: 15 Notes while you SSH
+also: engagement, engagements, pentest, penetration test, red team, loot, credentials, creds, passwords, hashes, scope, evidence, activity log, age, encrypt
+
+An **engagement** is a vault for one job: `cnotes engagement new NAME` makes
+it with scope, rules of engagement, an activity log, and folders for hosts,
+findings and evidence. Every tool cnotes runs writes one UTC line to the
+log (`log.md`): when, from which address, the command, its exit, how long,
+and the SHA-256 of the file it produced. Credentials and hashes are kept in
+an **encrypted loot store** (age), never in the vault; where it lives is
+always said.
+
+### cmd: a new engagement in this folder
+    cnotes engagement new acme-2027-01
+
+### cmd: where this engagement stands (name, credentials, counts, scope)
+    cnotes engagement
+
+### cmd: store a credential (encrypted; the value is not logged)
+    cnotes loot add admin --where "10.0.0.5 SMB" --type "NTLM hash" --value aad3b435:8846...
+
+### cmd: store one without it showing on the command line
+    cnotes loot add svc_sql --where "10.0.0.9 MSSQL" --stdin
+
+### cmd: the stored credentials, values hidden
+    cnotes loot
+
+### cmd: put one on the clipboard for 30 seconds
+    cnotes loot show admin
+
+### conf: keep the loot store on a host you control, not in the vault
+    credentials = host:vault-server
+
+### conf: your age identity (made on first use if missing)
+    age_identity = ~/.config/cnotes/age-identity.txt
+
+## Importing scans
+guide: 15 Notes while you SSH
+also: importing, masscan, rustscan, naabu, nuclei, httpx, ffuf, feroxbuster, gobuster, testssl, nessus, burp, nikto, scanners
+
+cnotes files other tools' output into the host notes, by address, with the
+raw file kept in `evidence/` and a line in the activity log. Port scanners
+go into the services table (the same as nmap); vulnerability and web tools
+get their own section in the host note, replaced on a re-import and never
+touching your own notes.
+
+### cmd: open ports from a fast scanner, into the services table
+    cnotes import masscan scan.xml
+
+### cmd: naabu's JSON (ip/port lines), into the services
+    cnotes import naabu naabu.json
+
+### cmd: nuclei findings (one JSON per line)
+    cnotes import nuclei nuclei.jsonl
+
+### cmd: httpx (titles, tech, status) into a Web section
+    cnotes import httpx httpx.jsonl
+
+### cmd: content discovery into a Content table
+    cnotes import ffuf ffuf.json
+
+### cmd: a Nessus export, its findings by host
+    cnotes import nessus scan.nessus
+
+### cmd: testssl.sh, the TLS problems
+    cnotes import testssl testssl.json
+
+### cmd: a Burp issues export
+    cnotes import burp issues.xml
+
 ## Subnet and scan
 guide: 15 Notes while you SSH
 also: subnet, scan, cidr, network, ip, ipv6, mask
@@ -973,7 +1043,7 @@ answers. Only sweep networks you look after.
 
 ## nmap
 guide: 15 Notes while you SSH
-also: nmap, port scan, portscan, scanning, recon, reconnaissance, services, version scan, nse, nse scripts, pentest, penetration test, jobs, setcap
+also: nmap, port scan, portscan, scanning, recon, reconnaissance, services, version scan, nse, nse scripts, jobs, setcap
 
 `:nmap` runs nmap as you would, and keeps all of it: `-oA` into
 `evidence/nmap/` (the `.xml`, `.nmap` and `.gnmap`), and every host that

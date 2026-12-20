@@ -131,6 +131,8 @@ _cnotes() {
     'capture:packets with tcpdump, here or on a host over ssh, kept in a note'
     'nmap:a scan, kept whole, each host into its note'
     'jobs:background scans: progress, log, stop'
+    'engagement:make or report an engagement vault'
+    'loot:credentials and hashes, kept encrypted'
     'net:ping, trace, dns, port or http, the answer kept with --note'
     'dump:everything, for debugging'
   )
@@ -206,7 +208,7 @@ _cnotes() {
           _arguments $common '--folder[under the hosts folder]:folder: ' \
             '--update[add to notes that are there]' '--replace[change what differs too]' \
             '--dry-run[show what would change]' \
-            '1:kind:(ssh-config csv ansible nmap schema)' '2:file or database:_files' ;;
+            '1:kind:(ssh-config csv ansible nmap masscan rustscan naabu nuclei httpx ffuf feroxbuster gobuster testssl nessus burp nikto schema)' '2:file or database:_files' ;;
         change)
           _arguments $common '--close[keep them again, what changed into the note]' \
             '--title[the change'"'"'s title]:title: ' '1:change id: ' '*:hosts:_cnotes_hosts' ;;

@@ -1561,6 +1561,54 @@ open raw sockets. Without any of these, the built-in `top` and `full`
 become connect scans (`-sT`), and cnotes says so. Under WSL, raw scans and
 ARP see WSL's own network unless `networkingMode=mirrored` is set.
 
+### Engagements, the activity log and loot
+
+```sh
+cnotes engagement new acme-2027-01        # a vault for one job
+cd acme-2027-01 && cnotes engagement      # name, credentials, counts, scope
+cnotes loot add admin --where "10.0.0.5 SMB" --type "NTLM hash" --stdin
+cnotes loot                               # values hidden
+cnotes loot show admin                    # on the clipboard for 30 seconds
+```
+
+An engagement is a vault with `scope.md`, `roe.md`, `loot.md`, folders for
+`hosts/`, `findings/` and `evidence/`, and a `.cnotes/config` that names it
+and its credential store. Every tool cnotes runs in it (nmap, the imports,
+captures, checks, sweeps) appends one line to `log.md`, in UTC: the time,
+the source address and interface, the command, its exit, how long it took,
+and the SHA-256 of the file it produced. A capture in an engagement is kept
+in `evidence/capture/`.
+
+Credentials and hashes never go in the vault. `cnotes loot` keeps them in an
+age file encrypted to your identity (`age_identity`, made on first use):
+`credentials = local:loot.age` in the engagement, or `credentials =
+host:vault-server` to keep the file on a host you control, fetched and
+pushed back over that host's ssh session. Where they are kept is printed
+every time. A value never reaches the activity log, and `--stdin` keeps it
+off the command line.
+
+### Importing other tools' output
+
+```sh
+cnotes import masscan scan.xml            # port scanners: into the services table
+cnotes import naabu naabu.json
+cnotes import nuclei nuclei.jsonl         # findings and web: a section per host
+cnotes import httpx httpx.jsonl
+cnotes import ffuf ffuf.json
+cnotes import testssl testssl.json
+cnotes import nessus scan.nessus
+cnotes import burp issues.xml
+cnotes import nikto nikto.json
+```
+
+Each file is kept in `evidence/TOOL/` and logged with its SHA-256, and each
+host is filed by address into its note (made if missing). masscan, rustscan
+and naabu go through nmap's importer, so their ports join the same services
+table and the same "what changed" lines. nuclei, httpx, ffuf (and
+feroxbuster, gobuster), testssl, Nessus, Burp and nikto each get their own
+section in the host note, between cnotes's markers: a re-import replaces it
+and nothing you wrote is touched.
+
 ### Snapshots of any command
 
 ```markdown
@@ -2063,6 +2111,8 @@ what you expected, and what happened.
 | `cnotes scan 10.0.0.0/24` | who answers, on which ports (`--add` host notes) |
 | `:ping`, `:trace`, `:dns`, `:port`, `:http` | a quick check, its answer kept in the note (`cnotes net ...` from a shell) |
 | `:capture` | packets with tcpdump, here or on a host's note's host; the `.pcap` and what it holds into the note; `V` reads it |
+| `cnotes engagement new NAME` | a vault for one job, with an activity log; `cnotes loot` keeps credentials encrypted |
+| `cnotes import nuclei FILE` | other tools' output (masscan, naabu, nuclei, httpx, ffuf, testssl, Nessus, Burp, nikto) into host notes |
 | `:nmap [PROFILE] TARGET` | nmap, its files kept in `evidence/nmap/`, each host into its note with what changed; `--bg`, `:jobs` |
 | `cnotes snapshot`, `cnotes certs` | keep any command's output when it changes; certificates about to end |
 | `:runbook` | step through a note's ```` ```sh ```` blocks, the run recorded |

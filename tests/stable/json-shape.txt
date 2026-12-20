@@ -76,6 +76,7 @@ tasks: [].status string
 tasks: [].text string
 tasks: [].when string
 config: . object
+config: .age_identity string
 config: .attachment_folder string
 config: .auto_reload string
 config: .backup_profile array
@@ -83,12 +84,14 @@ config: .backup_redact string
 config: .change_folder string
 config: .clipboard string
 config: .config_file string
+config: .credentials string
 config: .daily_folder string
 config: .daily_format string
 config: .daily_template string
 config: .date_format string
 config: .delete_mode string
 config: .editor string
+config: .engagement string
 config: .evidence_folder string
 config: .exclude array
 config: .host_status string

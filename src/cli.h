@@ -129,8 +129,13 @@ int cmd_subnet(int argc, char **argv, int json, int split);
 int cmd_capture(const Ctx *c, const Vault *v);
 int cmd_nmap(const Ctx *c, const Vault *v);
 int cmd_jobs(const Ctx *c, const Vault *v);
+int cmd_engagement(const Ctx *c, const Vault *v);
+int cmd_loot(const Ctx *c, const Vault *v);
 /* nmap's XML files into host notes (cnotes import nmap FILE...). */
 int cmd_import_nmap(const Ctx *c, const Vault *v, int nfiles, char **files);
+/* Other tools' output into host notes by address (masscan, naabu, nuclei,
+ * httpx, ffuf, testssl, nessus, burp, nikto, ...). */
+int cmd_import_tool(const Ctx *c, const Vault *v, const char *tool, int nfiles, char **files);
 /* Is `name` an nmap profile (built in, or nmap_profile in the settings)? */
 int nmap_is_profile(const Settings *s, const char *name);
 int cmd_net(const Ctx *c, const Vault *v);

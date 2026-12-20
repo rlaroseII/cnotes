@@ -414,7 +414,13 @@ or
 XML files, kept in the evidence folder; each host that was up into its
 note by address, as
 .B cnotes nmap
-does). A file of
+does),
+.BR masscan ", " rustscan " or " naabu
+(other port scanners, into the services table the same way),
+.BR nuclei ", " httpx ", " ffuf ", " feroxbuster ", " gobuster ", "
+.BR testssl ", " nessus ", " burp " or " nikto
+(findings and web results, each as its own section in the host note, by
+address, kept in the evidence folder and logged). A file of
 .B \-
 is read from standard input. A warranty date adds a task due a month
 before it. Notes that exist are left alone, unless
@@ -1272,6 +1278,23 @@ may be given more than once.
 .B evidence_folder
 Where tools' output files are kept (evidence): nmap's in
 .IR evidence/nmap .
+.TP
+.B engagement
+Set in an engagement vault's
+.IR .cnotes/config :
+its name. It marks the vault as an engagement.
+.TP
+.B credentials
+Where the loot store is kept:
+.B local:\fIpath\fP
+(an age file) or
+.B host:\fInote\fP
+(on a host you control).
+.TP
+.B age_identity
+The age identity file for the loot store (default
+.IR ~/.config/cnotes/age-identity.txt ,
+made on first use).
 .TP
 .B local_run
 With no session open,

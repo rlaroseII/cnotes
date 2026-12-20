@@ -28,6 +28,7 @@
 #include "hosts.h"
 #include "inventory.h"
 #include "nmapxml.h"
+#include "evidence.h"
 #include "ops.h"
 
 #include <dirent.h>
@@ -231,13 +232,6 @@ static void stamp_now(char *out, size_t n)
     struct tm tmv;
     localtime_r(&now, &tmv);
     strftime(out, n, "%Y%m%d-%H%M%S", &tmv);
-}
-
-/* The evidence folder for a tool, vault-relative: "evidence/nmap". */
-static void evidence_dir(const Settings *s, const char *tool, char *out, size_t n)
-{
-    const char *ev = s->evidence_folder[0] ? s->evidence_folder : "evidence";
-    snprintf(out, n, "%s/%s", ev, tool);
 }
 
 static char *abs_path(const char *root, const char *rel)
@@ -758,6 +752,20 @@ typedef struct {
 
 /* --- importing scans ------------------------------------------------------ */
 
+/* nmap says state="up"; masscan and some tools omit <status> but list open
+ * ports. Either counts as up. */
+static int host_is_up(const NmHost *h)
+{
+    if (!strcmp(h->state, "up"))
+        return 1;
+    if (h->state[0])
+        return 0;
+    for (size_t k = 0; k < h->nports; k++)
+        if (!strcmp(h->ports[k].state, "open"))
+            return 1;
+    return 0;
+}
+
 /* Every host up in the new scans `rels` (vault-relative XML) into its note.
  * Prints a line per host; 0, or 1 if anything failed. */
 static int import_scans(const Ctx *c, const Vault *v, const StrVec *rels, const char *folder)
@@ -776,7 +784,7 @@ static int import_scans(const Ctx *c, const Vault *v, const StrVec *rels, const 
         const NmRun *run = &sc->run;
         int up = 0;
         for (size_t i = 0; i < run->nhosts; i++)
-            up += !strcmp(run->hosts[i].state, "up");
+            up += host_is_up(&run->hosts[i]);
         printf("%s: %d host%s up%s%s%s\n", rels->items[r], up, up == 1 ? "" : "s",
                run->summary[0] ? " (" : "", run->summary, run->summary[0] ? ")" : "");
         if (!run->complete)
@@ -786,7 +794,7 @@ static int import_scans(const Ctx *c, const Vault *v, const StrVec *rels, const 
         for (size_t i = 0; i < run->nhosts; i++) {
             const NmHost *h = &run->hosts[i];
             const char *addr = nm_addr(h);
-            if (strcmp(h->state, "up") != 0 || !addr[0] || (!h->ipv4[0] && !h->ipv6[0]))
+            if (!host_is_up(h) || !addr[0] || (!h->ipv4[0] && !h->ipv6[0]))
                 continue;
             /* the note: one this command made, else found, else made now */
             char rel[1024] = "";
@@ -971,7 +979,7 @@ static int keep_file(const Ctx *c, const char *given, char *rel, size_t rn)
     }
     free(vroot);
     char dir[600];
-    evidence_dir(c->set, "nmap", dir, sizeof dir);
+    ev_dir(c->set, "nmap", dir, sizeof dir);
     const char *b = strrchr(real, '/');
     b = b ? b + 1 : real;
     char base[300];
@@ -1131,64 +1139,6 @@ static char *jobs_dir(const char *root)
     return cn_state_path(root, "jobs");
 }
 
-static void job_write(const char *root, const char *id, const char *fields)
-{
-    char *dir = jobs_dir(root);
-    if (!dir)
-        return;
-    Buf p = {0};
-    buf_adds(&p, dir);
-    buf_adds(&p, "/");
-    buf_adds(&p, id);
-    buf_adds(&p, ".job");
-    cn_mkdir_parents(p.s);
-    char *old = read_file(p.s);
-    Buf all = {0};
-    buf_adds(&all, old ? old : "");
-    buf_adds(&all, fields);
-    write_file_atomic(p.s, all.s, all.len);
-    free(old);
-    buf_free(&all);
-    buf_free(&p);
-    free(dir);
-}
-
-static void job_field(const char *text, const char *key, char *out, size_t n)
-{
-    out[0] = '\0';
-    size_t kl = strlen(key);
-    for (const char *p = text; p && *p;) {     /* the last one wins */
-        const char *e = strchr(p, '\n');
-        size_t len = e ? (size_t)(e - p) : strlen(p);
-        if (len > kl && !strncmp(p, key, kl) && p[kl] == '=')
-            snprintf(out, n, "%.*s", (int)(len - kl - 1), p + kl + 1);
-        p = e ? e + 1 : NULL;
-    }
-}
-
-/* nmap's last "About 42.10% done; ETC: 15:30 (0:12:03 remaining)" in a log. */
-static void progress_of(const char *log, char *out, size_t n)
-{
-    out[0] = '\0';
-    char *t = log ? read_file(log) : NULL;
-    if (!t)
-        return;
-    const char *best = NULL;
-    for (const char *p = t; (p = strstr(p, "% done")); p++)
-        best = p;
-    if (best) {
-        const char *s = best;
-        while (s > t && s[-1] != '\n')
-            s--;
-        const char *e = strchr(best, '\n');
-        const char *about = strstr(s, "About ");
-        if (about && about < best)
-            s = about;
-        snprintf(out, n, "%.*s", (int)((e ? e : best + strlen(best)) - s), s);
-    }
-    free(t);
-}
-
 int cmd_jobs(const Ctx *c, const Vault *v)
 {
     (void)v;
@@ -1217,8 +1167,8 @@ int cmd_jobs(const Ctx *c, const Vault *v)
             return 1;
         }
         char log[1100], pid[24];
-        job_field(t, "log", log, sizeof log);
-        job_field(t, "pid", pid, sizeof pid);
+        ev_job_field(t, "log", log, sizeof log);
+        ev_job_field(t, "pid", pid, sizeof pid);
         free(t);
         if (!strcmp(sub, "log")) {
             char *abs = abs_path(c->root, log);
@@ -1280,11 +1230,11 @@ int cmd_jobs(const Ctx *c, const Vault *v)
         buf_adds(&p, ".job");
         char *t = read_file(p.s);
         char pid[24], state[200], cmd[1200], log[1100], started[40];
-        job_field(t, "pid", pid, sizeof pid);
-        job_field(t, "state", state, sizeof state);
-        job_field(t, "cmd", cmd, sizeof cmd);
-        job_field(t, "log", log, sizeof log);
-        job_field(t, "started", started, sizeof started);
+        ev_job_field(t, "pid", pid, sizeof pid);
+        ev_job_field(t, "state", state, sizeof state);
+        ev_job_field(t, "cmd", cmd, sizeof cmd);
+        ev_job_field(t, "log", log, sizeof log);
+        ev_job_field(t, "started", started, sizeof started);
         int pn = atoi(pid);
         int alive = pn > 1 && kill(pn, 0) == 0 && !strncmp(state, "running", 7);
         if (!alive && !strncmp(state, "running", 7))
@@ -1298,7 +1248,7 @@ int cmd_jobs(const Ctx *c, const Vault *v)
             char prog[300] = "";
             if (alive) {
                 char *abs = abs_path(c->root, log);
-                progress_of(abs, prog, sizeof prog);
+                ev_progress(abs, prog, sizeof prog);
                 free(abs);
             }
             printf("%s  %s%s%s\n    started %s; %s\n    log %s\n", names.items[i], state,
@@ -1587,7 +1537,7 @@ int cmd_nmap(const Ctx *c, const Vault *v)
     }
     /* files */
     char dir[600], stamp[40], base[800];
-    evidence_dir(s, "nmap", dir, sizeof dir);
+    ev_dir(s, "nmap", dir, sizeof dir);
     stamp_now(stamp, sizeof stamp);
     if (label && !label_ok(label)) {
         fprintf(stderr, "cnotes: --label is letters, digits, - _ . (at most 60)\n");
@@ -1740,7 +1690,8 @@ int cmd_nmap(const Ctx *c, const Vault *v)
         nm_when((long)cn_now(), started, sizeof started);
         snprintf(fields, sizeof fields, "pid=%d\nstarted=%s\ncmd=%.1200s\nlog=%.1000s\nstate=running\n",
                  (int)pid, started, shown.s, logrel);
-        job_write(c->root, idname, fields);
+        ev_job_write(c->root, idname, fields);
+        ev_log(c->root, shown.s, 0, -1, "");    /* the run; its exit is in the job */
         printf("started %s in the background (pid %d)\n  cnotes jobs        its progress\n"
                "  cnotes jobs log %s\n  cnotes jobs stop %s   (what it found so far is kept)\n",
                idname, (int)pid, idname, idname);
@@ -1750,13 +1701,14 @@ int cmd_nmap(const Ctx *c, const Vault *v)
     if (job) {
         char fields[200];
         snprintf(fields, sizeof fields, "pid=%d\n", (int)getpid());
-        job_write(c->root, job, fields);
+        ev_job_write(c->root, job, fields);
     }
     fprintf(stderr, "-- %s\n", shown.s);
     if (in_wsl())
         fprintf(stderr, "   (WSL: raw scans and ARP see WSL's own network unless "
                 "networkingMode=mirrored is set in .wslconfig)\n");
     sv_push(&argv, NULL);
+    time_t t_start = cn_now();
     int code = run_fg(argv.items, -1);
     argv.len--;
     char xmlrel[1100];
@@ -1774,7 +1726,7 @@ int cmd_nmap(const Ctx *c, const Vault *v)
         if (job) {
             char f[80];
             snprintf(f, sizeof f, "state=failed (exit %d)\n", code);
-            job_write(c->root, job, f);
+            ev_job_write(c->root, job, f);
         }
         free(xmlabs);
         rc = 1;
@@ -1782,12 +1734,15 @@ int cmd_nmap(const Ctx *c, const Vault *v)
     }
     if (code != 0)
         fprintf(stderr, "cnotes: nmap stopped (exit %d); what it found is kept\n", code);
+    char sha[65] = "";
+    ev_sha256_file(xmlabs, sha);
+    ev_log(c->root, shown.s, code, (long)(cn_now() - t_start), sha);
     char **one = (char *[]){ xmlabs };
     rc = cmd_import_nmap(c, v, 1, one);
     if (job) {
         char f[80];
         snprintf(f, sizeof f, "state=done (exit %d)\n", code);
-        job_write(c->root, job, f);
+        ev_job_write(c->root, job, f);
     }
     free(xmlabs);
 out:
