@@ -971,6 +971,63 @@ answers. Only sweep networks you look after.
 ### cmd: a host note for each that answers
     cnotes scan 10.20.0.0/24 --add --folder site2
 
+## nmap
+guide: 15 Notes while you SSH
+also: nmap, port scan, portscan, scanning, recon, reconnaissance, services, version scan, nse, nse scripts, pentest, penetration test, jobs, setcap
+
+`:nmap` runs nmap as you would, and keeps all of it: `-oA` into
+`evidence/nmap/` (the `.xml`, `.nmap` and `.gnmap`), and every host that
+answered into its note, found by address: the services table with
+versions and reasons, each port's NSE output and CPEs, the OS guess,
+names, MAC and traceroute, and a line per scan saying what it changed.
+A port newly open adds a task to review it. Everything after `--` goes to
+nmap as it is. On a host's note with no target, it scans that host.
+
+### cmd: the 1000 most common TCP ports on a network
+    :nmap top 10.0.0.0/24
+
+### cmd: this host (on its note): versions and default scripts on the ports already found
+    :nmap svc
+
+### cmd: every TCP port, in the background; Ctrl-C need not wait for it
+    cnotes nmap full 10.0.0.0/16 --bg
+
+### cmd: background scans: progress, log, stop (what it found is kept)
+    :jobs
+
+### cmd: a background scan's output so far, and stopping it
+    cnotes jobs log full-20270114-150211
+
+### cmd: your own arguments, untouched: the hosts tagged #dmz
+    cnotes nmap #dmz -- -sS -p- -T4 --min-rate 2000 --open
+
+### cmd: UDP, with sudo
+    cnotes nmap udp 10.0.0.5 --sudo
+
+### cmd: the vuln scripts on a folder of host notes
+    cnotes nmap vuln dmz
+
+### cmd: a scan cut short: carry on where it stopped
+    cnotes nmap --resume evidence/nmap/full-20270114-150211.gnmap
+
+### cmd: scans made elsewhere (any nmap -oX or -oA), many at once
+    cnotes import nmap scans/*.xml
+
+### cmd: the profiles, and whether nmap has raw sockets here
+    cnotes nmap profiles
+
+### cmd: once: nmap's raw scans (SYN, UDP, OS) without sudo; cnotes adds --privileged
+    sudo setcap cap_net_raw,cap_net_admin,cap_net_bind_service+eip $(command -v nmap)
+
+### conf: a profile of your own
+    nmap_profile = quick: -sS -T4 --top-ports 200 --open
+
+### conf: keep tools' output somewhere else
+    evidence_folder = engagement/evidence
+
+### search: hosts with RDP open
+    [open_ports:3389/tcp]
+
 ## Tables and reports
 guide: 15 Notes while you SSH
 also: table, tables, report, reports, spreadsheet, excel, xlsx, csv

@@ -72,6 +72,8 @@ typedef struct {
     char ssh_redact[2048];       /* more patterns to hide, one per line */
     char backup_profiles[2048];  /* cnotes backup: "name: command", one per line */
     char snapshot_profiles[2048];   /* cnotes snapshot: "name: command", one per line */
+    char nmap_profiles[2048];       /* cnotes nmap: "name: nmap arguments", one per line */
+    char evidence_folder[256];      /* where tools' output files are kept (evidence) */
     int  backup_redact;          /* hide secrets in kept configurations */
     int  host_status;            /* S checks, every minute, which hosts answer */
     int  local_run;              /* ! with no session runs a note's commands here */

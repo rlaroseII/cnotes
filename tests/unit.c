@@ -14,6 +14,7 @@
 #include "help.h"
 #include "attach.h"
 #include "nettools.h"
+#include "nmapxml.h"
 #include "hosts.h"
 #include "inventory.h"
 #include "netcalc.h"
@@ -4146,6 +4147,103 @@ static void test_printout(void)
           printout_range("", &a, &b) < 0, "bad ranges");
 }
 
+static void test_nmapxml(void)
+{
+    static const char x1[] =
+        "<?xml version=\"1.0\"?>\n<!DOCTYPE nmaprun>\n<!-- a <comment> -->\n"
+        "<nmaprun args=\"nmap -sV -oA out 10.0.0.5\" start=\"1000\" version=\"7.94\">\n"
+        "<scaninfo type=\"syn\" protocol=\"tcp\" services=\"1-1000,3389\"/>\n"
+        "<scaninfo type=\"udp\" protocol=\"udp\" services=\"53,161\"/>\n"
+        "<hosthint><status state=\"up\"/><address addr=\"10.0.0.99\" addrtype=\"ipv4\"/></hosthint>\n"
+        "<host starttime=\"1001\"><status state=\"up\" reason=\"arp-response\"/>\n"
+        "<address addr=\"10.0.0.5\" addrtype=\"ipv4\"/><address addr=\"fe80::1\" addrtype=\"ipv6\"/>\n"
+        "<address addr=\"00:11:22:33:44:55\" addrtype=\"mac\" vendor=\"Dell &amp; Co\"/>\n"
+        "<hostnames><hostname name=\"web01.a.com\" type=\"PTR\"/><hostname name=\"web01.a.com\" type=\"user\"/></hostnames>\n"
+        "<ports><extraports state=\"closed\" count=\"997\"><extrareasons reason=\"reset\" count=\"997\" proto=\"tcp\"/></extraports>\n"
+        "<port protocol=\"tcp\" portid=\"22\"><state state=\"open\" reason=\"syn-ack\" reason_ttl=\"63\"/>"
+        "<service name=\"ssh\" product=\"OpenSSH\" version=\"9.6\" extrainfo=\"protocol 2.0\" method=\"probed\" conf=\"10\">"
+        "<cpe>cpe:/a:openbsd:openssh:9.6</cpe></service>"
+        "<script id=\"ssh-hostkey\" output=\"&#xa;  256 aa (ECDSA)&#x1b;[0m&#10;&lt;x&gt;\"><elem>z</elem></script></port>\n"
+        "<port protocol=\"udp\" portid=\"53\"><state state=\"open|filtered\" reason=\"no-response\" reason_ttl=\"0\"/>"
+        "<service name=\"domain\" method=\"table\" conf=\"3\"/></port>\n"
+        "</ports><os><osmatch name=\"Linux 5.X\" accuracy=\"96\"><osclass><cpe>cpe:/o:linux</cpe></osclass></osmatch></os>\n"
+        "<uptime seconds=\"86400\" lastboot=\"Mon\"/><distance value=\"2\"/>\n"
+        "<hostscript><script id=\"smb-os-discovery\" output=\"OS: x\"/></hostscript>\n"
+        "<trace><hop ttl=\"1\" ipaddr=\"10.0.0.1\" rtt=\"0.50\" host=\"gw\"/></trace>\n"
+        "</host>\n<runstats><finished time=\"1009\" summary=\"done\" exit=\"success\"/>"
+        "<hosts up=\"1\" down=\"0\" total=\"1\"/></runstats></nmaprun>\n";
+    NmRun r;
+    char err[200];
+    CHECK(nm_parse(x1, sizeof x1 - 1, &r, err, sizeof err) == 0, "parses (%s)", err);
+    CHECK(r.complete && r.start == 1000 && r.end == 1009 && !strcmp(r.version, "7.94") && r.up == 1,
+          "run facts");
+    CHECK(!strcmp(r.args, "nmap -sV -oA out 10.0.0.5"), "args (%s)", r.args);
+    CHECK(r.nhosts == 1, "the hosthint is not a host (%zu)", r.nhosts);
+    if (r.nhosts == 1) {
+        const NmHost *h = &r.hosts[0];
+        CHECK(!strcmp(h->ipv4, "10.0.0.5") && !strcmp(h->ipv6, "fe80::1") &&
+              !strcmp(h->mac, "00:11:22:33:44:55") && !strcmp(h->vendor, "Dell & Co"), "addresses");
+        CHECK(h->names.len == 1 && !strcmp(h->name_types.items[0], "PTR"), "a name once (%zu)", h->names.len);
+        CHECK(h->nports == 2 && !strcmp(h->ports[0].proto, "tcp") && h->ports[0].portid == 22 &&
+              h->ports[0].ttl == 63 && h->ports[0].conf == 10 && h->ports[0].cpes.len == 1 &&
+              !strcmp(h->ports[1].proto, "udp") && !strcmp(h->ports[1].state, "open|filtered"),
+              "ports with protocols");
+        CHECK(h->ports[0].scripts.len == 1 &&
+              !strcmp(h->ports[0].scripts.items[0].output, "\n  256 aa (ECDSA)[0m\n<x>"),
+              "script output decoded, the escape dropped (%s)",
+              h->ports[0].scripts.len ? h->ports[0].scripts.items[0].output : "");
+        CHECK(h->os.len == 1 && !strcmp(h->os.items[0], "Linux 5.X (96%)"), "OS guess");
+        CHECK(h->uptime == 86400 && h->distance == 2 && h->hops.len == 1 &&
+              !strcmp(h->hops.items[0], "1 10.0.0.1 0.50ms gw"), "uptime, distance, hop (%s)",
+              h->hops.len ? h->hops.items[0] : "");
+        CHECK(h->scripts.len == 1 && !strcmp(h->scripts.items[0].id, "smb-os-discovery"), "host script");
+        CHECK(h->extraports.len == 1 && !strcmp(h->extraports.items[0], "997 closed tcp ports (reset)"),
+              "extraports (%s)", h->extraports.len ? h->extraports.items[0] : "");
+        char v[200];
+        nm_version(&h->ports[0], v, sizeof v);
+        CHECK(!strcmp(v, "OpenSSH 9.6 (protocol 2.0)"), "version (%s)", v);
+    }
+    CHECK(nm_scanned(&r, "tcp", 3389) && nm_scanned(&r, "tcp", 500) && !nm_scanned(&r, "tcp", 1001) &&
+          nm_scanned(&r, "udp", 161) && !nm_scanned(&r, "udp", 22) && !nm_scanned(&r, "sctp", 1),
+          "scanned lists");
+    /* the view across runs */
+    NmView view = {0};
+    nm_view_apply(&view, &r, &r.hosts[0]);
+    Buf open = {0}, spec = {0};
+    nm_view_open(&view, &open);
+    nm_view_open_spec(&view, &spec);
+    CHECK(!strcmp(open.s, "22/tcp") && !strcmp(spec.s, "T:22"), "open (%s, %s)", open.s, spec.s);
+    static const char x2[] =
+        "<nmaprun args=\"nmap -p 22,80\" start=\"2000\"><scaninfo protocol=\"tcp\" services=\"22,80\"/>"
+        "<host><status state=\"up\"/><address addr=\"10.0.0.5\" addrtype=\"ipv4\"/><ports>"
+        "<port protocol=\"tcp\" portid=\"80\"><state state=\"open\" reason=\"syn-ack\"/>"
+        "<service name=\"http\" product=\"nginx\" version=\"1.24\" method=\"probed\"/></port>"
+        "</ports></host>";      /* cut short: no </nmaprun> */
+    NmRun r2;
+    CHECK(nm_parse(x2, sizeof x2 - 1, &r2, err, sizeof err) == 0 && !r2.complete && r2.nhosts == 1,
+          "a run cut short reads as far as it goes");
+    NmView before = {0};
+    nm_view_apply(&before, &r, &r.hosts[0]);
+    nm_view_apply(&view, &r2, &r2.hosts[0]);
+    StrVec ch = {0}, op = {0};
+    nm_view_diff(&before, &view, &ch, &op);
+    CHECK(ch.len == 2 && !strcmp(ch.items[0], "gone 22/tcp ssh (closed)") &&
+          !strcmp(ch.items[1], "new 80/tcp http nginx 1.24") && op.len == 1,
+          "gone and new (%zu: %s / %s)", ch.len, ch.len ? ch.items[0] : "", ch.len > 1 ? ch.items[1] : "");
+    CHECK(nm_view_get(&view, "udp", 53) != NULL, "a port the second run did not scan stays");
+    sv_free(&ch);
+    sv_free(&op);
+    buf_free(&open);
+    buf_free(&spec);
+    nm_view_free(&view);
+    nm_view_free(&before);
+    nm_free(&r2);
+    nm_free(&r);
+    CHECK(nm_parse("<html/>", 7, &r, err, sizeof err) != 0 && strstr(err, "not nmap"), "not nmap's");
+    CHECK(nm_in_list("1-3,7", 2) && nm_in_list("1-3,7", 7) && !nm_in_list("1-3,7", 5) &&
+          !nm_in_list("x", 1) && !nm_in_list("", 1), "lists");
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -4178,6 +4276,7 @@ int main(void)
     test_help();
     test_attach();
     test_nettools();
+    test_nmapxml();
     test_certs();
     test_xlsx();
     test_dbs();

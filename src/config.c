@@ -36,6 +36,7 @@ void settings_defaults(Settings *s)
     s->mouse = 1;
     s->auto_reload = 1;
     COPY(s->ssh_folder, "hosts");
+    COPY(s->evidence_folder, "evidence");
     COPY(s->ssh_command, "ssh");
     s->protocols = PROTO_ALL;               /* ssh, telnet, ..., the databases' */
     COPY(s->daily_format, "YYYY-MM-DD");
@@ -179,6 +180,7 @@ static int set_key(Settings *s, const char *k, const char *v)
         { "new_note_template", s->new_note_template, sizeof s->new_note_template, 1 },
         { "new_note_folder",   s->new_folder,        sizeof s->new_folder, 1 },
         { "ssh_folder",        s->ssh_folder,        sizeof s->ssh_folder, 1 },
+        { "evidence_folder",   s->evidence_folder,   sizeof s->evidence_folder, 1 },
         { "ssh_command",       s->ssh_command,       sizeof s->ssh_command, 0 },
         { "telnet_command",    s->telnet_command,    sizeof s->telnet_command, 0 },
         { "serial_command",    s->serial_command,    sizeof s->serial_command, 0 },
@@ -249,6 +251,12 @@ static int set_key(Settings *s, const char *k, const char *v)
         if (!colon || colon == v || !colon[1])
             return -10;
         return add_line(s->snapshot_profiles, sizeof s->snapshot_profiles, v);
+    }
+    if (!strcmp(k, "nmap_profile")) {       /* may be given more than once */
+        const char *colon = strchr(v, ':');
+        if (!colon || colon == v || !colon[1])
+            return -10;
+        return add_line(s->nmap_profiles, sizeof s->nmap_profiles, v);
     }
     if (!strcmp(k, "backup_redact"))
         return set_bool(&s->backup_redact, v);
@@ -468,6 +476,10 @@ static int read_settings_file(Settings *s, const char *path, int must, char *key
         } else if (r == -10 && !strcmp(k, "snapshot_profile")) {
             snprintf(err, errlen, "%s:%d: snapshot_profile is NAME: COMMAND "
                      "(snapshot_profile = ntp: chronyc sources)", path, line);
+            rc = -1;
+        } else if (r == -10 && !strcmp(k, "nmap_profile")) {
+            snprintf(err, errlen, "%s:%d: nmap_profile is NAME: NMAP ARGUMENTS "
+                     "(nmap_profile = quick: -sS -T4 --top-ports 200)", path, line);
             rc = -1;
         } else if (r == -10) {
             snprintf(err, errlen, "%s:%d: %s must be default, colorblind or mono", path, line, k);

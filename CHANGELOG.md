@@ -5,6 +5,27 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 ## [Unreleased]
 
 ### Added
+- **nmap, kept whole.** `:nmap` (and `cnotes nmap [PROFILE] TARGET... [--
+  NMAP ARGS]`) runs nmap with `-oA` into `evidence/nmap/` and passes
+  everything after `--` through untouched; a target may be a host's note, a
+  folder, a #tag or `all`. Profiles `find`, `top`, `full`, `udp`, `svc` and
+  `vuln` (versions, scripts or the vuln scripts on the ports a scan found
+  open) and `os`, and your own with `nmap_profile`. Every host that
+  answered gets its note, found by address (made if missing): address,
+  names (as aliases), MAC, vendor, OS and open ports as properties, and a
+  part cnotes keeps up to date with the services table (protocol, state,
+  service, product and version, reason and TTL, when seen), each port's
+  NSE output and CPEs, the host's details (OS guesses, uptime, distance,
+  traceroute, host scripts) and a line per scan saying what it changed
+  (ports new and gone, versions changed, new scripts). It is worked out
+  again from every scan the note lists, so a narrow scan never hides what
+  an earlier one found; a newly open port adds a task to review it.
+  `--bg` runs a scan in the background and `cnotes jobs` (`:jobs`) shows
+  its progress, its log, and stops it; `--resume FILE.gnmap` carries on a
+  scan cut short; `--sudo`; without root, `--privileged` when nmap has
+  capabilities (the `setcap` line is in `cnotes nmap profiles` and Help),
+  else connect scans for the built-in SYN profiles. Setting
+  `evidence_folder`. Help has an "nmap" topic.
 - **Network tools.** `:capture` (and `cnotes capture`) records packets with
   tcpdump, on this computer or on a host's note's host over ssh (its own
   ssh port left out), until a count, a time or `Ctrl-C`; the `.pcap` goes
@@ -99,6 +120,10 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - The man page documents `cnotes sync`, `sync = on` and `CNOTES_SYNC_HOST`.
 
 ### Changed
+- `cnotes import nmap` reads every fact in nmap's XML (it kept only open
+  port numbers, without their protocol, and named hosts by their first DNS
+  label, merging different hosts), takes several files, keeps them in the
+  evidence folder, and files each host by address as `cnotes nmap` does.
 - The tutorial's first lesson shows Help where it showed the key list, and
   its Tasks lesson puts a routine into a note from Help.
 - `cnotes list` reads only the names of notes, not what is in them:

@@ -114,9 +114,9 @@ open(xml, "w").write('<nmaprun><host><status state="up"/><address addr="10.3.0.9
                      'addrtype="ipv4"/></host></nmaprun>')
 rc, out, err = run("import", "nmap", xml, "--folder", "scan")
 check("import nmap: up hosts, rdp from its open port",
-      "1 new" in out and "protocol: rdp" in (note("hosts/scan/10.3.0.9") or ""), out + err)
+      "1 made" in out and "protocol: rdp" in (note("hosts/scan/10.3.0.9") or ""), out + err)
 rc, out, err = run("import", "nmap", sshc)
-check("a file of the wrong kind says so", rc == 1 and "not an nmap XML file" in err, err)
+check("a file of the wrong kind says so", rc == 1 and "not nmap's XML output" in err, err)
 rc, out, err = run("import", "yaml", sshc)
 check("an unknown kind: usage", rc == 2 and "usage: cnotes import" in err, err)
 

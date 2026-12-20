@@ -1489,6 +1489,78 @@ problem (DHCP, DNS, one host, pings with no reply, ARP, resets, SYNs with no
 answer, VLAN tags, TLS) with what working looks like, and the tshark display
 filters for reading one. Only capture on networks you look after.
 
+### Scanning with nmap
+
+```text
+:nmap top 10.0.0.0/24                 the 1000 most common TCP ports
+:nmap svc                             on a host's note: versions and scripts on its open ports
+cnotes nmap full 10.0.0.0/16 --bg     every TCP port, in the background (cnotes jobs)
+cnotes nmap #dmz -- -sS -p- -T4 --min-rate 2000 --open
+cnotes import nmap scans/*.xml        scans made elsewhere
+```
+
+`:nmap` runs nmap as you would and keeps all of it: nmap's own `-oA` files
+(`.xml`, `.nmap`, `.gnmap`) in `evidence/nmap/`, named by profile (or
+`--label`) and time. Everything after `--` goes to nmap untouched. A target
+is anything nmap takes, or a host's note, a folder of them, a `#tag` or
+`all`.
+
+Then every host that answered gets its note, found by its address: the
+note whose `host:` it is, else one named after it, made if there is none.
+Its properties get the address, DNS name, MAC and vendor, OS guess and
+open ports (`22/tcp, 53/udp`), and its names become aliases, so
+`[[web01.example.com]]` finds it. Below what you wrote, between cnotes's
+markers, it gets:
+
+- **Services**: port and protocol, state, service (and tunnel, `ssl`),
+  product and version, nmap's reason with the TTL, and when it was seen;
+- each open port's **script output** and **CPEs**, whole;
+- the **host**: addresses, names, state, OS guesses, uptime, distance,
+  traceroute, host scripts;
+- **Scans**: a line per scan, with its command, its file, and what it
+  changed: `new 3389/tcp ms-wbt-server`, `gone 23/tcp`,
+  `22/tcp OpenSSH 8.7 -> OpenSSH 9.6`, `new script ssl-cert on 443/tcp`.
+
+That part is worked out again from every scan the note lists, oldest
+first, each port as the latest scan that looked at it saw it: a quick
+`-p 80` never hides what last week's full scan found, and a probed version
+is never replaced by a guess from the port number. A newly open port adds
+a task under "To review". What you write in the note is never touched.
+
+The profiles (`cnotes nmap profiles`):
+
+| Profile | nmap arguments | |
+|---|---|---|
+| `find` | `-sn -PE -PP -PS21,22,23,25,80,113,443,445,3389 -PA80,443` | who is up |
+| `top` | `-sS --top-ports 1000` | the default |
+| `full` | `-sS -p-` | every TCP port |
+| `udp` | `-sU --top-ports 100` | |
+| `svc` | `-sV -sC -p` *the ports found open* | the second stage |
+| `vuln` | `-sV --script vuln -p` *likewise* | |
+| `os` | `-O --osscan-guess` | |
+
+`nmap_profile = quick: -sS -T4 --top-ports 200 --open` in the settings adds
+one (or replaces a built-in one).
+
+`--bg` runs a scan in the background: `cnotes jobs` (`:jobs`) shows each
+one's latest progress line (`About 42.10% done; ETC: 15:30`), `cnotes jobs
+log ID` its output, `cnotes jobs stop ID` stops it as `Ctrl-C` would, and
+what it found is imported either way. `cnotes nmap --resume FILE.gnmap`
+carries on a scan cut short (nmap resumes host by host).
+
+SYN, UDP and other raw scans, OS detection and traceroute need raw sockets.
+Run as root, use `--sudo`, or give nmap the capabilities once:
+
+```sh
+sudo setcap cap_net_raw,cap_net_admin,cap_net_bind_service+eip $(command -v nmap)
+```
+
+cnotes then adds `--privileged` by itself. On a shared machine, limit who
+may run that nmap (`chgrp` a group, `chmod 750`): anyone who can run it can
+open raw sockets. Without any of these, the built-in `top` and `full`
+become connect scans (`-sT`), and cnotes says so. Under WSL, raw scans and
+ARP see WSL's own network unless `networkingMode=mirrored` is set.
+
 ### Snapshots of any command
 
 ```markdown
@@ -1991,6 +2063,7 @@ what you expected, and what happened.
 | `cnotes scan 10.0.0.0/24` | who answers, on which ports (`--add` host notes) |
 | `:ping`, `:trace`, `:dns`, `:port`, `:http` | a quick check, its answer kept in the note (`cnotes net ...` from a shell) |
 | `:capture` | packets with tcpdump, here or on a host's note's host; the `.pcap` and what it holds into the note; `V` reads it |
+| `:nmap [PROFILE] TARGET` | nmap, its files kept in `evidence/nmap/`, each host into its note with what changed; `--bg`, `:jobs` |
 | `cnotes snapshot`, `cnotes certs` | keep any command's output when it changes; certificates about to end |
 | `:runbook` | step through a note's ```` ```sh ```` blocks, the run recorded |
 | `z` | the note fills the window (for copying with the mouse); `z` or `Esc` to go back |

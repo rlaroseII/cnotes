@@ -129,6 +129,8 @@ _cnotes() {
     'help:examples of what to write and type, by topic'
     'attach:copy files (or the clipboard'"'"'s picture) into the vault, linked in a note'
     'capture:packets with tcpdump, here or on a host over ssh, kept in a note'
+    'nmap:a scan, kept whole, each host into its note'
+    'jobs:background scans: progress, log, stop'
     'net:ping, trace, dns, port or http, the answer kept with --note'
     'dump:everything, for debugging'
   )
@@ -169,12 +171,20 @@ _cnotes() {
             '--seconds[seconds at most]:seconds: ' '--sudo[through sudo]' \
             '--note[keep it in this note]:note:_cnotes_notes' '--dry-run[show what would run]' \
             '1:host:_cnotes_hosts' ;;
+        nmap)
+          _arguments $common '--sudo[through sudo]' '--bg[in the background]' \
+            '--folder[new notes in this folder]:folder: ' '--label[the files'"'"' name]:label: ' \
+            '--resume[continue a scan cut short]:gnmap:_files -g "*.gnmap"' \
+            '--dry-run[show what would run]' \
+            '1:profile or target:(find top full udp svc vuln os profiles)' '*:target:_cnotes_hosts' ;;
+        jobs)
+          _arguments $common '1:what:(log stop clear)' '2:job: ' ;;
         net)
           _arguments $common '--note[keep the answer in this note]:note:_cnotes_notes' \
             '--dry-run[show what would run]' '1:check:(ping trace dns port http)' \
             '2:host:_cnotes_hosts' '*:more: ' ;;
         help)
-          _arguments $common '1:topic:(links pictures tasks repeats search tags daily templates folders print sessions snapshots certs changes handoff databases sql inventory capture network subnet tables reports publish sync vim settings tutorial courses commands keys)' ;;
+          _arguments $common '1:topic:(links pictures tasks repeats search tags daily templates folders print sessions snapshots certs changes handoff databases sql inventory capture network subnet nmap tables reports publish sync vim settings tutorial courses commands keys)' ;;
         done)
           _arguments $common '1:note:_cnotes_notes' '2:line number: ' ;;
         new)

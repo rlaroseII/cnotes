@@ -131,6 +131,12 @@ static void usage(FILE *f)
           "                            ssh; the .pcap and what it holds into the note (-i IF,\n"
           "                            --filter 'port 53', --count N, --seconds N, --sudo,\n"
           "                            --note NOTE)\n"
+          "  nmap [PROFILE] TARGET...  nmap, its output kept whole (-oA into evidence/nmap),\n"
+          "                            every host into its note: services, versions, scripts,\n"
+          "                            what changed since the last scan (-- NMAP ARGS as they\n"
+          "                            are; --bg: in the background; --sudo; --resume F.gnmap;\n"
+          "                            nmap profiles: find top full udp svc vuln os)\n"
+          "  jobs [log|stop ID|clear]  background scans: their progress, log, stop\n"
           "  net CHECK TARGET          ping, trace, dns NAME [TYPE] [@SERVER], port HOST\n"
           "                            PORT..., http URL (TARGET may be a host's note;\n"
           "                            --note NOTE keeps the answer there)\n"
@@ -1533,6 +1539,7 @@ static int cmd_config(const Ctx *c)
         { "sync", s->sync ? "on" : "off" },
         { "link_style", s->markdown_links ? "markdown" : "wiki" },
         { "ssh_folder", s->ssh_folder },
+        { "evidence_folder", s->evidence_folder },
         { "ssh_command", s->ssh_command },
         { "ssh_record", s->ssh_record ? "on" : "off" },
         { "ssh_side", s->ssh_left ? "left" : "right" },
@@ -1575,10 +1582,11 @@ static int cmd_config(const Ctx *c)
         }
     }
     static const char *const multi[] = { "exclude", "ssh_redact", "key", "backup_profile",
-                                         "snapshot_profile" };
-    for (size_t m = 0; m < 5; m++) {        /* one per line */
+                                         "snapshot_profile", "nmap_profile" };
+    for (size_t m = 0; m < 6; m++) {        /* one per line */
         StrVec ex = {0};
-        const char *list = m == 4 ? s->snapshot_profiles : m == 3 ? s->backup_profiles
+        const char *list = m == 5 ? s->nmap_profiles : m == 4 ? s->snapshot_profiles
+                         : m == 3 ? s->backup_profiles
                          : m == 2 ? s->keys
                          : m ? s->ssh_redact : s->exclude;
         for (const char *p = list; *p; ) {
@@ -2535,6 +2543,7 @@ static const struct {
     { "backup-diff", cmd_backup_diff },
     { "certs", cmd_certs },
     { "scan", cmd_scan },         { "capture", cmd_capture },
+    { "nmap", cmd_nmap },         { "jobs", cmd_jobs },
     { "net", cmd_net },           { "snapshot", cmd_snapshot },
     { "snapshots", cmd_snapshots }, { "snapshot-diff", cmd_snapshot_diff },
     { "log", cmd_log },           { "ticket", cmd_ticket },
@@ -3200,7 +3209,8 @@ int main(int argc, char **argv)
         const char *a = argv[i];
         if (npos >= 2 && (!strcmp(pos[0], "ssh") || !strcmp(pos[0], "connect")))
             opts_done = 1;                  /* after the host: ssh's own options */
-        if (npos >= 1 && (!strcmp(pos[0], "capture") || !strcmp(pos[0], "net")))
+        if (npos >= 1 && (!strcmp(pos[0], "capture") || !strcmp(pos[0], "net") ||
+                          !strcmp(pos[0], "nmap")))
             opts_done = 1;                  /* (they read their own options) */
         if (opts_done || a[0] != '-' || !a[1]) {
             pos[npos++] = argv[i];

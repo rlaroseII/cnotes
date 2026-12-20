@@ -2,8 +2,8 @@
 # ~/.bashrc:  . /path/to/cnotes/contrib/completion/cnotes.bash
 # Completes commands, options, note names, tags and the vault directory.
 
-_cnotes_help_topics="links pictures tasks repeats search tags daily templates folders print sessions snapshots certs changes handoff databases sql inventory capture network subnet tables reports publish sync vim settings tutorial courses commands keys"
-_cnotes_commands="attach list search links backlinks mentions headings properties rename-property trash restore tags daily new rename move delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff snapshot snapshots snapshot-diff certs scan capture net log ticket tickets snip report timesheet table sql secret handoff change changes publish spell print sync subnet config setup tutorial guide help playground course dump"
+_cnotes_help_topics="links pictures tasks repeats search tags daily templates folders print sessions snapshots certs changes handoff databases sql inventory capture network subnet nmap tables reports publish sync vim settings tutorial courses commands keys"
+_cnotes_commands="attach list search links backlinks mentions headings properties rename-property trash restore tags daily new rename move delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff snapshot snapshots snapshot-diff certs scan capture nmap jobs net log ticket tickets snip report timesheet table sql secret handoff change changes publish spell print sync subnet config setup tutorial guide help playground course dump"
 
 # The --vault given so far on the line, as arguments for cnotes.
 _cnotes_vault_args() {
@@ -102,6 +102,8 @@ _cnotes() {
             snip) opts+=" --copy" ;;
             scan) opts+=" --ports --names --add --folder --timeout" ;;
             capture) opts+=" -i --interface --filter --count --seconds --sudo --note --dry-run" ;;
+            nmap) opts+=" --sudo --bg --folder --label --resume --dry-run" ;;
+            jobs) ;;
             net) opts+=" --note --dry-run" ;;
             snapshot) opts+=" --jobs --timeout --dry-run" ;;
             certs) opts+=" --ports --days --jobs --timeout --dry-run" ;;
@@ -128,6 +130,13 @@ _cnotes() {
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" trash 2>/dev/null | cut -f3 | sed 's|^\.trash/||; s|\.md$||')" "$cur" ;;
         sql|secret|capture)
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" ssh 2>/dev/null)" "$cur" ;;
+        nmap)                               # a profile, then hosts, folders, #tags
+            if ((nargs == 0)); then
+                COMPREPLY=($(compgen -W "find top full udp svc vuln os profiles" -- "$cur"))
+            fi
+            _cnotes_add "$(cnotes "${vault[@]}" ssh 2>/dev/null)" "$cur" ;;
+        jobs)
+            ((nargs == 0)) && COMPREPLY=($(compgen -W "log stop clear" -- "$cur")) ;;
         net)                                # a check, then a host
             if ((nargs == 0)); then
                 COMPREPLY=($(compgen -W "ping trace dns port http" -- "$cur"))

@@ -350,7 +350,12 @@ check (with ping, mtr, dig and curl) and keep the answer in the note on
 screen, and `:capture` records packets with tcpdump, here or on a host over
 ssh: the `.pcap` goes into the vault, linked with what it holds, and `V`
 opens it in termshark. Help's "Packet capture" topic has a filter for each
-usual problem. See [the guide](docs/GUIDE.md#packet-captures).
+usual problem. `:nmap top 10.0.0.0/24` runs nmap with its output kept
+whole and files every host that answered into its note: the services with
+their versions, the NSE results, the OS guess, and what changed since the
+last scan (`--bg` for long ones, `cnotes jobs` to watch them). See [the
+guide](docs/GUIDE.md#packet-captures) and
+[Scanning with nmap](docs/GUIDE.md#scanning-with-nmap).
 
 **Spreadsheets and reports:** `--xlsx FILE` writes any list as an Excel
 workbook, built in with no library (a frozen header with filters, dates as

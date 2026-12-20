@@ -134,6 +134,13 @@ static void set_kv(ImportHost *h, const char *key, const char *val)
     sv_push(&h->vals, xstrdup(val));
 }
 
+static void name_of(const char *in, char *out, size_t n);
+
+void inv_name_of(const char *in, char *out, size_t n)
+{
+    name_of(in, out, n);
+}
+
 ImportHost *inv_add_host(ImportSet *s, const char *name)
 {
     return add_host(s, name);
@@ -815,6 +822,7 @@ void inv_import_free(ImportSet *s)
         sv_free(&s->items[i].keys);
         sv_free(&s->items[i].vals);
         sv_free(&s->items[i].tags);
+        sv_free(&s->items[i].aliases);
     }
     free(s->items);
     sv_free(&s->problems);
@@ -936,6 +944,15 @@ char *inv_note_text(const ImportHost *h)
             if (i)
                 buf_adds(&b, ", ");
             buf_adds(&b, h->tags.items[i]);
+        }
+        buf_adds(&b, "]\n");
+    }
+    if (h->aliases.len) {
+        buf_adds(&b, "aliases: [");
+        for (size_t i = 0; i < h->aliases.len; i++) {
+            if (i)
+                buf_adds(&b, ", ");
+            buf_adds(&b, h->aliases.items[i]);
         }
         buf_adds(&b, "]\n");
     }

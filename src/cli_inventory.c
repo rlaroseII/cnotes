@@ -130,9 +130,12 @@ int cmd_import(const Ctx *c, const Vault *v)
     if (c->argc >= 1 && !strcmp(c->argv[0], "schema"))
         return cmd_import_schema(c, v);     /* a database's tables, as notes */
     int kind = c->argc >= 1 ? inv_import_kind(c->argv[0]) : -1;
+    if (kind == IMPORT_NMAP && c->argc >= 2)     /* every fact, notes by address (cli_nmap.c) */
+        return cmd_import_nmap(c, v, c->argc - 1, c->argv + 1);
     if (kind < 0 || c->argc > 2 || (kind != IMPORT_SSH_CONFIG && c->argc != 2)) {
         fprintf(stderr, "usage: cnotes import ssh-config [FILE]\n"
-                        "       cnotes import csv|ansible|nmap FILE\n"
+                        "       cnotes import csv|ansible FILE\n"
+                        "       cnotes import nmap FILE.xml...\n"
                         "       cnotes import schema HOST\n"
                         "  (FILE - reads standard input)\n");
         return 2;

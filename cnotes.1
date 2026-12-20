@@ -407,9 +407,14 @@ are known, other columns become properties of the same name),
 ansible_port and ansible_ssh_private_key_file the session, and
 ansible_network_os the backup profile) or
 .B nmap
-(an
+(one or more
 .B \-oX
-file: hosts that were up, the session from the open ports). A file of
+or
+.B \-oA
+XML files, kept in the evidence folder; each host that was up into its
+note by address, as
+.B cnotes nmap
+does). A file of
 .B \-
 is read from standard input. A warranty date adds a task due a month
 before it. Notes that exist are left alone, unless
@@ -938,6 +943,80 @@ runs it through sudo (on a host, sudo must not ask there); or once,
 .B \-\-dry\-run
 shows what would run.
 .TP
+.B nmap \fR[\fP\fIprofile\fP\fR] [\fP\fItarget\fP\fR...] [\fP\-\-sudo\fR] [\fP\-\-bg\fR] [\fP\-\-folder \fIF\fP\fR] [\fP\-\-label \fIL\fP\fR] [\fP\-\-dry\-run\fR] [\fP\-\- \fInmap arguments\fP\fR]\fP
+Runs
+.BR nmap (1)
+and keeps its whole output:
+.B \-oA
+into the evidence folder
+.RB ( evidence/nmap/ \fIlabel\fP\-\fIYYYYMMDD\-HHMMSS\fP .xml ,
+.BR .nmap ,
+.BR .gnmap ).
+A
+.I target
+is an address, range or name as nmap takes it, or a host's note, a folder
+of them, a #tag or
+.BR all ,
+which become their addresses. Everything after
+.B \-\-
+goes to nmap unchanged. The profiles are
+.B find
+(who is up),
+.B top
+(1000 TCP ports, SYN),
+.B full
+(every TCP port),
+.B udp
+(100 UDP ports),
+.B svc
+(versions and default scripts on the ports a scan found open),
+.B vuln
+(the vuln scripts, likewise) and
+.B os
+(OS detection);
+.B nmap profiles
+lists them with your
+.B nmap_profile
+settings, and whether nmap has raw sockets. Then each host that answered
+gets its note, found by address (the note whose
+.B host
+it is, else one named after it, made if missing): its properties
+.RB ( host ,
+.BR dns_name ,
+.BR mac ,
+.BR vendor ,
+.BR os ,
+.BR open_ports ,
+aliases for its names), and, between cnotes's markers, the services table
+(port, state, service, version, reason, when seen), each open port's script
+output and CPEs, the host's details (addresses, names, OS guesses, uptime,
+distance, traceroute, host scripts) and a line per scan with what it
+changed (ports new and gone, versions changed, new scripts). That part is
+worked out again from every scan the note lists, oldest first: each port as
+the latest scan that looked at it saw it. A newly open port adds a task
+under \(lqTo review\(rq. Nothing else in the note is touched.
+.B \-\-bg
+runs it in the background, its output in a
+.I .log
+beside the files
+.RB ( "cnotes jobs" ).
+Without root, cnotes adds
+.B \-\-privileged
+when nmap has capabilities, and otherwise makes the built-in SYN profiles
+connect scans; once,
+.B "sudo setcap cap_net_raw,cap_net_admin,cap_net_bind_service+eip $(command -v nmap)"
+gives nmap raw sockets (on a shared machine, also limit who may run it).
+.B \-\-sudo
+runs it through sudo.
+.B \-\-resume
+.I file.gnmap
+continues a scan cut short and imports it again.
+.TP
+.B jobs \fR[\fPlog \fIid\fP\fR|\fPstop \fIid\fP\fR|\fPclear\fR]\fP
+Background scans: each one's state and nmap's latest progress line; its
+log; stopping one (nmap stops as on Ctrl-C and what it found is imported);
+forgetting the finished ones.
+.TP
 .B net ping\fR|\fPtrace\fR|\fPdns\fR|\fPport\fR|\fPhttp \fItarget\fP \fR[...] [\fP\-\-note \fInote\fP\fR]\fP
 A quick check with the tool that does it:
 .B ping
@@ -1182,6 +1261,17 @@ Where tickets (tickets) and snippets (snippets) are kept.
 adds a snapshot a host's note may name
 .RB ( "snapshot_profile = ntp: chronyc sources" );
 may be given more than once.
+.TP
+.B nmap_profile
+.I name: nmap arguments
+adds (or replaces) a profile for
+.B cnotes nmap
+.RB ( "nmap_profile = quick: \-sS \-T4 \-\-top\-ports 200 \-\-open" );
+may be given more than once.
+.TP
+.B evidence_folder
+Where tools' output files are kept (evidence): nmap's in
+.IR evidence/nmap .
 .TP
 .B local_run
 With no session open,

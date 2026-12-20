@@ -127,6 +127,12 @@ int cmd_snip(const Ctx *c, const Vault *v);
 int cmd_subnet(int argc, char **argv, int json, int split);
 /* cli_capture.c: packet captures and the network checks */
 int cmd_capture(const Ctx *c, const Vault *v);
+int cmd_nmap(const Ctx *c, const Vault *v);
+int cmd_jobs(const Ctx *c, const Vault *v);
+/* nmap's XML files into host notes (cnotes import nmap FILE...). */
+int cmd_import_nmap(const Ctx *c, const Vault *v, int nfiles, char **files);
+/* Is `name` an nmap profile (built in, or nmap_profile in the settings)? */
+int nmap_is_profile(const Settings *s, const char *name);
 int cmd_net(const Ctx *c, const Vault *v);
 
 #endif

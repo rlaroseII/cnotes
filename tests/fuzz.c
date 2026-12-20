@@ -31,6 +31,7 @@
 #include "help.h"
 #include "attach.h"
 #include "nettools.h"
+#include "nmapxml.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -790,12 +791,93 @@ static void run_net(const char *t)
     sv_free(&words);
 }
 
+/* nmap's XML: the text inside a run, as itself and spliced into a real
+ * host; every host into a view and diffed; nothing read may carry a control
+ * character other than newline and tab. */
+static int clean_text(const char *s)
+{
+    for (; s && *s; s++)
+        if ((unsigned char)*s < 0x20 && *s != '\n' && *s != '\t')
+            return 0;
+    return 1;
+}
+
+static void run_nmap(const char *t)
+{
+    static const char *const frames[] = {
+        "<nmaprun args=\"%s\" start=\"5\"><scaninfo protocol=\"tcp\" services=\"%s\"/>"
+        "<host><status state=\"up\"/><address addr=\"10.0.0.1\" addrtype=\"ipv4\"/><ports>"
+        "<port protocol=\"tcp\" portid=\"22\"><state state=\"open\" reason=\"%s\"/>"
+        "<service name=\"ssh\" product=\"%s\"><cpe>%s</cpe></service>"
+        "<script id=\"x\" output=\"%s\"/></port></ports></host></nmaprun>",
+        "<nmaprun>%s<host>%s<port protocol=\"udp\" portid=\"%s\">%s</port>%s</host>%s",
+    };
+    for (size_t f = 0; f < sizeof frames / sizeof frames[0]; f++) {
+        Buf b = {0};
+        size_t cut = strlen(t) / 6 + 1;
+        char part[6][200];
+        for (int k = 0; k < 6; k++)
+            snprintf(part[k], sizeof part[k], "%.*s", (int)(cut < 199 ? cut : 199),
+                     t + (strlen(t) > (size_t)k * cut ? (size_t)k * cut : strlen(t)));
+        char *x = xmalloc(4096);
+        snprintf(x, 4096, frames[f], part[0], part[1], part[2], part[3], part[4], part[5]);
+        buf_adds(&b, x);
+        free(x);
+        for (int whole = 0; whole < 3; whole++) {
+            const char *in = whole == 0 ? b.s : whole == 1 ? t : b.s;
+            size_t n = whole == 2 ? b.len / 2 : strlen(in);    /* and cut in the middle */
+            NmRun r;
+            char err[200];
+            if (nm_parse(in, n, &r, err, sizeof err) != 0)
+                continue;
+            if (!clean_text(r.args))
+                abort();
+            NmView v = {0}, before = {0};
+            for (size_t i = 0; i < r.nhosts; i++) {
+                const NmHost *h = &r.hosts[i];
+                if (!clean_text(h->vendor) || !clean_text(h->state))
+                    abort();
+                for (size_t p = 0; p < h->nports; p++) {
+                    const NmPort *pt = &h->ports[p];
+                    if (!clean_text(pt->product) || !clean_text(pt->name))
+                        abort();
+                    for (size_t k = 0; k < pt->scripts.len; k++)
+                        if (!clean_text(pt->scripts.items[k].output))
+                            abort();
+                }
+                nm_view_apply(&v, &r, h);
+                StrVec ch = {0}, op = {0};
+                nm_view_diff(&before, &v, &ch, &op);
+                if (op.len > ch.len)
+                    abort();
+                sv_free(&ch);
+                sv_free(&op);
+                nm_view_apply(&before, &r, h);
+                Buf o = {0};
+                nm_view_open(&v, &o);
+                nm_view_open_spec(&v, &o);
+                buf_free(&o);
+                char ver[300];
+                for (size_t p = 0; p < h->nports; p++)
+                    nm_version(&h->ports[p], ver, sizeof ver);
+                nm_scanned(&r, "tcp", 22);
+            }
+            nm_view_free(&v);
+            nm_view_free(&before);
+            nm_free(&r);
+        }
+        buf_free(&b);
+    }
+    nm_in_list(t, 80);
+}
+
 static void run_text(const char *t)
 {
     size_t n = strlen(t);
     run_help(t);
     run_attach(t);
     run_net(t);
+    run_nmap(t);
     JsonValue j;
     if (json_parse(t, &j) == 0) {
         json_object_get(&j, "a");

@@ -93,6 +93,8 @@ static const Cmd CMDS[] = {
     { "attach",          C_UI,     0, "FILE...: into the attachment folder, linked in this note (Tab completes)" },
     { "runbook",         C_UI,     0, "step through this note's code blocks, a run recorded" },
     { "capture",         C_UI,     0, "packets with tcpdump (on a host's note: there; here: this computer), kept in this note" },
+    { "nmap",            C_UI,     0, "[PROFILE] TARGET... [-- NMAP ARGS]: a scan, kept whole, into each host's note" },
+    { "jobs",            C_SHOW,   0, "background scans: progress (log ID, stop ID, clear)" },
     { "ping",            C_UI,     0, "ping a host (on a host's note: it), the answer kept in this note" },
     { "trace",           C_UI,     0, "the route to a host (mtr, traceroute), kept in this note" },
     { "dns",             C_UI,     0, "NAME [TYPE] [@SERVER]: a DNS lookup (dig), kept in this note" },
@@ -313,6 +315,12 @@ int run_colon(App *a, const char *line)
         else
             attach_files(a, &files);
         sv_free(&files);
+    } else if (c->kind == C_UI && !strcmp(c->name, "nmap")) {
+        StrVec rest = {0};
+        for (size_t i = 1; i < w.len; i++)
+            sv_push(&rest, xstrdup(w.items[i]));
+        nmap_here(a, &rest);
+        sv_free(&rest);
     } else if (c->kind == C_UI && (nettool_kind(c->name) >= 0 || !strcmp(c->name, "capture"))) {
         StrVec rest = {0};
         for (size_t i = 1; i < w.len; i++)

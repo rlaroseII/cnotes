@@ -76,6 +76,7 @@ tasks: [].status string
 tasks: [].text string
 tasks: [].when string
 config: . object
+config: .attachment_folder string
 config: .auto_reload string
 config: .backup_profile array
 config: .backup_redact string
@@ -88,6 +89,7 @@ config: .daily_template string
 config: .date_format string
 config: .delete_mode string
 config: .editor string
+config: .evidence_folder string
 config: .exclude array
 config: .host_status string
 config: .install_offers string
@@ -101,6 +103,7 @@ config: .mouse string
 config: .new_note_folder string
 config: .new_note_location string
 config: .new_note_template string
+config: .nmap_profile array
 config: .obsidian string
 config: .opener string
 config: .policy string

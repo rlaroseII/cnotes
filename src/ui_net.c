@@ -7,10 +7,13 @@
  *   :capture  runs `cnotes capture` in the terminal for the note on screen:
  *       on its host when it is a host's note (`:capture here`: this
  *       computer), the .pcap and what it holds at the end of the note.
+ *   :nmap  runs `cnotes nmap` in the terminal: on a host's note with no
+ *       target, that host; the scan updates every host note it found.
  *   V on a capture's link: termshark, else tshark (or tcpdump) in less.
  */
 #define _XOPEN_SOURCE 700
 #include "ui_app.h"
+#include "cli.h"
 #include "clip.h"
 #include "hosts.h"
 #include "nettools.h"
@@ -145,6 +148,69 @@ void capture_here(App *a, const StrVec *given)
         snprintf(a->msg, sizeof a->msg, "no capture kept (what tcpdump said was on the screen; "
                  ":help capture)");
     }
+}
+
+void nmap_here(App *a, const StrVec *given)
+{
+    a->mode = MODE_NORMAL;
+    const Note *n = current(a);
+    char *keep = n && !a->trashview ? xstrdup(n->rel) : NULL;
+    const Note *hn = host_on_screen(a);
+    char *exe = cn_self_exe();
+    StrVec argv = {0};
+    sv_push(&argv, xstrdup(exe ? exe : "cnotes"));
+    free(exe);
+    sv_push(&argv, xstrdup("--vault"));
+    sv_push(&argv, xstrdup(a->root));
+    sv_push(&argv, xstrdup("nmap"));
+    /* a target given? (words before --, other than options, a profile and option values) */
+    int targets = 0, dd = 0;
+    for (size_t i = 0; i < given->len; i++) {
+        const char *w = given->items[i];
+        if (!strcmp(w, "--")) {
+            dd = 1;
+            continue;
+        }
+        if (dd) {
+            targets |= !strcmp(w, "-iL") || !strcmp(w, "-iR");
+            continue;
+        }
+        if (w[0] == '-') {
+            if (!strcmp(w, "--folder") || !strcmp(w, "--label") || !strcmp(w, "--resume"))
+                i++, targets |= !strcmp(w, "--resume");
+            continue;
+        }
+        if (i == 0 && nmap_is_profile(a->set, w))
+            continue;
+        targets = 1;
+    }
+    size_t at = argv.len;
+    for (size_t i = 0; i < given->len; i++)
+        sv_push(&argv, xstrdup(given->items[i]));
+    if (!targets && hn) {                   /* this host, after any profile */
+        size_t pos = at + (given->len && nmap_is_profile(a->set, given->items[0]) ? 1 : 0);
+        sv_push(&argv, NULL);
+        memmove(argv.items + pos + 1, argv.items + pos, (argv.len - 1 - pos) * sizeof *argv.items);
+        argv.items[pos] = xstrdup(hn->title);
+    } else if (!targets) {
+        snprintf(a->msg, sizeof a->msg, ":nmap [PROFILE] TARGET... (on a host's note: that host; "
+                 ":nmap profiles lists them; :help nmap)");
+        sv_free(&argv);
+        free(keep);
+        return;
+    }
+    struct sigaction ign, old;
+    memset(&ign, 0, sizeof ign);
+    ign.sa_handler = SIG_IGN;
+    sigemptyset(&ign.sa_mask);
+    sigaction(SIGINT, &ign, &old);          /* Ctrl-C stops nmap, not cnotes */
+    int rc = setup_run_here(&argv, "your notes");
+    sigaction(SIGINT, &old, NULL);
+    sv_free(&argv);
+    reload(a, keep);
+    snprintf(a->msg, sizeof a->msg, rc == 0 ? "the scan is in each host's note (Services, Scans)"
+                                             : "nmap said why on the screen (:help nmap)");
+    free(keep);
 }
 
 /* The capture to show: the one linked on the bar's line, else the note's last. */

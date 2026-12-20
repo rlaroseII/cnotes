@@ -26,6 +26,7 @@ typedef struct {
     char folder[200];
     StrVec keys, vals;
     StrVec tags;
+    StrVec aliases;         /* other names for it (a scanned host's DNS names) */
 } ImportHost;
 
 typedef struct {
@@ -50,6 +51,9 @@ ImportHost *inv_add_host(ImportSet *s, const char *name);
 void inv_set(ImportHost *h, const char *key, const char *val);
 
 int inv_name_ok(const char *name);
+/* `in` made into a usable name (what inv_name_ok refuses replaced or
+ * dropped), at most n-1 bytes. */
+void inv_name_of(const char *in, char *out, size_t n);
 /* A folder under the hosts folder: names as above, joined by /. */
 int inv_folder_ok(const char *folder);
 

@@ -83,6 +83,8 @@ jobs:
         run: python3 tests/test_newnote.py
       - name: Network checks and packet captures (stand-in tools; sanitizers on)
         run: python3 tests/test_net.py
+      - name: nmap, its scans into host notes, background jobs (stand-in nmap; sanitizers on)
+        run: python3 tests/test_nmap.py
       - name: The practice vault matches the guide
         run: python3 tools/tutorial_vault.py --check
       - name: Fuzz the parsers (sanitizers on)
@@ -210,6 +212,8 @@ jobs:
         run: python3 tests/test_newnote.py
       - name: Network checks and packet captures (stand-in tools; sanitizers on)
         run: python3 tests/test_net.py
+      - name: nmap into host notes (stand-in nmap; sanitizers on)
+        run: python3 tests/test_nmap.py
       - name: The practice vault matches the guide
         run: python3 tools/tutorial_vault.py --check
       - name: Fuzz the parsers (sanitizers on)
