@@ -221,5 +221,27 @@ open(os.path.join(bindir, "wl-paste"), "w").write(
 shots = run_vim(fig, [(":CnotesPasteImage\r", 1.5), (":q!\r", 0.6)], paste_env)
 check("  text on the clipboard: it says so, nothing added", "not a picture" in shots[0], shots[0])
 
+
+# :CnotesAttach FILE: a file by name into the vault, its link after the cursor
+report = os.path.join(tmp, "dl", "report.pdf")
+os.makedirs(os.path.dirname(report))
+open(report, "wb").write(b"%PDF-1.4 test\n")
+doc = os.path.join(vault, "Doc.md")
+open(doc, "w").write("# Doc\n")
+run_vim(doc, [("Gosee: ", 0.3), (ESC, 0.5), (":CnotesAttach " + report + "\r", 1.5), (":wq\r", 0.8)],
+        paste_env)
+check(":CnotesAttach copies the file into the vault",
+      os.path.exists(os.path.join(vault, "report.pdf")) and
+      open(os.path.join(vault, "report.pdf"), "rb").read() == b"%PDF-1.4 test\n", os.listdir(vault))
+check("  and its link goes in after the cursor", "see: ![[report.pdf]]" in open(doc).read(),
+      repr(open(doc).read()))
+before = sorted(os.listdir(vault))
+shots = run_vim(doc, [(":CnotesAttach /nonexistent/x.pdf\r", 1.0), (":q!\r", 0.6)], paste_env)
+check("  a missing file: it says so, nothing copied", "no file" in shots[0] and
+      sorted(os.listdir(vault)) == before, shots[0])
+fresh = os.path.join(vault, "Fresh.md")
+shots = run_vim(fresh, [(":CnotesAttach " + report + "\r", 1.0), (":q!\r", 0.6)], paste_env)
+check("  a note never written: it asks for :w first", "write the note first" in shots[0], shots[0])
+
 print("vim: all tests passed" if not fails else "vim: %d test(s) failed" % fails)
 sys.exit(1 if fails else 0)

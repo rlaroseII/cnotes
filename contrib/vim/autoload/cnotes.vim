@@ -466,6 +466,31 @@ endfunction
 " the links; they go in after the cursor (one link: in the line; several:
 " a line each below it).
 function! cnotes#paste_image() abort
+  call s:attach(['--clipboard'])
+endfunction
+
+" :CnotesAttach FILE...: files into the vault, their links at the cursor.
+function! cnotes#attach(...) abort
+  if a:0 == 0
+    echohl ErrorMsg | echomsg 'cnotes: name a file: :CnotesAttach ~/Downloads/report.pdf' | echohl None
+    return
+  endif
+  let l:files = []
+  for l:f in a:000
+    let l:path = fnamemodify(expand(l:f), ':p')
+    if !filereadable(l:path)
+      echohl ErrorMsg | echomsg 'cnotes: no file ' . l:f | echohl None
+      return
+    endif
+    call add(l:files, l:path)
+  endfor
+  call s:attach(l:files)
+endfunction
+
+" Runs `cnotes attach NOTE ARGS --print` for this buffer's note and puts
+" what it prints (the links) after the cursor. The note on disk is left
+" alone: the links go into the buffer, saved with it.
+function! s:attach(args) abort
   if !exists('b:cnotes_vault')
     call cnotes#setup_for(expand('%:p'))
   endif
@@ -475,12 +500,16 @@ function! cnotes#paste_image() abort
   endif
   let l:file = expand('%:p')
   if !filereadable(l:file)
-    echohl ErrorMsg | echomsg 'cnotes: write the note first (:w), then paste' | echohl None
+    echohl ErrorMsg | echomsg 'cnotes: write the note first (:w), then attach' | echohl None
     return
   endif
   let l:rel = fnamemodify(l:file, ':r')[len(b:cnotes_vault):]
-  let l:out = systemlist(shellescape(g:cnotes_bin) . ' --vault ' . shellescape(b:cnotes_vault)
-        \ . ' attach ' . shellescape(l:rel) . ' --clipboard --print')
+  let l:cmd = shellescape(g:cnotes_bin) . ' --vault ' . shellescape(b:cnotes_vault)
+        \ . ' attach ' . shellescape(l:rel)
+  for l:a in a:args
+    let l:cmd .= ' ' . (l:a =~# '^--' ? l:a : shellescape(l:a))
+  endfor
+  let l:out = systemlist(l:cmd . ' --print')
   if v:shell_error || empty(l:out)
     echohl ErrorMsg
     echomsg 'cnotes: ' . substitute(join(l:out, ' '), '^cnotes: ', '', '')

@@ -5,6 +5,10 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 ## [Unreleased]
 
 ### Added
+- `:CnotesAttach FILE...` in the Vim plugin: files by name (Tab completes
+  the path) into the vault's attachment folder, their links after the
+  cursor. `:attach` was cnotes's own command only, so from Vim a file could
+  be attached only through the clipboard.
 - **Engagements.** `cnotes engagement new NAME` makes a vault for one job:
   scope, rules of engagement, a loot index, folders for hosts, findings and
   evidence, and `.cnotes/config` (read from any vault now) naming it and its

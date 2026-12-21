@@ -559,7 +559,9 @@ it. cnotes puts them in for you:
   `cnotes attach Chores --clipboard`. `--print` only saves them and prints
   the links.
 - **In Vim:** `:CnotesPasteImage` saves the clipboard's picture the same
-  way and puts its link where the cursor is.
+  way and puts its link where the cursor is; `:CnotesAttach
+  ~/Downloads/report.pdf` does it for a file by its name (`Tab` completes
+  the path). `:attach` is cnotes's own command, on its screen, not Vim's.
 
 The files go in the folder Obsidian is set to use for new attachments
 (Settings, Files and links); in a vault that is not Obsidian's, in

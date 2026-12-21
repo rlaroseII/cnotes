@@ -37,6 +37,17 @@ otherwise your vimrc decides. :set number! turns them on or off in Vim.
 <                   It reads the clipboard with wl-paste (Wayland), xclip
                     (X11), PowerShell (WSL) or pngpaste (macOS).
 
+                                                *:CnotesAttach*
+:CnotesAttach {file} ...
+                    Copies the files into the vault's attachment folder, as
+                    cnotes's :attach does, and puts their links after the
+                    cursor: ![[report.pdf]], which Obsidian shows in place.
+                    Tab completes the path; ~ works. The note must have been
+                    written once; the links are in the buffer, saved when
+                    you write it. >
+                        :CnotesAttach ~/Downloads/report.pdf
+<
+
 Settings, in your vimrc:
   let g:cnotes_bin = 'cnotes'          the program to ask
   let g:cnotes_auto = 0                complete only on CTRL-X CTRL-O

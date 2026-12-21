@@ -143,6 +143,9 @@ shows a picture full screen.
 ### cmd: in Vim: the clipboard's picture, its link after the cursor
     :CnotesPasteImage
 
+### cmd: in Vim: a file by its name (Tab completes the path), its link after the cursor
+    :CnotesAttach ~/Downloads/report.pdf
+
 ### conf: new attachments beside the note
     attachment_folder = ./
 
@@ -1293,6 +1296,9 @@ sudo) adds completion of links, tags and properties.
 
 ### vim: the clipboard's picture into the vault, its link at the cursor
     :CnotesPasteImage
+
+### vim: a file into the vault by its name, its link at the cursor
+    :CnotesAttach ~/Downloads/report.pdf
 
 #### Spelling
 
