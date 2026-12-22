@@ -979,6 +979,52 @@ always said.
 ### conf: your age identity (made on first use if missing)
     age_identity = ~/.config/cnotes/age-identity.txt
 
+## Incidents
+guide: 15 Notes while you SSH
+also: incident, incidents, incident response, ir, forensics, compromised, hacked, breach, case, timeline, evidence collection
+
+`cnotes ir HOST` collects evidence from a machine that may be compromised,
+over one ssh session: the most short-lived things first, reading only,
+nothing written there. Each piece is kept in `evidence/ir/` with its
+SHA-256; what is worth a look goes into the host's note as tasks. A **case**
+is a vault for one incident, with a timeline in UTC.
+
+### cmd: evidence from a host (its sudo must not ask a password)
+    cnotes ir web01 --sudo
+
+### cmd: from an address with no note yet (one is made)
+    cnotes ir admin@10.0.0.9 --sudo
+
+### cmd: from this computer
+    cnotes ir here --sudo
+
+### key: on a host's note, in cnotes: that host
+    :ir --sudo
+
+### cmd: see exactly what it would run there
+    cnotes ir web01 --dry-run
+
+### cmd: what it collects, piece by piece
+    cnotes ir pieces
+
+### cmd: only these pieces, looking 30 days back
+    cnotes ir web01 --only auth,logins,ssh-keys --days 30
+
+### cmd: check later that nothing in a collection changed (in its folder)
+    sha256sum -c SHA256SUMS
+
+### cmd: open a case for an incident
+    cnotes case new 2026-12-web01
+
+### cmd: a line in the case's timeline, now
+    cnotes case add "Took web01 off the network"
+
+### cmd: one for something that happened earlier (UTC)
+    cnotes case add --at "2026-12-22 03:10" "First login from 203.0.113.5"
+
+### cmd: where the case stands
+    cnotes case
+
 ## Importing scans
 guide: 15 Notes while you SSH
 also: importing, masscan, rustscan, naabu, nuclei, httpx, ffuf, feroxbuster, gobuster, testssl, nessus, burp, nikto, scanners

@@ -5,6 +5,14 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 ## [Unreleased]
 
 ### Added
+- **Incident response.** `cnotes ir HOST` (`:ir` on a host's note, `ir
+  here` for this computer) collects evidence from a machine that may be
+  compromised, over one ssh session and reading only: 22 pieces, the most
+  short-lived first, each kept in `evidence/ir/` with the script and a
+  `SHA256SUMS`. What is worth a look goes into the host's note as tasks.
+- **Cases.** `cnotes case new NAME` makes a vault for one incident; `cnotes
+  case add [--at WHEN] TEXT` puts a line in its UTC timeline in time order;
+  `cnotes case` says where it stands.
 - `:CnotesAttach FILE...` in the Vim plugin: files by name (Tab completes
   the path) into the vault's attachment folder, their links after the
   cursor. `:attach` was cnotes's own command only, so from Vim a file could
@@ -141,6 +149,10 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - `CNOTES_SYNC_HOST`: what sync calls this computer in commits and conflict
   copies (the host name by default).
 - The man page documents `cnotes sync`, `sync = on` and `CNOTES_SYNC_HOST`.
+
+### Fixed
+- The notes `cnotes engagement new` makes no longer name a `cnotes finding`
+  command, which does not exist; the man page has `engagement` and `loot`.
 
 ### Changed
 - `cnotes import nmap` counts a host with open ports and no `<status>`

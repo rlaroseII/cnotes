@@ -1,0 +1,61 @@
+#ifndef IR_H
+#define IR_H
+
+/*
+ * cnotes ir: what is collected from a machine that may be compromised, and
+ * what in it is worth a look. One sh script, sent on ssh's standard input
+ * (nothing is written on the machine), reads the most short-lived things
+ * first and prints each piece between marker lines that carry a random
+ * token, so no file name or log line there can pass for a marker. No
+ * ncurses, no ssh here: cli_ir.c runs it.
+ */
+
+#include <stddef.h>
+
+#include "util.h"
+
+typedef struct {
+    const char *name;       /* the piece's name, and its file's */
+    const char *what;       /* for people */
+    int root;               /* incomplete without root */
+    const char *cmd;        /* sh; $D is the days to look back */
+} IrPiece;
+extern const IrPiece IR_PIECES[];           /* ends with a NULL name */
+#define IR_HISTORY "shell-history"          /* only when asked for: may hold passwords */
+#define IR_PIECE_MAX 8388608                /* bytes kept of each piece */
+
+/* Is `name` one of them? */
+int ir_piece_ok(const char *name);
+/* The script: the pieces in `only` (all but IR_HISTORY if it is empty),
+ * and IR_HISTORY too if `history`. */
+void ir_script(const char *token, int days, const StrVec *only, int history, Buf *out);
+
+typedef struct {
+    char name[40];
+    char *data;             /* NUL-terminated; may hold NULs before `len` */
+    size_t len;
+    int whole;              /* its end marker came */
+} IrPart;
+typedef struct {
+    IrPart *items;
+    size_t len, cap;
+} IrParts;
+/* The pieces in what the script printed. */
+void ir_parse(const char *text, size_t n, const char *token, IrParts *out);
+const IrPart *ir_part(const IrParts *p, const char *name);
+void ir_parts_free(IrParts *p);
+
+/* What is worth a look, each a line of Markdown (what came from the machine
+ * in code spans, control characters dropped). `now`: this computer's clock
+ * when the machine's was read. Facts, not verdicts: an empty list does not
+ * mean the machine is clean. */
+void ir_triage(const IrParts *p, long long now, StrVec *out);
+
+/* A line for a case's timeline put in time order among its "- <UTC> ..."
+ * lines (after the last one if it is the latest). Caller frees. */
+char *ir_timeline_add(const char *text, const char *stamp, const char *what);
+/* "2026-12-22 14:05[:30]" (or with a T, and a Z), UTC, made
+ * "2026-12-22T14:05:30Z". 0, or -1. */
+int ir_stamp(const char *in, char *out, size_t n);
+
+#endif

@@ -133,6 +133,8 @@ _cnotes() {
     'jobs:background scans: progress, log, stop'
     'engagement:make or report an engagement vault'
     'loot:credentials and hashes, kept encrypted'
+    'ir:evidence from a machine that may be compromised'
+    'case:open an incident case, or add to its timeline'
     'net:ping, trace, dns, port or http, the answer kept with --note'
     'dump:everything, for debugging'
   )
@@ -179,6 +181,14 @@ _cnotes() {
             '--resume[continue a scan cut short]:gnmap:_files -g "*.gnmap"' \
             '--dry-run[show what would run]' \
             '1:profile or target:(find top full udp svc vuln os profiles)' '*:target:_cnotes_hosts' ;;
+        ir)
+          _arguments $common '--sudo[through sudo]' '--days[days to look back]:days: ' \
+            '--only[these pieces]:pieces: ' '--history[shell histories too]' \
+            '--note[in this note]:note:_cnotes_notes' '--no-note[only the evidence]' \
+            '--dry-run[show the script]' '1:host:_cnotes_hosts' ;;
+        case)
+          _arguments $common '1:what:(new add)' '--dir[the folder it goes in]:folder:_files -/' \
+            '--at[when, UTC]:time: ' '*:text: ' ;;
         jobs)
           _arguments $common '1:what:(log stop clear)' '2:job: ' ;;
         net)

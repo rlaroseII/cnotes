@@ -87,6 +87,8 @@ jobs:
         run: python3 tests/test_nmap.py
       - name: Engagements, the loot store, the importers (sanitizers on)
         run: python3 tests/test_engage.py
+      - name: Incident evidence and cases (stand-in ssh; sanitizers on)
+        run: python3 tests/test_ir.py
       - name: The practice vault matches the guide
         run: python3 tools/tutorial_vault.py --check
       - name: Fuzz the parsers (sanitizers on)
@@ -218,6 +220,8 @@ jobs:
         run: python3 tests/test_nmap.py
       - name: Engagements, the loot store, the importers (sanitizers on)
         run: python3 tests/test_engage.py
+      - name: Incident evidence and cases (stand-in ssh; sanitizers on)
+        run: python3 tests/test_ir.py
       - name: The practice vault matches the guide
         run: python3 tools/tutorial_vault.py --check
       - name: Fuzz the parsers (sanitizers on)

@@ -143,6 +143,13 @@ static void usage(FILE *f)
           "                            engagement says where it stands\n"
           "  loot [add|show|rm]        credentials and hashes, kept encrypted (age), never in\n"
           "                            the vault; cnotes loot lists them, values hidden\n"
+          "  ir HOST|here              evidence from a machine that may be compromised, over\n"
+          "                            ssh, reading only: processes, connections, logins, keys,\n"
+          "                            cron, recent files... each kept with its SHA-256, what is\n"
+          "                            worth a look in its note (--sudo, --days N, --only A,B,\n"
+          "                            --history, --dry-run shows the script; ir pieces)\n"
+          "  case new NAME             a vault for one incident; case add TEXT: a line in its\n"
+          "                            timeline (UTC; --at WHEN); case: where it stands\n"
           "  net CHECK TARGET          ping, trace, dns NAME [TYPE] [@SERVER], port HOST\n"
           "                            PORT..., http URL (TARGET may be a host's note;\n"
           "                            --note NOTE keeps the answer there)\n"
@@ -2554,6 +2561,7 @@ static const struct {
     { "scan", cmd_scan },         { "capture", cmd_capture },
     { "nmap", cmd_nmap },         { "jobs", cmd_jobs },
     { "engagement", cmd_engagement }, { "loot", cmd_loot },
+    { "ir", cmd_ir },             { "case", cmd_case },
     { "net", cmd_net },           { "snapshot", cmd_snapshot },
     { "snapshots", cmd_snapshots }, { "snapshot-diff", cmd_snapshot_diff },
     { "log", cmd_log },           { "ticket", cmd_ticket },
@@ -3221,7 +3229,8 @@ int main(int argc, char **argv)
             opts_done = 1;                  /* after the host: ssh's own options */
         if (npos >= 1 && (!strcmp(pos[0], "capture") || !strcmp(pos[0], "net") ||
                           !strcmp(pos[0], "nmap") || !strcmp(pos[0], "engagement") ||
-                          !strcmp(pos[0], "loot")))
+                          !strcmp(pos[0], "loot") || !strcmp(pos[0], "ir") ||
+                          !strcmp(pos[0], "case")))
             opts_done = 1;                  /* (they read their own options) */
         if (opts_done || a[0] != '-' || !a[1]) {
             pos[npos++] = argv[i];

@@ -410,6 +410,7 @@ void net_check(App *a, int kind, const StrVec *words);
 void capture_here(App *a, const StrVec *words);
 /* :nmap: cnotes nmap in the terminal (on a host's note, with no target: that host). */
 void nmap_here(App *a, const StrVec *words);
+void ir_here(App *a, const StrVec *words);
 /* V on a packet capture: termshark, else tshark or tcpdump in a pager:
  * the one linked on the bar's line, else (unless only_line) the note's
  * last. 1 if there was one (shown), 0 if not. */

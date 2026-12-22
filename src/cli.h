@@ -136,6 +136,13 @@ int cmd_import_nmap(const Ctx *c, const Vault *v, int nfiles, char **files);
 /* Other tools' output into host notes by address (masscan, naabu, nuclei,
  * httpx, ffuf, testssl, nessus, burp, nikto, ...). */
 int cmd_import_tool(const Ctx *c, const Vault *v, const char *tool, int nfiles, char **files);
+/* cli_engage.c, shared with cases: a name for a vault's folder, and a file
+ * (its folders made) in `dir`. */
+int engage_name_ok(const char *s);
+int engage_write(const char *dir, const char *rel, const char *text);
+/* cli_ir.c */
+int cmd_ir(const Ctx *c, const Vault *v);
+int cmd_case(const Ctx *c, const Vault *v);
 /* Is `name` an nmap profile (built in, or nmap_profile in the settings)? */
 int nmap_is_profile(const Settings *s, const char *name);
 int cmd_net(const Ctx *c, const Vault *v);

@@ -361,6 +361,10 @@ log (each evidence file named by its SHA-256), `cnotes loot` keeps
 credentials and hashes encrypted with age (never in the vault), and `cnotes
 import` files masscan, naabu, nuclei, httpx, ffuf, testssl, Nessus, Burp and
 nikto output into the host notes. See [Engagements](docs/GUIDE.md#engagements-the-activity-log-and-loot).
+`cnotes ir HOST` collects evidence from a machine that may be compromised,
+over ssh and reading only, and puts what is worth a look in its note;
+`cnotes case new NAME` keeps an incident and its timeline. See
+[Incidents](docs/GUIDE.md#incidents-evidence-cases-and-timelines).
 
 **Spreadsheets and reports:** `--xlsx FILE` writes any list as an Excel
 workbook, built in with no library (a frozen header with filters, dates as

@@ -33,6 +33,7 @@
 #include "nettools.h"
 #include "nmapxml.h"
 #include "evidence.h"
+#include "ir.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -872,6 +873,38 @@ static void run_nmap(const char *t)
     nm_in_list(t, 80);
 }
 
+/* cnotes ir on what a hostile machine may send: any bytes, as every piece. */
+static void run_ir(const char *t)
+{
+    IrParts p = {0};
+    StrVec v = {0};
+    Buf b = {0};
+    ir_parse(t, strlen(t), "T", &p);
+    ir_parts_free(&p);
+    for (size_t i = 0; IR_PIECES[i].name; i++) {
+        buf_adds(&b, "\nT begin ");
+        buf_adds(&b, IR_PIECES[i].name);
+        buf_adds(&b, "\n");
+        buf_adds(&b, t);
+        if (rnd(4)) {
+            buf_adds(&b, "\nT end ");
+            buf_adds(&b, IR_PIECES[i].name);
+            buf_adds(&b, "\n");
+        }
+    }
+    ir_parse(b.s, b.len, "T", &p);
+    ir_triage(&p, 1000000, &v);
+    for (size_t i = 0; i < v.len; i++)
+        if (strchr(v.items[i], '\n') || strchr(v.items[i], 27))
+            abort();                        /* one safe line each */
+    sv_free(&v);
+    ir_parts_free(&p);
+    buf_free(&b);
+    char st[24];
+    ir_stamp(t, st, sizeof st);
+    free(ir_timeline_add(t, "2026-12-22T11:00:00Z", t));
+}
+
 /* The evidence helpers on random text: a hash never crashes, job fields and
  * the progress line stay in bounds. */
 static void run_evidence(const char *t)
@@ -895,6 +928,7 @@ static void run_text(const char *t)
     run_net(t);
     run_nmap(t);
     run_evidence(t);
+    run_ir(t);
     JsonValue j;
     if (json_parse(t, &j) == 0) {
         json_object_get(&j, "a");

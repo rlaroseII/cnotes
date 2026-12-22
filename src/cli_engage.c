@@ -410,7 +410,7 @@ static void field(const char *line, int which, char *out, size_t n, const char *
 
 /* --- engagement -------------------------------------------------------- */
 
-static int name_ok(const char *s)
+int engage_name_ok(const char *s)
 {
     if (!*s || strlen(s) > 80 || *s == '.' || *s == '-')
         return 0;
@@ -421,7 +421,7 @@ static int name_ok(const char *s)
     return 1;
 }
 
-static int write_at(const char *dir, const char *rel, const char *text)
+int engage_write(const char *dir, const char *rel, const char *text)
 {
     Buf p = {0};
     buf_adds(&p, dir);
@@ -436,7 +436,7 @@ static int write_at(const char *dir, const char *rel, const char *text)
 static int engagement_new(const Ctx *c, const char *name, const char *dir)
 {
     (void)c;
-    if (!name_ok(name)) {
+    if (!engage_name_ok(name)) {
         fprintf(stderr, "cnotes: an engagement's name is letters, digits, - _ . (e.g. "
                 "acme-2027-01)\n");
         return 2;
@@ -468,7 +468,7 @@ static int engagement_new(const Ctx *c, const char *name, const char *dir)
     buf_adds(&cfg, "engagement = ");
     buf_adds(&cfg, name);
     buf_adds(&cfg, "\ncredentials = local:loot.age\n");
-    bad |= write_at(root.s, ".cnotes/config", cfg.s);
+    bad |= engage_write(root.s, ".cnotes/config", cfg.s);
     buf_free(&cfg);
     Buf scope = {0};
     buf_adds(&scope, "---\nengagement: ");
@@ -477,21 +477,21 @@ static int engagement_new(const Ctx *c, const char *name, const char *dir)
     buf_adds(&scope, today);
     buf_adds(&scope, "\n---\n# Scope\n\n## In scope\n\n- \n\n## Out of scope\n\n- \n\n"
                      "## Contacts\n\n- \n");
-    bad |= write_at(root.s, "scope.md", scope.s);
+    bad |= engage_write(root.s, "scope.md", scope.s);
     buf_free(&scope);
-    bad |= write_at(root.s, "roe.md",
+    bad |= engage_write(root.s, "roe.md",
                     "# Rules of engagement\n\n- Window: \n- Allowed: \n- Not allowed: \n"
                     "- Report to: \n- Emergency contact: \n");
-    bad |= write_at(root.s, "loot.md",
+    bad |= engage_write(root.s, "loot.md",
                     "# Loot\n\nCredentials and hashes are kept **encrypted** by `cnotes loot`, "
                     "not here. This note is the index: what was found, where, and whether it "
                     "still works. `cnotes loot` lists them (values hidden); `cnotes loot show "
                     "ACCOUNT` puts one on the clipboard.\n");
-    bad |= write_at(root.s, "findings/README.md",
-                    "# Findings\n\nOne note per finding (`cnotes finding new`).\n");
-    bad |= write_at(root.s, "hosts/README.md",
+    bad |= engage_write(root.s, "findings/README.md",
+                    "# Findings\n\nOne note per finding.\n");
+    bad |= engage_write(root.s, "hosts/README.md",
                     "# Hosts\n\nOne note per host, filed by address by the scanners.\n");
-    bad |= write_at(root.s, "evidence/README.md",
+    bad |= engage_write(root.s, "evidence/README.md",
                     "# Evidence\n\nTool output, kept whole. The activity log (log.md) names "
                     "each file by its SHA-256.\n");
     Buf readme = {0};
@@ -501,9 +501,9 @@ static int engagement_new(const Ctx *c, const char *name, const char *dir)
     buf_adds(&readme, name);
     buf_adds(&readme, "\n\nAn engagement. [[scope]], [[roe]], [[loot]].\n\n"
                       "Credentials: local, loot.age (set in .cnotes/config).\n\n"
-                      "Scan with `cnotes nmap` (and the other tools); findings with "
-                      "`cnotes finding`; the report with `cnotes report`.\n");
-    bad |= write_at(root.s, "README.md", readme.s);
+                      "Scan with `cnotes nmap`; `cnotes import` files the other tools' "
+                      "output. Findings go in findings/, a note each.\n");
+    bad |= engage_write(root.s, "README.md", readme.s);
     buf_free(&readme);
     if (bad) {
         fprintf(stderr, "cnotes: some files could not be written in %s\n", root.s);

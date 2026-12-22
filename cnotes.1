@@ -1020,6 +1020,60 @@ runs it through sudo.
 .I file.gnmap
 continues a scan cut short and imports it again.
 .TP
+.B ir \fIhost\fP|\fBhere\fP \fR[\fP\-\-sudo\fR] [\fP\-\-days \fIN\fP\fR] [\fP\-\-only \fIpiece\fP,...\fR] [\fP\-\-history\fR] [\fP\-\-note \fInote\fP\fR] [\fP\-\-no\-note\fR] [\fP\-\-dry\-run\fR]\fP
+Collects evidence from a machine that may be compromised: a host's note, an
+address with no note yet (one is made), or this computer. One script over
+one ssh session reads the most short-lived things first and writes nothing
+there. Each piece is a file in
+.IR evidence/ir/host\-time/ ,
+with the script and a
+.I SHA256SUMS
+whose own SHA-256 is in the note and the activity log. What is worth a look
+goes into the note as tasks.
+.B \-\-sudo
+needs a sudo that asks no password on that host.
+.B \-\-days
+(7) is how far back it looks;
+.B \-\-history
+adds the shell histories, which may hold passwords;
+.B \-\-dry\-run
+shows the script. The exit status is 1 if a piece is missing or cut short.
+.TP
+.B ir pieces
+Lists what it collects.
+.TP
+.B case new \fIname\fP \fR[\fP\-\-dir \fIdir\fP\fR]\fP
+Makes a vault for one incident: a summary, a timeline, indicators, and
+folders for hosts, findings and evidence.
+.TP
+.B case add \fR[\fP\-\-at \fI"YYYY\-MM\-DD HH:MM"\fP\fR]\fP \fItext\fP
+Puts a line in the case's timeline, in time order. Times are UTC.
+.TP
+.B case
+Where the case stands: counts, and the timeline's last lines.
+.TP
+.B engagement new \fIname\fP \fR[\fP\-\-dir \fIdir\fP\fR]\fP
+Makes a vault for one engagement: scope, rules of engagement, and folders
+for hosts, findings and evidence. Without
+.BR new ,
+says where the engagement stands.
+.TP
+.B loot \fR[\fPadd \fIaccount\fP\fR|\fPshow \fIaccount\fP\fR|\fPrm \fIaccount\fP\fR]\fP
+Credentials and hashes in a file encrypted with
+.BR age (1),
+kept where the
+.B credentials
+setting says. Alone it lists them, values hidden;
+.B show
+puts one on the clipboard for 30 seconds. For
+.BR add ,
+.B \-\-where
+and
+.B \-\-type
+describe it, and
+.B \-\-stdin
+keeps the value off the command line.
+.TP
 .B jobs \fR[\fPlog \fIid\fP\fR|\fPstop \fIid\fP\fR|\fPclear\fR]\fP
 Background scans: each one's state and nmap's latest progress line; its
 log; stopping one (nmap stops as on Ctrl-C and what it found is imported);

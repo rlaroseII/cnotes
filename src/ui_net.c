@@ -9,6 +9,9 @@
  *       computer), the .pcap and what it holds at the end of the note.
  *   :nmap  runs `cnotes nmap` in the terminal: on a host's note with no
  *       target, that host; the scan updates every host note it found.
+ *   :ir  runs `cnotes ir` in the terminal: evidence from the host on
+ *       screen (or HOST, or here) into the vault, what is worth a look
+ *       into its note.
  *   V on a capture's link: termshark, else tshark (or tcpdump) in less.
  */
 #define _XOPEN_SOURCE 700
@@ -210,6 +213,52 @@ void nmap_here(App *a, const StrVec *given)
     reload(a, keep);
     snprintf(a->msg, sizeof a->msg, rc == 0 ? "the scan is in each host's note (Services, Scans)"
                                              : "nmap said why on the screen (:help nmap)");
+    free(keep);
+}
+
+void ir_here(App *a, const StrVec *given)
+{
+    a->mode = MODE_NORMAL;
+    const Note *n = current(a);
+    char *keep = n && !a->trashview ? xstrdup(n->rel) : NULL;
+    const Note *hn = host_on_screen(a);
+    int named = 0;                          /* a host given? */
+    for (size_t i = 0; i < given->len; i++) {
+        const char *w = given->items[i];
+        if (!strcmp(w, "--days") || !strcmp(w, "--only") || !strcmp(w, "--note"))
+            i++;
+        else if (w[0] != '-')
+            named = 1;
+    }
+    if (!named && !hn) {
+        snprintf(a->msg, sizeof a->msg, ":ir HOST or here (on a host's note: that host); --sudo; "
+                 ":help incident");
+        free(keep);
+        return;
+    }
+    char *exe = cn_self_exe();
+    StrVec argv = {0};
+    sv_push(&argv, xstrdup(exe ? exe : "cnotes"));
+    free(exe);
+    sv_push(&argv, xstrdup("--vault"));
+    sv_push(&argv, xstrdup(a->root));
+    sv_push(&argv, xstrdup("ir"));
+    if (!named && hn)
+        sv_push(&argv, xstrdup(hn->title));
+    for (size_t i = 0; i < given->len; i++)
+        sv_push(&argv, xstrdup(given->items[i]));
+    struct sigaction ign, old;
+    memset(&ign, 0, sizeof ign);
+    ign.sa_handler = SIG_IGN;
+    sigemptyset(&ign.sa_mask);
+    sigaction(SIGINT, &ign, &old);          /* Ctrl-C stops the collecting, not cnotes */
+    int rc = setup_run_here(&argv, "your notes");
+    sigaction(SIGINT, &old, NULL);
+    sv_free(&argv);
+    reload(a, keep);
+    snprintf(a->msg, sizeof a->msg, rc == 0 ? "the evidence is kept; what is worth a look is at the "
+                                              "end of the note"
+                                            : "not all of it came: it said why on the screen");
     free(keep);
 }
 

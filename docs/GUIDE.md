@@ -1589,6 +1589,52 @@ pushed back over that host's ssh session. Where they are kept is printed
 every time. A value never reaches the activity log, and `--stdin` keeps it
 off the command line.
 
+### Incidents: evidence, cases and timelines
+
+```sh
+cnotes case new 2026-12-web01             # a vault for one incident
+cd 2026-12-web01
+cnotes ir admin@10.0.0.9 --sudo           # evidence first, before a reboot or a cleanup
+cnotes case add "Took web01 off the network"
+cnotes case add --at "2026-12-22 03:10" "First login from 203.0.113.5"
+cnotes case                               # counts, and the timeline's last lines
+```
+
+`cnotes ir` works in any vault, on a host's note, on an address with no note
+yet, or on `here`; `:ir` does it for the host on screen. It sends one script
+over one ssh session and changes no file there. The most short-lived things
+come first: the clock, who is logged in, processes and the file each one
+runs, connections, then logins, the ssh and sudo logs, accounts, ssh keys,
+cron and timers, services, files changed in the last `--days` (7), setuid
+programs, packages and the state of SELinux and the firewall. `cnotes ir
+pieces` lists them, and `--dry-run` shows the script.
+
+Each piece is a read-only file in `evidence/ir/HOST-TIME/`, beside the script
+that made it and a `SHA256SUMS`. That file's own SHA-256 is in the note,
+and its start in `log.md`, so `sha256sum -c SHA256SUMS` shows later whether
+anything was altered.
+
+The note gets what is worth a look, as tasks: a program running from `/tmp`,
+from memory or from a deleted file, a second account with user ID 0, an ssh
+login accepted after many failures from the same address, key files changed
+lately, cron lines that download, a setuid program in a scratch folder,
+`/etc/ld.so.preload`, and a clock that is off.
+
+What to know before you rely on it:
+
+- **Without root it is partial.** `--sudo` needs a sudo that asks no password
+  on that host; without it, other users' processes, sockets, keys and most
+  logs are missing, and the note says so.
+- **It uses the machine's own programs.** A rootkit can lie to them. An empty
+  list means these few checks found nothing, not that the machine is clean.
+- **Collecting leaves traces:** an ssh login, a sudo line in the logs, and
+  the read times of files. For a legal case, take a disk and memory image
+  with forensic tools instead.
+- **The evidence is sensitive.** It is kept as it came: account names, log
+  lines, and any password someone typed on a command line. Shell histories
+  are left out unless you add `--history`. If the vault syncs to GitHub, the
+  evidence goes there too, so keep a case in a vault of its own.
+
 ### Importing other tools' output
 
 ```sh
@@ -2113,6 +2159,7 @@ what you expected, and what happened.
 | `cnotes scan 10.0.0.0/24` | who answers, on which ports (`--add` host notes) |
 | `:ping`, `:trace`, `:dns`, `:port`, `:http` | a quick check, its answer kept in the note (`cnotes net ...` from a shell) |
 | `:capture` | packets with tcpdump, here or on a host's note's host; the `.pcap` and what it holds into the note; `V` reads it |
+| `cnotes ir HOST` | evidence from a machine that may be compromised, and what is worth a look; `cnotes case new NAME` opens an incident case |
 | `cnotes engagement new NAME` | a vault for one job, with an activity log; `cnotes loot` keeps credentials encrypted |
 | `cnotes import nuclei FILE` | other tools' output (masscan, naabu, nuclei, httpx, ffuf, testssl, Nessus, Burp, nikto) into host notes |
 | `:nmap [PROFILE] TARGET` | nmap, its files kept in `evidence/nmap/`, each host into its note with what changed; `--bg`, `:jobs` |
