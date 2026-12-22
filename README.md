@@ -368,6 +368,9 @@ over ssh and reading only, and puts what is worth a look in its note;
 `cnotes baseline HOST` keeps a machine's state while it is good, and `cnotes
 drift` says what changed since, telling updates from tampering. See
 [Baselines and drift](docs/GUIDE.md#baselines-and-drift-what-changed-on-a-machine).
+`cnotes harden HOST` checks how a machine is set up, and keeps what to fix, and
+how, as tasks in its note. See
+[Hardening](docs/GUIDE.md#hardening-is-a-machine-set-up-as-it-should-be).
 
 **Spreadsheets and reports:** `--xlsx FILE` writes any list as an Excel
 workbook, built in with no library (a frozen header with filters, dates as

@@ -146,6 +146,8 @@ int cmd_case(const Ctx *c, const Vault *v);
 /* cli_baseline.c */
 int cmd_baseline(const Ctx *c, const Vault *v);
 int cmd_drift(const Ctx *c, const Vault *v);
+/* cli_harden.c */
+int cmd_harden(const Ctx *c, const Vault *v);
 /* Is `name` an nmap profile (built in, or nmap_profile in the settings)? */
 int nmap_is_profile(const Settings *s, const char *name);
 int cmd_net(const Ctx *c, const Vault *v);

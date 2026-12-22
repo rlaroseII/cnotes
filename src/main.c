@@ -143,7 +143,8 @@ static void usage(FILE *f)
           "                            engagement says where it stands\n"
           "  loot [add|show|rm]        credentials and hashes, kept encrypted (age), never in\n"
           "                            the vault; cnotes loot lists them, values hidden\n"
-          "  ir HOST|here              evidence from a machine that may be compromised, over\n"
+          , f);
+    fputs("  ir HOST|here              evidence from a machine that may be compromised, over\n"
           "                            ssh, reading only: processes, connections, logins, keys,\n"
           "                            cron, recent files... each kept with its SHA-256, what is\n"
           "                            worth a look in its note (--sudo, --days N, --only A,B,\n"
@@ -156,6 +157,10 @@ static void usage(FILE *f)
           "                            what an update did is only counted (--last: again, all\n"
           "                            of it; --accept: the last look is the new baseline;\n"
           "                            --quiet: only what is new, for cron)\n"
+          "  harden HOST...|here       is it set up as it should be: ssh, firewall, SELinux,\n"
+          "                            accounts, permissions, kernel, logs... what to fix and\n"
+          "                            how, as tasks in its note that the next run ticks\n"
+          "                            (--sudo; --accept ID: not on this host; harden checks)\n"
           "  case new NAME             a vault for one incident; case add TEXT: a line in its\n"
           "                            timeline (UTC; --at WHEN); case: where it stands\n"
           "  net CHECK TARGET          ping, trace, dns NAME [TYPE] [@SERVER], port HOST\n"
@@ -2572,6 +2577,7 @@ static const struct {
     { "engagement", cmd_engagement }, { "loot", cmd_loot },
     { "ir", cmd_ir },             { "case", cmd_case },
     { "baseline", cmd_baseline }, { "drift", cmd_drift },
+    { "harden", cmd_harden },
     { "net", cmd_net },           { "snapshot", cmd_snapshot },
     { "snapshots", cmd_snapshots }, { "snapshot-diff", cmd_snapshot_diff },
     { "log", cmd_log },           { "ticket", cmd_ticket },
@@ -3241,7 +3247,7 @@ int main(int argc, char **argv)
                           !strcmp(pos[0], "nmap") || !strcmp(pos[0], "engagement") ||
                           !strcmp(pos[0], "loot") || !strcmp(pos[0], "ir") ||
                           !strcmp(pos[0], "case") || !strcmp(pos[0], "baseline") ||
-                          !strcmp(pos[0], "drift")))
+                          !strcmp(pos[0], "drift") || !strcmp(pos[0], "harden")))
             opts_done = 1;                  /* (they read their own options) */
         if (opts_done || a[0] != '-' || !a[1]) {
             pos[npos++] = argv[i];

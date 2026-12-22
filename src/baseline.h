@@ -17,7 +17,6 @@
 #include "util.h"
 
 extern const IrPiece BL_PIECES[];           /* ends with a NULL name */
-extern const char BL_SETUP[];               /* sh run before them */
 #define BL_PIECE_MAX ((size_t)64 << 20)     /* bytes of each */
 #define BL_PIECE_SECS 900                   /* seconds for each */
 

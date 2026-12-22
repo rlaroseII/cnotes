@@ -91,6 +91,8 @@ jobs:
         run: python3 tests/test_ir.py
       - name: Baselines and drift (stand-in ssh; sanitizers on)
         run: python3 tests/test_baseline.py
+      - name: Hardening checks (stand-in ssh; sanitizers on)
+        run: python3 tests/test_harden.py
       - name: The practice vault matches the guide
         run: python3 tools/tutorial_vault.py --check
       - name: Fuzz the parsers (sanitizers on)
@@ -226,6 +228,8 @@ jobs:
         run: python3 tests/test_ir.py
       - name: Baselines and drift (stand-in ssh; sanitizers on)
         run: python3 tests/test_baseline.py
+      - name: Hardening checks (stand-in ssh; sanitizers on)
+        run: python3 tests/test_harden.py
       - name: The practice vault matches the guide
         run: python3 tools/tutorial_vault.py --check
       - name: Fuzz the parsers (sanitizers on)

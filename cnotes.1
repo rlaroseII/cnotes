@@ -1086,6 +1086,26 @@ makes exactly that the baseline;
 prints only what is new or failed, for cron. The exit status is 0 with no
 change, 1 with changes, 2 if something could not be compared.
 .TP
+.B harden \fR[\fP\fIhost\fP\fR...|\fPhere\fR] [\fP\-\-sudo\fR] [\fP\-\-accept \fIid\fP,...\fR] [\fP\-\-quiet\fR] [\fP\-\-jobs \fIN\fP\fR] [\fP\-\-no\-note\fR] [\fP\-\-dry\-run\fR]\fP
+Checks whether a machine is set up as it should be: ssh, firewall, SELinux
+or AppArmor, accounts, permissions, kernel settings, clock, logs and open
+ports. It reads over ssh and changes nothing there. The host's note gets a
+part with what to fix, as tasks, each with how to fix it on that system; the
+next run ticks what has been fixed.
+.B \-\-accept
+puts a check in the note's
+.B harden_accept
+property: it need not pass on that host, and is named each time. What could
+not be read is not known, never passed;
+.B \-\-sudo
+needs a sudo that asks no password there. The warnings of a Lynis report
+found there come in too. Without a host it says how each stood when last
+checked. The exit status is 0 with nothing to fix, 1 with something, 2 if a
+host could not be checked.
+.TP
+.B harden checks
+Lists what it checks.
+.TP
 .B engagement new \fIname\fP \fR[\fP\-\-dir \fIdir\fP\fR]\fP
 Makes a vault for one engagement: scope, rules of engagement, and folders
 for hosts, findings and evidence. Without

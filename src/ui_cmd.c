@@ -97,6 +97,7 @@ static const Cmd CMDS[] = {
     { "ir",              C_UI,     0, "evidence from a machine that may be compromised (on a host's note: it; here), --sudo" },
     { "baseline",        C_UI,     0, "a host's state while it is good, to compare with later (on its note: it), --sudo" },
     { "drift",           C_UI,     0, "what changed on a host since its baseline (on its note: it); --last, --accept" },
+    { "harden",          C_UI,     0, "is a host set up as it should be (on its note: it), what to fix and how; --sudo" },
     { "case",            C_CHANGE, 0, "add TEXT: a line in this incident case's timeline (--at WHEN, UTC)" },
     { "jobs",            C_SHOW,   0, "background scans: progress (log ID, stop ID, clear)" },
     { "ping",            C_UI,     0, "ping a host (on a host's note: it), the answer kept in this note" },
@@ -320,7 +321,7 @@ int run_colon(App *a, const char *line)
             attach_files(a, &files);
         sv_free(&files);
     } else if (c->kind == C_UI && (!strcmp(c->name, "ir") || !strcmp(c->name, "baseline") ||
-                                   !strcmp(c->name, "drift"))) {
+                                   !strcmp(c->name, "drift") || !strcmp(c->name, "harden"))) {
         StrVec rest = {0};
         for (size_t i = 1; i < w.len; i++)
             sv_push(&rest, xstrdup(w.items[i]));

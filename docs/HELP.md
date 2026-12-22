@@ -1068,6 +1068,43 @@ host's note as tasks; what an update did is only counted.
 ### conf: a port that is never the same
     drift_ignore = listening tcp 127.0.0.1:*
 
+## Hardening
+guide: 15 Notes while you SSH
+also: harden, hardening, secure, security check, security audit, compliance, lynis, cis, selinux, firewall, sshd, password policy, permissions
+
+`cnotes harden HOST` checks whether a machine is set up as it should be: ssh,
+firewall, SELinux or AppArmor, accounts, permissions, kernel, clock, logs and
+open ports. What to fix is a task in the host's note, with how to fix it on
+that system; the next run ticks what has been fixed. It changes nothing
+there.
+
+### cmd: check a host (its sudo must not ask a password)
+    cnotes harden web01 --sudo
+
+### cmd: this computer
+    cnotes harden here --sudo
+
+### cmd: every host, at once
+    cnotes harden all --sudo
+
+### key: on a host's note, in cnotes: that host
+    :harden --sudo
+
+### cmd: what it checks
+    cnotes harden checks
+
+### cmd: how each host stood when last checked
+    cnotes harden
+
+### cmd: a check this host need not pass
+    cnotes harden web01 --sudo --accept ssh-x11
+
+### note: the same, by hand, in the host's properties
+    harden_accept: [ssh-x11, password-age]
+
+### cmd: let Lynis look too; the next harden brings in what it found
+    sudo lynis audit system
+
 ## Importing scans
 guide: 15 Notes while you SSH
 also: importing, masscan, rustscan, naabu, nuclei, httpx, ffuf, feroxbuster, gobuster, testssl, nessus, burp, nikto, scanners

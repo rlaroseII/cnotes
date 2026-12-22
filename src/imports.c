@@ -153,44 +153,16 @@ static int note_for(const Ctx *c, const Vault *v, const char *addr, char *rel, s
 static char *upsert(const char *text, const char *addr, const char *tool, const char *title,
                     const char *body)
 {
-    char begin[80], end[80];
-    snprintf(begin, sizeof begin, "<!-- cnotes:%s -->", tool);
-    snprintf(end, sizeof end, "<!-- /cnotes:%s -->", tool);
-    Buf out = {0};
-    if (!text || !*text) {
-        buf_adds(&out, "---\nhost: ");
-        buf_adds(&out, addr);
-        buf_adds(&out, "\ntags: [scanned]\n---\n# ");
-        buf_adds(&out, addr);
-        buf_adds(&out, "\n\n");
-    } else {
-        const char *b = strstr(text, begin);
-        if (b) {                            /* replace in place */
-            const char *e = strstr(b, end);
-            e = e ? e + strlen(end) : b + strlen(b);
-            buf_add(&out, text, (size_t)(b - text));
-            buf_adds(&out, begin);
-            buf_adds(&out, "\n## ");
-            buf_adds(&out, title);
-            buf_adds(&out, "\n\n");
-            buf_adds(&out, body);
-            buf_adds(&out, end);
-            buf_adds(&out, *e ? e : "\n");
-            return buf_take(&out);
-        }
-        buf_adds(&out, text);
-        while (out.len && out.s[out.len - 1] == '\n')
-            out.s[--out.len] = '\0';
-        buf_adds(&out, "\n\n");
-    }
-    buf_adds(&out, begin);
-    buf_adds(&out, "\n## ");
-    buf_adds(&out, title);
-    buf_adds(&out, "\n\n");
-    buf_adds(&out, body);
-    buf_adds(&out, end);
-    buf_adds(&out, "\n");
-    return buf_take(&out);
+    if (text && *text)
+        return hosts_put_part(text, tool, title, body);
+    Buf head = {0};
+    buf_adds(&head, "---\nhost: ");
+    buf_adds(&head, addr);
+    buf_adds(&head, "\ntags: [scanned]\n---\n# ");
+    buf_adds(&head, addr);
+    char *with = hosts_put_part(head.s, tool, title, body);
+    buf_free(&head);
+    return with;
 }
 
 /* a markdown table cell */

@@ -35,6 +35,7 @@
 #include "evidence.h"
 #include "ir.h"
 #include "baseline.h"
+#include "harden.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -954,6 +955,45 @@ static void run_baseline(const char *t)
     buf_free(&b);
 }
 
+/* The checks on what a hostile machine may say, and a part of a note someone
+ * has written in: read, judged, written, read again. */
+static void run_harden(const char *t)
+{
+    static const char *const real[] = { "permitrootlogin\tyes\n", "zone a\tACCEPT\n", "w /a\t\n", "count w\t",
+                                        "secret /etc/shadow\t", "warning[]\tA-1|", "tcp 6379\t", "selinux\t",
+                                        "there\tyes\nrunning\tyes\nsettings\tread\nciphers\t", "twin " };
+    IrParts p = {0};
+    Buf b = {0}, part = {0};
+    for (size_t i = 0; HD_PIECES[i].name; i++) {
+        buf_adds(&b, "\nT begin ");
+        buf_adds(&b, HD_PIECES[i].name);
+        buf_adds(&b, "\n");
+        buf_adds(&b, real[rnd(sizeof real / sizeof real[0])]);
+        buf_adds(&b, t);
+        buf_adds(&b, rnd(5) ? "\n=ok\n\nT end " : "\n\nT end ");
+        buf_adds(&b, HD_PIECES[i].name);
+        buf_adds(&b, "\n");
+    }
+    ir_parse(b.s, b.len, "T", &p);
+    HdReport r;
+    hd_judge(&p, NULL, &r);
+    for (int k = 0; HD_CHECKS[k].id; k++)
+        if (r.r[k].what.s && (strchr(r.r[k].what.s, '\n') || strchr(r.r[k].what.s, 27)))
+            abort();
+    hd_part(&r, t, NULL, "2026-12-22 14:05", &part);
+    char *note = hosts_put_part(t, HD_PART, "Hardening", part.s), *in = hosts_get_part(note, HD_PART);
+    if (!in)
+        abort();
+    b.len = 0;
+    hd_part(&r, in, NULL, "2026-12-23 14:05", &b);
+    free(in);
+    free(note);
+    hd_free(&r);
+    ir_parts_free(&p);
+    buf_free(&b);
+    buf_free(&part);
+}
+
 /* The evidence helpers on random text: a hash never crashes, job fields and
  * the progress line stay in bounds. */
 static void run_evidence(const char *t)
@@ -979,6 +1019,7 @@ static void run_text(const char *t)
     run_evidence(t);
     run_ir(t);
     run_baseline(t);
+    run_harden(t);
     JsonValue j;
     if (json_parse(t, &j) == 0) {
         json_object_get(&j, "a");

@@ -121,6 +121,13 @@ char *hosts_set_prop(const char *text, const char *name, const char *value);
 /* `text` with "## heading" (and `body`, if any) added at the end. */
 char *hosts_add_visit(const char *text, const char *heading, const char *body);
 
+/* A part of a note that a tool writes again each time, between the lines
+ * <!-- cnotes:NAME --> and <!-- /cnotes:NAME -->: `text` with it replaced
+ * where it is, or added at the end; what is outside stays as it is. */
+char *hosts_put_part(const char *text, const char *name, const char *title, const char *body);
+/* What is between those lines now, or NULL. Caller frees both. */
+char *hosts_get_part(const char *text, const char *name);
+
 /* `text` with `content` added at the end as a fenced code block, without
  * trailing blank lines; the fence is longer than any ``` in it. */
 char *hosts_add_block(const char *text, const char *content);

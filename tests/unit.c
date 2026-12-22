@@ -18,6 +18,7 @@
 #include "evidence.h"
 #include "ir.h"
 #include "baseline.h"
+#include "harden.h"
 #include "hosts.h"
 #include "inventory.h"
 #include "netcalc.h"
@@ -4399,7 +4400,7 @@ static void test_baseline(void)
 {
     /* the script: every piece, tools tested first, valid quoting */
     Buf s = {0};
-    ir_script_of(BL_PIECES, "tok", BL_SETUP, BL_PIECE_MAX, 900, 1, &s);
+    ir_script_of(BL_PIECES, "tok", IR_SETUP, BL_PIECE_MAX, 900, 1, &s);
     CHECK(strstr(s.s, "renice") && strstr(s.s, "t sha256sum") && strstr(s.s, "\npiece files '") &&
           strstr(s.s, "timeout 900"), "baseline script");
     CHECK(!strstr(s.s, ">&2"), "baseline script, quiet: nothing on stderr to mix in");
@@ -4545,6 +4546,261 @@ static void test_baseline(void)
     buf_free(&t2);
 }
 
+static int hd_state(const IrParts *p, const char *id, const char *found, const char *fixed)
+{
+    HdReport r;
+    hd_judge(p, NULL, &r);
+    int k = hd_check(id, strlen(id)), s = k < 0 ? -1 : r.r[k].state;
+    if (k >= 0 && found && !(r.r[k].what.s && strstr(r.r[k].what.s, found)))
+        s = -2;
+    if (k >= 0 && fixed && !(r.r[k].fix.s && strstr(r.r[k].fix.s, fixed)))
+        s = -3;
+    hd_free(&r);
+    return s;
+}
+
+#define HD(name, text) ir_make(&p, name, text "=ok\n")
+#define RPM "id\tfedora\nlike\t\nsystemd\tyes\n"
+#define DEB "id\tubuntu\nlike\tdebian\nsystemd\tyes\n"
+#define SSHD "there\tyes\nrunning\tyes\nsettings\tread\nport\t22\n"
+
+static void test_harden(void)
+{
+    Buf s = {0};
+    ir_script_of(HD_PIECES, "tok", IR_SETUP, HD_PIECE_MAX, 900, 1, &s);
+    CHECK(strstr(s.s, "\npiece sshd '") && strstr(s.s, "\npiece lynis '"), "harden script");
+    buf_free(&s);
+    int n = 0;
+    for (; HD_CHECKS[n].id; n++)
+        CHECK(hd_check(HD_CHECKS[n].id, strlen(HD_CHECKS[n].id)) == n && HD_CHECKS[n].todo, "a check's id");
+    CHECK(n > 20 && n <= HD_MAX && hd_check("nope", 4) == -1, "the checks (%d)", n);
+
+    IrParts p = {0};
+    /* nothing read: nothing known, never passed */
+    ir_make(&p, "id", "0\n\n");
+    HdReport r;
+    hd_judge(&p, NULL, &r);
+    CHECK(r.pass == 0 && r.fail == 0 && r.unknown == n, "nothing read (%d %d %d)", r.pass, r.fail, r.unknown);
+    hd_free(&r);
+    ir_make(&p, "sshd", SSHD "permitrootlogin\tyes\npasswordauthentication\tyes\n");   /* no =ok */
+    CHECK(hd_state(&p, "ssh-root-login", NULL, NULL) == HD_UNKNOWN, "a piece without =ok");
+    ir_parts_free(&p);
+
+    /* ssh */
+    ir_make(&p, "id", "0\n\n");
+    HD("system", RPM);
+    HD("sshd", SSHD "dropin\tyes\npermitrootlogin\tyes\npasswordauthentication\tyes\n"
+               "kbdinteractiveauthentication\tno\nusepam\tyes\npermitemptypasswords\tno\nx11forwarding\tyes\n"
+               "ciphers\taes256-ctr,aes128-cbc\nmacs\thmac-sha1,hmac-sha2-256\n"
+               "kexalgorithms\tcurve25519-sha256,diffie-hellman-group14-sha1\n"
+               "pubkeyacceptedalgorithms\trsa-sha2-256,ssh-rsa,ssh-rsa-cert-v01@openssh.com\n"
+               "authenticationmethods\tany\n");
+    CHECK(hd_state(&p, "ssh-root-login", "PermitRootLogin yes", "sshd_config.d/00-hardening.conf") == HD_FAIL,
+          "root by password");
+    CHECK(hd_state(&p, "ssh-passwords", "`PasswordAuthentication yes`", "reload sshd") == HD_FAIL, "passwords");
+    CHECK(hd_state(&p, "ssh-empty-password", NULL, NULL) == HD_PASS, "no empty passwords");
+    CHECK(hd_state(&p, "ssh-weak-crypto", "`aes128-cbc`, `diffie-hellman-group14-sha1`, `ssh-rsa`",
+                   "update-crypto-policies") == HD_FAIL, "weak algorithms, and hmac-sha1 let be");
+    CHECK(hd_state(&p, "ssh-x11", NULL, NULL) == HD_FAIL, "X11");
+    ir_parts_free(&p);
+    ir_make(&p, "id", "0\n\n");
+    HD("system", DEB);
+    HD("sshd", SSHD "permitrootlogin\tyes\npasswordauthentication\tno\nkbdinteractiveauthentication\tyes\n"
+               "usepam\tno\nauthenticationmethods\tany\n");
+    CHECK(hd_state(&p, "ssh-root-login", NULL, NULL) == HD_PASS && hd_state(&p, "ssh-passwords", NULL, NULL) == HD_PASS,
+          "root by key only, no PAM");
+    ir_parts_free(&p);
+    ir_make(&p, "id", "0\n\n");
+    HD("system", DEB);
+    HD("sshd", SSHD "permitrootlogin\tno\npasswordauthentication\tno\nkbdinteractiveauthentication\tyes\n"
+               "usepam\tyes\nauthenticationmethods\tany\n");
+    CHECK(hd_state(&p, "ssh-passwords", "Kbd", "top of `/etc/ssh/sshd_config`") == HD_FAIL &&
+          hd_state(&p, "ssh-passwords", NULL, "reload ssh`") == HD_FAIL, "passwords by PAM, no drop-ins, Debian");
+    ir_parts_free(&p);
+    ir_make(&p, "id", "0\n\n");
+    HD("sshd", SSHD "permitrootlogin\tyes\npasswordauthentication\tyes\n"
+               "authenticationmethods\tpublickey,password publickey,keyboard-interactive\n");
+    CHECK(hd_state(&p, "ssh-passwords", NULL, NULL) == HD_PASS, "a key as well as a password");
+    ir_parts_free(&p);
+    ir_make(&p, "id", "0\n\n");
+    HD("sshd", SSHD "permitrootlogin\tyes\npasswordauthentication\tyes\n"
+               "authenticationmethods\tpublickey password\n");
+    CHECK(hd_state(&p, "ssh-passwords", NULL, NULL) == HD_FAIL, "a key or a password");
+    ir_parts_free(&p);
+    ir_make(&p, "id", "0\n\n");
+    HD("sshd", "there\tyes\n");
+    CHECK(hd_state(&p, "ssh-passwords", "not running", NULL) == HD_NA, "sshd not running");
+    ir_parts_free(&p);
+    ir_make(&p, "id", "1000\n\n");
+    HD("sshd", "there\tyes\nrunning\tyes\n");
+    CHECK(hd_state(&p, "ssh-passwords", NULL, NULL) == HD_UNKNOWN, "sshd -T without root");
+    ir_parts_free(&p);
+
+    /* the firewall: ssh's own port is let in first */
+    ir_make(&p, "id", "0\n\n");
+    HD("system", RPM);
+    HD("sshd", "there\tyes\nrunning\tyes\nsettings\tread\nport\t2222\n");
+    HD("firewall", "all\tread\n");
+    CHECK(hd_state(&p, "firewall", NULL, "firewall-offline-cmd --add-port=2222/tcp") == HD_FAIL, "no firewall");
+    ir_parts_free(&p);
+    ir_make(&p, "id", "1000\n\n");
+    HD("system", DEB);
+    HD("firewall", "");
+    CHECK(hd_state(&p, "firewall", NULL, NULL) == HD_UNKNOWN, "a firewall that needs root to see");
+    ir_parts_free(&p);
+    ir_make(&p, "id", "0\n\n");
+    HD("system", RPM);
+    HD("firewall", "firewalld\trunning\nzone public\tdefault\nzone trusted\tACCEPT\nall\tread\n"
+                   "wide public\t1025-65535/tcp\nwide public\t1025-65535/tcp\n");
+    CHECK(hd_state(&p, "firewall", "`trusted`", "set-default-zone=public") == HD_FAIL, "a zone that lets all in");
+    CHECK(hd_state(&p, "firewall-range", "`1025-65535/tcp in zone public`", NULL) == HD_FAIL, "a wide range");
+    ir_parts_free(&p);
+    ir_make(&p, "id", "0\n\n");
+    HD("system", "id\trhel\nlike\tfedora\nguest\twsl\n");
+    HD("firewall", "all\tread\n");
+    HD("access", "selinux\tDisabled\ncrypto\tLEGACY\n");
+    CHECK(hd_state(&p, "firewall", NULL, NULL) == HD_NA && hd_state(&p, "mandatory-access", NULL, NULL) == HD_NA,
+          "WSL: the host's");
+    CHECK(hd_state(&p, "crypto-policy", "LEGACY", "--set DEFAULT") == HD_FAIL, "LEGACY");
+    ir_parts_free(&p);
+
+    /* SELinux: each way it can be wrong has its own way back */
+    static const struct { const char *facts; int want; const char *how; } se[] = {
+        { "selinux\tEnforcing\nselinux-config\tenforcing\n=ok\n", HD_PASS, NULL },
+        { "selinux\tEnforcing\nselinux-config\tdisabled\n=ok\n", HD_FAIL, "put `SELINUX=enforcing`" },
+        { "selinux\tPermissive\nselinux-config\tpermissive\n=ok\n", HD_FAIL, "setenforce 1" },
+        { "selinux\tDisabled\nselinux-config\tdisabled\n=ok\n", HD_FAIL, "fixfiles -F onboot" },
+        { "selinux\tDisabled\nselinux-boot\toff\n=ok\n", HD_FAIL, "remove-args selinux" },
+        { "=ok\n", HD_UNKNOWN, NULL },
+    };
+    for (size_t i = 0; i < sizeof se / sizeof se[0]; i++) {
+        ir_make(&p, "id", "0\n\n");
+        HD("system", RPM);
+        ir_make(&p, "access", se[i].facts);
+        CHECK(hd_state(&p, "mandatory-access", NULL, se[i].how) == se[i].want, "SELinux %zu", i);
+        ir_parts_free(&p);
+    }
+
+    /* the rest */
+    ir_make(&p, "id", "0\n\n");
+    HD("system", RPM);
+    HD("accounts", "twin toor\t\nshadow\tread\nempty guest\t\nold bob\tMD5\nendless ann\tnever\n");
+    HD("sudo", "ann ALL=(ALL) NOPASSWD: ALL\t\n");
+    HD("keys", "");
+    HD("modes", "secret /etc/shadow\t644 root root\nsecret /etc/gshadow\t640 root shadow\n"
+                "secret /etc/sudoers\t440 bob root\nopen /etc/passwd\t646 root root\nopen /var/log\t775 root syslog\n");
+    HD("files", "w /etc/x`y\t\nw /b\t\ncount w\t2\nd /srv\t\ncount d\t1\n");
+    HD("kernel", "kernel/randomize_va_space\t0\nfs/protected_symlinks\t1\nnet/ipv4/tcp_syncookies\t2\n"
+                 "net/ipv4/conf/all/accept_source_route\t0\nredirects net/ipv4/conf/eth0/accept_redirects\ton\n");
+    HD("upkeep", "synced\tno\n");
+    HD("ports", "tcp 22\t0.0.0.0 sshd\ntcp 6379\t0.0.0.0 redis-server\ntcp 23\t[::] telnetd\n"
+                "tcp 514\t0.0.0.0 rsyslogd\n");
+    HD("lynis", "there\tyes\nreport\tread\nreport_datetime_start\t2026-12-22 14:00:00\nhardening_index\t63\n"
+                "warning[]\tAUTH-9308|No password `set`|-|-|\nsuggestion[]\tSSH-7408|Harden ssh|X11 (YES to NO)|-|\n"
+                "warning[]\tnonsense\nwarning[]\t<b>|x|-|-|\n");
+    CHECK(hd_state(&p, "root-twins", "toor", "vipw") == HD_FAIL && hd_state(&p, "no-password", "guest", NULL) == HD_FAIL &&
+          hd_state(&p, "old-hashes", "bob", NULL) == HD_FAIL && hd_state(&p, "password-age", "ann", "chage") == HD_FAIL,
+          "accounts");
+    CHECK(hd_state(&p, "sudo-no-password", "NOPASSWD", NULL) == HD_FAIL &&
+          hd_state(&p, "ssh-weak-keys", NULL, NULL) == HD_PASS, "sudo and keys");
+    CHECK(hd_state(&p, "key-files", "`/etc/shadow: 644 root root`, `/etc/sudoers: 440 bob root`, "
+                   "`/etc/passwd: 646 root root`", "chmod g-wx,o-rwx /etc/shadow`, `sudo chown root /etc/sudoers`") ==
+          HD_FAIL, "modes, and not a group that may");
+    CHECK(hd_state(&p, "world-writable", "`/etc/x?y`, `/b`", NULL) == HD_FAIL, "files, their names made safe");
+    CHECK(hd_state(&p, "no-owner", NULL, NULL) == HD_PASS, "no file without an owner");
+    CHECK(hd_state(&p, "kernel", "`kernel.randomize_va_space = 0`", "`kernel.randomize_va_space = 2`") == HD_FAIL,
+          "the kernel, and only what is wrong");
+    CHECK(hd_state(&p, "redirects", "ipv4.conf.*.accept_redirects", "accept_redirects = 0") == HD_FAIL, "redirects");
+    CHECK(hd_state(&p, "clock", NULL, "chronyd") == HD_FAIL && hd_state(&p, "logs-kept", NULL, "journal") == HD_FAIL &&
+          hd_state(&p, "audit", NULL, "auditd") == HD_FAIL, "upkeep");
+    CHECK(hd_state(&p, "open-databases", "`Redis on 0.0.0.0 redis-server, tcp 6379`", "127.0.0.1") == HD_FAIL &&
+          hd_state(&p, "clear-text", "telnet", NULL) == HD_FAIL && hd_state(&p, "clear-text", "rsh", NULL) == -2,
+          "ports, and a log server is not rsh");
+    hd_judge(&p, NULL, &r);
+    CHECK(r.lynis == 2 && r.warnings.len == 1 && !strcmp(r.warnings.items[0], "`No password ?set?` (AUTH-9308)") &&
+          r.suggestions.len == 1 && !strcmp(r.suggestions.items[0], "`Harden ssh`: `X11 (YES to NO)` (SSH-7408)"),
+          "Lynis (%s)", r.warnings.len ? r.warnings.items[0] : "");
+    hd_free(&r);
+
+    /* the part: open, fixed, back, ticked by hand, accepted */
+    StrVec yes = {0};
+    sv_push(&yes, xstrdup("audit"));
+    Buf one = {0}, two = {0};
+    hd_judge(&p, &yes, &r);
+    CHECK(r.accepted == 1, "accepted (%d)", r.accepted);
+    hd_part(&r, NULL, &yes, "2026-12-22 14:05", &one);
+    CHECK(strstr(one.s, "- [ ] Keep the clock in step (`clock`, medium)\n  - Found: ") &&
+          strstr(one.s, "Accepted here, so not to be fixed: `audit`.") && !strstr(one.s, "- [ ] Turn on auditing") &&
+          strstr(one.s, "hardening index 63, 1 warning, 1 suggestion"), "the part (%s)", one.s);
+    CHECK(hd_was_open(one.s, hd_check("clock", 5)) && !hd_was_open(one.s, hd_check("audit", 5)) &&
+          !hd_was_open(NULL, 0), "what was open");
+    hd_free(&r);
+    ir_parts_free(&p);
+    ir_make(&p, "id", "0\n\n");
+    HD("system", RPM);
+    HD("upkeep", "clock\tchronyd\nlogs\tjournal\naudit\trunning\n");
+    hd_judge(&p, NULL, &r);
+    hd_part(&r, one.s, NULL, "2026-12-23 09:00", &two);
+    CHECK(strstr(two.s, "- [x] Keep the clock in step (`clock`, medium): fixed 2026-12-23\n") != NULL, "fixed (%s)", two.s);
+    CHECK(strstr(two.s, "(`root-twins`, high): it could not be checked this time\n") != NULL, "open, and not known now");
+    CHECK(!strstr(two.s, "Turn on auditing"), "what was never open is not told as fixed");
+    one.len = 0;
+    hd_part(&r, two.s, NULL, "2026-12-29 09:00", &one);
+    CHECK(strstr(one.s, "(`clock`, medium): fixed 2026-12-23\n") != NULL, "the day it was fixed stays");
+    hd_free(&r);
+    ir_parts_free(&p);
+    ir_make(&p, "id", "0\n\n");
+    HD("system", RPM);
+    HD("upkeep", "synced\tno\nlogs\tjournal\n");
+    hd_judge(&p, NULL, &r);
+    two.len = 0;
+    hd_part(&r, one.s, NULL, "2026-12-30 09:00", &two);
+    CHECK(strstr(two.s, "- [ ] Keep the clock in step (`clock`, medium): it is back\n") != NULL, "back again");
+    one.len = 0;
+    hd_part(&r, "- [x] Keep the clock in step (`clock`, medium)\n", NULL, "2026-12-30 09:00", &one);
+    CHECK(strstr(one.s, "(`clock`, medium): it was ticked, but it is still so\n") != NULL, "ticked by hand");
+    hd_free(&r);
+    ir_parts_free(&p);
+    buf_free(&one);
+    buf_free(&two);
+    sv_free(&yes);
+
+    /* without root a pass is not known; a broken tool: nothing is */
+    ir_make(&p, "id", "1000\n\n");
+    HD("files", "");
+    HD("access", "selinux\tEnforcing\n");
+    CHECK(hd_state(&p, "world-writable", NULL, NULL) == HD_UNKNOWN &&
+          hd_state(&p, "mandatory-access", NULL, NULL) == HD_PASS, "without root");
+    ir_parts_free(&p);
+    ir_make(&p, "id", "0\nawk\n");
+    HD("files", "");
+    hd_judge(&p, NULL, &r);
+    CHECK(!strcmp(r.broken, "awk") && r.pass == 0 && r.unknown == n, "a broken tool");
+    hd_free(&r);
+    ir_parts_free(&p);
+
+    /* a part of a note: put, replaced, what is around it kept */
+    char *t = hosts_put_part("# h\n\nMine.\n\n", "harden", "Hardening", "a <!-- /cnotes:harden --> b\n");
+    CHECK(!strcmp(t, "# h\n\nMine.\n\n<!-- cnotes:harden -->\n## Hardening\n\na <! -- /cnotes:harden --> b\n"
+                     "<!-- /cnotes:harden -->\n"), "a part put, and not ended early (%s)", t);
+    Buf after = {0};
+    buf_adds(&after, t);
+    buf_adds(&after, "\nAfter.\n");
+    free(t);
+    t = hosts_put_part(after.s, "harden", "Hardening", "new\n");
+    CHECK(strstr(t, "Mine.\n\n<!-- cnotes:harden -->\n## Hardening\n\nnew\n<!-- /cnotes:harden -->\n\nAfter.\n") &&
+          !strstr(t, "b\n"), "replaced in place (%s)", t);
+    char *in = hosts_get_part(t, "harden");
+    CHECK(in && !strcmp(in, "\n## Hardening\n\nnew\n") && !hosts_get_part(t, "other"), "read back");
+    free(in);
+    free(t);
+    t = hosts_put_part("a\n<!-- cnotes:harden -->\n## Hardening\nold\n\nMine, after.\n", "harden", "Hardening", "new\n");
+    CHECK(!strcmp(t, "a\n## Hardening\nold\n\nMine, after.\n\n<!-- cnotes:harden -->\n## Hardening\n\nnew\n"
+                     "<!-- /cnotes:harden -->\n"), "its last line deleted: nothing is lost (%s)", t);
+    free(t);
+    buf_free(&after);
+}
+
 static void test_evidence(void)
 {
     char h[65];
@@ -4611,6 +4867,7 @@ int main(void)
     test_evidence();
     test_ir();
     test_baseline();
+    test_harden();
     test_certs();
     test_xlsx();
     test_dbs();

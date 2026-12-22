@@ -217,6 +217,157 @@ void machine_why(const Machine *m, int code, int sudo)
         fprintf(stderr, " What went wrong is above.\n");
 }
 
+/* --- several -------------------------------------------------------------- */
+
+static Machine *machines_add(Machines *t)
+{
+    if (t->len == t->cap) {
+        t->cap = t->cap ? t->cap * 2 : 8;
+        t->items = xrealloc(t->items, t->cap * sizeof *t->items);
+    }
+    Machine *n = &t->items[t->len++];
+    memset(n, 0, sizeof *n);
+    return n;
+}
+
+static int picked_already(const Machines *t, long note, int here)
+{
+    for (size_t i = 0; i < t->len; i++)
+        if (here ? t->items[i].here : note >= 0 && t->items[i].note == note)
+            return 1;
+    return 0;
+}
+
+int machines_pick(const Ctx *c, const Vault *v, const StrVec *words, const char *tool, Machines *out)
+{
+    for (size_t i = 0; i < words->len; i++) {
+        char *w = words->items[i];
+        int many = !strcmp(w, "all") || w[0] == '#' || (w[0] && w[strlen(w) - 1] == '/');
+        IdxVec hit = {0};
+        StrVec none = {0};
+        if (many || (strcmp(w, "here") != 0 && hosts_find(v, c->set->ssh_folder, w) < 0))
+            inv_select(v, c->set->ssh_folder, &w, 1, &hit, &none);
+        size_t picked = hit.len;
+        for (size_t k = 0; k < hit.len; k++) {
+            HostSession hs;                 /* (a switch's console is not one to run sh on) */
+            char err[400];
+            const Note *n = &v->notes[hit.items[k]];
+            if (hosts_session(n, n->title, &hs, err, sizeof err) != 0 || hs.proto != PROTO_SSH ||
+                picked_already(out, (long)hit.items[k], 0))
+                continue;
+            Machine *m = machines_add(out);
+            m->note = (long)hit.items[k];
+            m->among = hit.len > 1 || many;
+            m->hs = hs;
+            m->hs.x11 = 0;
+            snprintf(m->name, sizeof m->name, "%s", n->title);
+        }
+        iv_free(&hit);
+        sv_free(&none);
+        if (many && !picked) {
+            fprintf(stderr, "cnotes: '%s' picks no host in %s/\n", w, c->set->ssh_folder);
+            return 2;
+        }
+        if (picked)
+            continue;
+        Machine m;
+        int rc = machine_find(c, v, w, tool, &m);
+        if (rc)
+            return rc;
+        if (!picked_already(out, m.note, m.here))
+            *machines_add(out) = m;
+    }
+    return 0;
+}
+
+int machines_jobs(const char *val)
+{
+    char *e;
+    long j = val ? strtol(val, &e, 10) : 0;
+    if (!val || *e || j < 1 || j > 32) {
+        fprintf(stderr, "cnotes: --jobs is 1 to 32\n");
+        return -1;
+    }
+    return (int)j;
+}
+
+int machines_read(const Ctx *c, const Vault *v, Machine **ms, size_t n, const IrPiece *pieces,
+                  size_t max, int secs, int jobs, int quiet, int dry)
+{
+    char token[32];
+    if (machine_token(token, sizeof token) != 0)
+        return 1;
+    int one = n == 1;
+    Buf script = {0};
+    ir_script_of(pieces, token, IR_SETUP, max, secs, !one || quiet, &script);
+    if (dry) {
+        for (size_t i = 0; i < n; i++) {
+            StrVec cmd = {0};
+            machine_argv(c, ms[i], ms[i]->sudo, !one, &cmd);
+            printf("would run:");
+            for (size_t k = 0; k < cmd.len; k++)
+                printf(" %s", cmd.items[k]);
+            printf("\n");
+            sv_free(&cmd);
+        }
+        printf("with this on its standard input:\n\n%s", script.s);
+        buf_free(&script);
+        return 0;
+    }
+    HostScript *hs = xmalloc((n ? n : 1) * sizeof *hs);
+    size_t far = 0;
+    for (size_t i = 0; i < n; i++) {
+        Machine *m = ms[i];
+        if (!one && !m->here) {
+            memset(&hs[far], 0, sizeof hs[far]);
+            hs[far].note = (size_t)m->note;
+            hs[far++].sudo = m->sudo;
+            continue;
+        }
+        if (!quiet)
+            fprintf(stderr, "-- reading %s, at the lowest priority; it changes nothing there\n",
+                    m->name);
+        Buf raw = {0};
+        StrVec cmd = {0};
+        m->when = cn_now();
+        machine_argv(c, m, m->sudo, 0, &cmd);
+        int code = machine_run(&cmd, &script, &raw, &m->when);
+        ir_parse(raw.s ? raw.s : "", raw.len, token, &m->parts);
+        if (!m->parts.len)
+            machine_why(m, code, m->sudo);
+        sv_free(&cmd);
+        buf_free(&raw);
+    }
+    if (far) {
+        if (!quiet)
+            fprintf(stderr, "-- reading %zu machines, %d at once, at the lowest priority\n", far,
+                    jobs);
+        time_t start = cn_now();
+        hosts_script(c, v, hs, far, &script, jobs, 3600);
+        for (size_t i = 0, k = 0; i < n; i++) {
+            Machine *m = ms[i];
+            if (m->here)
+                continue;
+            HostScript *h = &hs[k++];
+            const char *o = h->out.s ? h->out.s : "";
+            m->when = start;
+            ir_parse(o, h->out.len, token, &m->parts);
+            if (!m->parts.len) {
+                o += strspn(o, " \r\n");
+                fprintf(stderr, "failed   %s: %s", m->name, h->status == -2 ? "timed out; " : "");
+                size_t l = strcspn(o, "\r\n");
+                for (size_t p = 0; p < l && p < 300; p++)
+                    fputc((unsigned char)o[p] < 32 ? '?' : o[p], stderr);
+                fprintf(stderr, "%s\n", l ? "" : "nothing came back");
+            }
+            buf_free(&h->out);
+        }
+    }
+    free(hs);
+    buf_free(&script);
+    return 0;
+}
+
 /* --- its note ------------------------------------------------------------- */
 
 int machine_note(const Ctx *c, const Vault *v, const Machine *m, char *rel, size_t n)

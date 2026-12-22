@@ -51,6 +51,15 @@ void ir_parse(const char *text, size_t n, const char *token, IrParts *out);
 const IrPart *ir_part(const IrParts *p, const char *name);
 void ir_parts_free(IrParts *p);
 
+/* sh to run first (ir_script_of's `setup`): the lowest priority, and each
+ * basic tool asked a question whose answer is known. $OK is "=ok", for a
+ * piece to end with when it could read what it reads, or empty if a tool
+ * answered wrong; the piece "id" (IR_ID) says who asked, and which did. */
+extern const char IR_SETUP[];
+#define IR_ID "id -u; echo \"$BAD\""
+int ir_as_root(const IrParts *p);
+void ir_broken(const IrParts *p, char *out, size_t n);
+
 /* A machine's own words in a Markdown code span: no control characters, no
  * backticks, at most 160 bytes, whole characters. */
 void ir_quote(Buf *b, const char *s, size_t n);

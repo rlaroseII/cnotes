@@ -5,6 +5,13 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 ## [Unreleased]
 
 ### Added
+- **Hardening checks.** `cnotes harden HOST` (`:harden` on a host's note,
+  `harden here`) checks ssh, the firewall, SELinux or AppArmor, accounts,
+  permissions, kernel settings, the clock, logs and open ports, reading
+  only. What fails is a task in the note, the worst first, with how to fix
+  it on that system; the next run ticks what is fixed and opens again what
+  came back. `--accept` (the `harden_accept` property) is for what a host
+  may keep. A Lynis report found there comes in too.
 - **Baselines and drift.** `cnotes baseline HOST` keeps a machine's state
   while it is good: users, keys, ports, boot services, setuid programs, ssh,
   sudo and firewall settings, packages, and a SHA-256 of each file in `/etc`
@@ -161,6 +168,8 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - The man page documents `cnotes sync`, `sync = on` and `CNOTES_SYNC_HOST`.
 
 ### Fixed
+- A part of a note that cnotes writes again (`import nuclei` and the like)
+  no longer takes what follows it when its closing line was deleted.
 - The notes `cnotes engagement new` makes no longer name a `cnotes finding`
   command, which does not exist; the man page has `engagement` and `loot`.
 

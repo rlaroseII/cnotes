@@ -774,6 +774,59 @@ static int frontmatter(const char *text, const char **lo, const char **close)
     return 0;
 }
 
+char *hosts_get_part(const char *text, const char *name)
+{
+    char begin[80], end[80];
+    snprintf(begin, sizeof begin, "<!-- cnotes:%.40s -->", name);
+    snprintf(end, sizeof end, "<!-- /cnotes:%.40s -->", name);
+    const char *b = strstr(text, begin);
+    if (!b)
+        return NULL;
+    b += strlen(begin);
+    const char *e = strstr(b, end);
+    return e ? xstrndup(b, (size_t)(e - b)) : xstrdup(b);
+}
+
+char *hosts_put_part(const char *text, const char *name, const char *title, const char *body)
+{
+    char begin[80], end[80];
+    snprintf(begin, sizeof begin, "<!-- cnotes:%.40s -->", name);
+    snprintf(end, sizeof end, "<!-- /cnotes:%.40s -->", name);
+    Buf out = {0};
+    const char *b = strstr(text, begin), *e = b ? strstr(b, end) : NULL, *after = "\n";
+    if (e) {                                /* in place */
+        after = e[strlen(end)] ? e + strlen(end) : "\n";
+        buf_add(&out, text, (size_t)(b - text));
+    } else if (*text) {                     /* at the end */
+        if (b) {
+            /* its last line was deleted, so where it ends nobody knows: all of
+             * it stays, as the note's own text, but for the line it began with */
+            buf_add(&out, text, (size_t)(b - text));
+            b += strlen(begin);
+            buf_adds(&out, *b == '\n' ? b + 1 : b);
+        } else {
+            buf_adds(&out, text);
+        }
+        while (out.len && out.s[out.len - 1] == '\n')
+            out.s[--out.len] = '\0';
+        buf_adds(&out, "\n\n");
+    }
+    buf_adds(&out, begin);
+    buf_adds(&out, "\n## ");
+    buf_adds(&out, title);
+    buf_adds(&out, "\n\n");
+    for (const char *p = body; *p;) {       /* (a machine's own words must not end it) */
+        const char *m = strstr(p, "<!--");
+        buf_add(&out, p, m ? (size_t)(m - p) : strlen(p));
+        if (m)
+            buf_adds(&out, "<! --");
+        p = m ? m + 4 : p + strlen(p);
+    }
+    buf_adds(&out, end);
+    buf_adds(&out, after);
+    return buf_take(&out);
+}
+
 char *hosts_set_prop(const char *text, const char *name, const char *value)
 {
     Buf b = {0};

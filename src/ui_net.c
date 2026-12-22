@@ -11,7 +11,7 @@
  *       target, that host; the scan updates every host note it found.
  *   :ir  runs `cnotes ir` in the terminal: evidence from the host on
  *       screen (or HOST, or here) into the vault, what is worth a look
- *       into its note. :baseline and :drift the same way.
+ *       into its note. :baseline, :drift and :harden the same way.
  *   V on a capture's link: termshark, else tshark (or tcpdump) in less.
  */
 #define _XOPEN_SOURCE 700
@@ -216,7 +216,7 @@ void nmap_here(App *a, const StrVec *given)
     free(keep);
 }
 
-/* cnotes ir, baseline or drift in the terminal, on the host on screen unless
+/* cnotes ir, baseline, drift or harden in the terminal, on the host on screen unless
  * another is named; each writes what it found into the host's note. */
 void machine_here(App *a, const char *tool, const StrVec *given)
 {
@@ -228,12 +228,12 @@ void machine_here(App *a, const char *tool, const StrVec *given)
     for (size_t i = 0; i < given->len; i++) {
         const char *w = given->items[i];
         if (!strcmp(w, "--days") || !strcmp(w, "--only") || !strcmp(w, "--note") ||
-            !strcmp(w, "--jobs"))
+            !strcmp(w, "--jobs") || !strcmp(w, "--accept"))
             i++;
         else if (w[0] != '-')
             named = 1;
     }
-    int ir = !strcmp(tool, "ir"), drift = !strcmp(tool, "drift");
+    int ir = !strcmp(tool, "ir"), drift = !strcmp(tool, "drift"), harden = !strcmp(tool, "harden");
     if (!named && !hn && ir) {
         snprintf(a->msg, sizeof a->msg, ":%s HOST or here (on a host's note: that host); "
                  ":help incident", tool);
@@ -268,6 +268,10 @@ void machine_here(App *a, const char *tool, const StrVec *given)
         said = rc == 0 ? "nothing changed since the baseline"
              : rc == 1 ? "changed since the baseline: what is new is at the end of the note"
                        : "it could not all be compared: it said why on the screen";
+    else if (harden)
+        said = rc == 0 ? "nothing to fix: the note says what was checked"
+             : rc == 1 ? "what to fix, and how, is in the note under Hardening"
+                       : "it could not be checked: it said why on the screen";
     else
         said = rc == 0 ? "the baseline is kept: :drift says what changes from here on"
                        : "no baseline taken: it said why on the screen";

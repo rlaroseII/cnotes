@@ -13,24 +13,6 @@
 enum { K_USERS, K_PASSWORDS, K_GROUPS, K_SUDO, K_KEYS, K_LISTENING, K_SERVICES, K_SETUID,
        K_CAPS, K_SSHD, K_DEFENCES, K_FILES, K_PACKAGES, K_COUNT };
 
-/* The lowest priority, so it does not slow the machine down; then a
- * question with a known answer for each tool the pieces need. If one answers
- * wrong (broken, or put there by someone), nothing is said to be read. */
-const char BL_SETUP[] =
-    "renice -n 19 $$ >/dev/null 2>&1\n"
-    "BAD=\n"
-    "t() { [ \"$2\" = \"$3\" ] || BAD=\"$BAD $1\"; }\n"
-    "t awk \"$(echo 'a b' | awk '{print $2}' 2>/dev/null)\" b\n"
-    "t sed \"$(echo ab | sed 's/a/c/' 2>/dev/null)\" cb\n"
-    "t sort \"$(printf 'b\\na\\nb\\n' | sort -u 2>/dev/null | tr '\\n' ' ')\" 'a b '\n"
-    "t cut \"$(echo a:b | cut -d: -f2 2>/dev/null)\" b\n"
-    "t grep \"$(printf 'a\\nb\\n' | grep -v a 2>/dev/null)\" b\n"
-    "t find \"$(find / -maxdepth 0 -type d 2>/dev/null)\" /\n"
-    "t xargs \"$(printf 'a\\000b' | xargs -0 echo 2>/dev/null)\" 'a b'\n"
-    "t sha256sum \"$(printf abc | sha256sum 2>/dev/null | cut -c1-64)\" "
-    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n"
-    "OK='=ok'; [ -z \"$BAD\" ] || OK=; export OK BAD\n";
-
 /* Each prints KEY<tab>VALUE lines, then "=ok" if it could read what it
  * reads: no line "=ok" means not known, never "nothing there". What a tool
  * complains of is not one of them. */
@@ -151,7 +133,7 @@ const IrPiece BL_PIECES[] = {
       "${Version}\\n' | awk 'substr($0, 2, 1) == \"i\" {print substr($0, 4)}' && echo \"$OK\"; "
       "elif command -v rpm >/dev/null; then "
       "rpm -qa --qf '%{NAME}\\t%{VERSION}-%{RELEASE}\\n' 2>/dev/null | sort && echo \"$OK\"; fi" },
-    [K_COUNT] = { "id", "who asked", 0, "id -u; echo \"$BAD\"" },
+    [K_COUNT] = { "id", "who asked", 0, IR_ID },
     [K_COUNT + 1] = { NULL, NULL, 0, NULL },
 };
 
@@ -265,16 +247,8 @@ void bl_from_parts(const IrParts *p, Baseline *b)
             }
         }
     }
-    const IrPart *id = ir_part(p, "id");
-    b->as_root = id && begins(id->data, "0\n");
-    const char *bad = id ? strchr(id->data, '\n') : NULL;
-    if (bad) {
-        bad += 1 + strspn(bad + 1, " ");
-        snprintf(b->broken, sizeof b->broken, "%.*s", (int)strcspn(bad, "\n"), bad);
-        for (char *p = b->broken; *p; p++)
-            if (!strchr("abcdefghijklmnopqrstuvwxyz0123456789 ", *p))
-                *p = '?';
-    }
+    b->as_root = ir_as_root(p);
+    ir_broken(p, b->broken, sizeof b->broken);
     settle(b);
 }
 

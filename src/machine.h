@@ -12,6 +12,7 @@
 
 #include "cli.h"
 #include "hosts.h"
+#include "ir.h"
 
 typedef struct {
     int here;               /* this computer */
@@ -19,6 +20,10 @@ typedef struct {
     long note;              /* its note's index, or -1 */
     NewSession ns;          /* an address: the note to make */
     char name[300];         /* for people, and for its files: "web01" */
+    int among;              /* one of all, a folder's or a #tag's: not named itself */
+    int sudo;
+    IrParts parts;          /* what came back (machines_read) */
+    time_t when;            /* and when; the caller frees parts */
 } Machine;
 
 /* `word`: a host's note, "here" or an address. 0, or an exit status with
@@ -36,6 +41,20 @@ int machine_script_fd(const Buf *script);
  * messages on ours. `first` is when its first output came. Ctrl-C stops it,
  * not cnotes: what came by then is kept. Its exit status, or -1. */
 int machine_run(StrVec *argv, const Buf *script, Buf *out, time_t *first);
+/* The words as machines, each once: "here", a host, a folder/, a #tag, all,
+ * or an address. 0, or an exit status with the message printed. */
+typedef struct {
+    Machine *items;
+    size_t len, cap;
+} Machines;
+int machines_pick(const Ctx *c, const Vault *v, const StrVec *words, const char *tool, Machines *out);
+/* Runs `pieces` (after IR_SETUP) on each of them, into its parts. One: in
+ * the open, so ssh may ask for a password. Several: `jobs` at once, and ssh
+ * asks nothing. Says why when nothing came from one. `dry`: only shows it. */
+int machines_read(const Ctx *c, const Vault *v, Machine **ms, size_t n, const IrPiece *pieces,
+                  size_t max, int secs, int jobs, int quiet, int dry);
+/* --jobs' value: 1 to 32, or -1 with a message. */
+int machines_jobs(const char *val);
 /* Why nothing came back, for people. */
 void machine_why(const Machine *m, int code, int sudo);
 

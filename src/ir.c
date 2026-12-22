@@ -162,6 +162,46 @@ void ir_script(const char *token, int days, const StrVec *only, int history, Buf
     buf_adds(out, "exit 0\n");
 }
 
+/* --- a machine's tools, and who asks ------------------------------------- */
+
+/* The lowest priority, so it does not slow the machine down; then a
+ * question with a known answer for each tool the pieces need. If one answers
+ * wrong (broken, or put there by someone), nothing is said to be read. */
+const char IR_SETUP[] =
+    "renice -n 19 $$ >/dev/null 2>&1\n"
+    "BAD=\n"
+    "t() { [ \"$2\" = \"$3\" ] || BAD=\"$BAD $1\"; }\n"
+    "t awk \"$(echo 'a b' | awk '{print $2}' 2>/dev/null)\" b\n"
+    "t sed \"$(echo ab | sed 's/a/c/' 2>/dev/null)\" cb\n"
+    "t sort \"$(printf 'b\\na\\nb\\n' | sort -u 2>/dev/null | tr '\\n' ' ')\" 'a b '\n"
+    "t cut \"$(echo a:b | cut -d: -f2 2>/dev/null)\" b\n"
+    "t grep \"$(printf 'a\\nb\\n' | grep -v a 2>/dev/null)\" b\n"
+    "t find \"$(find / -maxdepth 0 -type d 2>/dev/null)\" /\n"
+    "t xargs \"$(printf 'a\\000b' | xargs -0 echo 2>/dev/null)\" 'a b'\n"
+    "t sha256sum \"$(printf abc | sha256sum 2>/dev/null | cut -c1-64)\" "
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n"
+    "OK='=ok'; [ -z \"$BAD\" ] || OK=; export OK BAD\n";
+
+int ir_as_root(const IrParts *p)
+{
+    const IrPart *id = ir_part(p, "id");
+    return id && !strncmp(id->data, "0\n", 2);
+}
+
+void ir_broken(const IrParts *p, char *out, size_t n)
+{
+    const IrPart *id = ir_part(p, "id");
+    const char *bad = id ? strchr(id->data, '\n') : NULL;
+    out[0] = '\0';
+    if (!bad)
+        return;
+    bad += 1 + strspn(bad + 1, " ");
+    snprintf(out, n, "%.*s", (int)strcspn(bad, "\n"), bad);
+    for (char *c = out; *c; c++)
+        if (!strchr("abcdefghijklmnopqrstuvwxyz0123456789 ", *c))
+            *c = '?';
+}
+
 /* --- reading what came back --------------------------------------------- */
 
 static void part_add(IrParts *out, const char *name, size_t nl, const char *data, size_t len,

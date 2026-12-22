@@ -29,13 +29,11 @@
 
 typedef struct {
     Machine m;
-    int sudo;
     char dir[1100];         /* its baselines' folder, vault-relative */
     char file[1300];        /* the newest baseline, or "" */
     Baseline base;
     Baseline now;
     int have_base, have_now;
-    int among;              /* one of all, a folder's or a #tag's: not named itself */
 } Target;
 
 typedef struct {
@@ -108,67 +106,19 @@ static void find_base(const char *root, Target *t)
     sv_free(&all);
 }
 
-static int is_ssh(const Vault *v, size_t i)
-{
-    HostSession hs;
-    char err[400];
-    return hosts_session(&v->notes[i], v->notes[i].title, &hs, err, sizeof err) == 0 &&
-           hs.proto == PROTO_SSH;
-}
-
-static int have_target(const Targets *t, long note, int here)
-{
-    for (size_t i = 0; i < t->len; i++)
-        if (here ? t->items[i].m.here : note >= 0 && t->items[i].m.note == note)
-            return 1;
-    return 0;
-}
-
-/* The words as machines: "here", a host, a folder, a #tag, all, or an
- * address. 0, or an exit status. */
+/* The words as machines, each with its newest baseline. 0, or an exit status. */
 static int targets(const Ctx *c, const Vault *v, const StrVec *words, const char *tool, Targets *t)
 {
-    for (size_t i = 0; i < words->len; i++) {
-        char *w = words->items[i];
-        int many = !strcmp(w, "all") || w[0] == '#' || w[strlen(w) - 1] == '/';
-        IdxVec hit = {0};
-        StrVec none = {0};
-        if (many || (strcmp(w, "here") != 0 && hosts_find(v, c->set->ssh_folder, w) < 0)) {
-            inv_select(v, c->set->ssh_folder, &w, 1, &hit, &none);
-            if (many && !hit.len) {
-                fprintf(stderr, "cnotes: '%s' picks no host in %s/\n", w, c->set->ssh_folder);
-                iv_free(&hit);
-                sv_free(&none);
-                return 2;
-            }
-        }
-        for (size_t k = 0; k < hit.len; k++)    /* (a switch's console is not one to check) */
-            if (is_ssh(v, hit.items[k]) && !have_target(t, (long)hit.items[k], 0)) {
-                Target *n = target_add(t);
-                n->m.note = (long)hit.items[k];
-                n->among = hit.len > 1 || many;
-                snprintf(n->m.name, sizeof n->m.name, "%s", v->notes[hit.items[k]].title);
-                char err[400];
-                hosts_session(&v->notes[hit.items[k]], n->m.name, &n->m.hs, err, sizeof err);
-                n->m.hs.x11 = 0;
-            }
-        size_t picked = hit.len;
-        iv_free(&hit);
-        sv_free(&none);
-        if (picked)
-            continue;
-        Machine m;
-        int rc = machine_find(c, v, w, tool, &m);
-        if (rc)
-            return rc;
-        if (!have_target(t, m.note, m.here))
-            target_add(t)->m = m;
+    Machines ms = {0};
+    int rc = machines_pick(c, v, words, tool, &ms);
+    for (size_t i = 0; i < ms.len && !rc; i++) {
+        Target *n = target_add(t);
+        n->m = ms.items[i];
+        find_dir(c, v, n);
+        find_base(c->root, n);
     }
-    for (size_t i = 0; i < t->len; i++) {
-        find_dir(c, v, &t->items[i]);
-        find_base(c->root, &t->items[i]);
-    }
-    return 0;
+    free(ms.items);
+    return rc;
 }
 
 /* Every machine with a baseline. */
@@ -201,97 +151,34 @@ static void targets_known(const Ctx *c, const Vault *v, Targets *t)
 
 /* --- taking the facts ---------------------------------------------------- */
 
-static void take_in(Target *t, const Buf *raw, const char *token, time_t when)
+static void take_in(Target *t)
 {
-    IrParts parts = {0};
-    ir_parse(raw->s ? raw->s : "", raw->len, token, &parts);
-    if (parts.len) {
-        bl_from_parts(&parts, &t->now);
+    if (t->m.parts.len) {
+        bl_from_parts(&t->m.parts, &t->now);
         t->have_now = t->now.read != 0 || t->now.broken[0];
-        t->now.sudo = t->sudo;
+        t->now.sudo = t->m.sudo;
         snprintf(t->now.host, sizeof t->now.host, "%s", t->m.name);
         for (char *p = t->now.host; *p; p++)
             if ((unsigned char)*p < 32)
                 *p = '?';
-        machine_utc(when, "%Y-%m-%dT%H:%M:%SZ", t->now.taken, sizeof t->now.taken);
+        machine_utc(t->m.when, "%Y-%m-%dT%H:%M:%SZ", t->now.taken, sizeof t->now.taken);
+        if (!t->have_now)
+            fprintf(stderr, "cnotes: %s: nothing there could be read\n", t->m.name);
     }
-    ir_parts_free(&parts);
+    ir_parts_free(&t->m.parts);
 }
 
-/* The facts of each target, into its `now`. One machine: in the open, so
- * ssh may ask for a password. Several: at once, and ssh asks nothing. */
+/* The facts of each target, into its `now`. */
 static int collect(const Ctx *c, const Vault *v, Targets *t, int jobs, int quiet, int dry)
 {
-    char token[32];
-    if (machine_token(token, sizeof token) != 0)
-        return 1;
-    int one = t->len == 1;
-    Buf script = {0};
-    ir_script_of(BL_PIECES, token, BL_SETUP, BL_PIECE_MAX, BL_PIECE_SECS, !one || quiet, &script);
-    if (dry) {
-        for (size_t i = 0; i < t->len; i++) {
-            StrVec cmd = {0};
-            machine_argv(c, &t->items[i].m, t->items[i].sudo, !one, &cmd);
-            printf("would run:");
-            for (size_t k = 0; k < cmd.len; k++)
-                printf(" %s", cmd.items[k]);
-            printf("\n");
-            sv_free(&cmd);
-        }
-        printf("with this on its standard input:\n\n%s", script.s);
-        buf_free(&script);
-        return 0;
-    }
-    HostScript *hs = xmalloc((t->len ? t->len : 1) * sizeof *hs);
-    size_t n = 0;
-    for (size_t i = 0; i < t->len; i++) {
-        Target *x = &t->items[i];
-        if (!one && !x->m.here) {
-            memset(&hs[n], 0, sizeof hs[n]);
-            hs[n].note = (size_t)x->m.note;
-            hs[n++].sudo = x->sudo;
-            continue;
-        }
-        if (!quiet)
-            fprintf(stderr, "-- reading %s, at the lowest priority; it changes nothing there\n",
-                    x->m.name);
-        Buf raw = {0};
-        StrVec cmd = {0};
-        time_t start = cn_now(), first = start;
-        machine_argv(c, &x->m, x->sudo, 0, &cmd);
-        int code = machine_run(&cmd, &script, &raw, &first);
-        take_in(x, &raw, token, first);
-        if (!x->have_now)
-            machine_why(&x->m, code, x->sudo);
-        sv_free(&cmd);
-        buf_free(&raw);
-    }
-    if (n) {
-        if (!quiet)
-            fprintf(stderr, "-- reading %zu machines, %d at once, at the lowest priority\n", n, jobs);
-        time_t start = cn_now();
-        hosts_script(c, v, hs, n, &script, jobs, 3600);
-        for (size_t i = 0, k = 0; i < t->len; i++) {
-            Target *x = &t->items[i];
-            if (x->m.here)
-                continue;
-            HostScript *h = &hs[k++];
-            take_in(x, &h->out, token, start);
-            if (!x->have_now) {
-                const char *o = h->out.s ? h->out.s : "";
-                o += strspn(o, " \r\n");
-                fprintf(stderr, "failed   %s: %s", x->m.name, h->status == -2 ? "timed out; " : "");
-                size_t l = strcspn(o, "\r\n");
-                for (size_t p = 0; p < l && p < 300; p++)
-                    fputc((unsigned char)o[p] < 32 ? '?' : o[p], stderr);
-                fprintf(stderr, "%s\n", l ? "" : "nothing came back");
-            }
-            buf_free(&h->out);
-        }
-    }
-    free(hs);
-    buf_free(&script);
-    return 0;
+    Machine **ms = xmalloc((t->len ? t->len : 1) * sizeof *ms);
+    for (size_t i = 0; i < t->len; i++)
+        ms[i] = &t->items[i].m;
+    int rc = machines_read(c, v, ms, t->len, BL_PIECES, BL_PIECE_MAX, BL_PIECE_SECS, jobs, quiet, dry);
+    free(ms);
+    for (size_t i = 0; i < t->len && !dry; i++)
+        take_in(&t->items[i]);
+    return rc;
 }
 
 /* --- keeping them -------------------------------------------------------- */
@@ -367,17 +254,6 @@ static void heading_now(const char *what, char *out, size_t n)
     snprintf(out, n, "%s %s", when, what);
 }
 
-static int read_jobs(const char *val)
-{
-    char *e;
-    long j = val ? strtol(val, &e, 10) : 0;
-    if (!val || *e || j < 1 || j > 32) {
-        fprintf(stderr, "cnotes: --jobs is 1 to 32\n");
-        return -1;
-    }
-    return (int)j;
-}
-
 /* --- cnotes baseline ----------------------------------------------------- */
 
 static int baseline_list(const Ctx *c, const Vault *v)
@@ -431,7 +307,7 @@ static int baseline_keep(const Ctx *c, const Vault *v, Target *x, int no_note)
     unlink(lp);
     free(lp);
     snprintf(logcmd, sizeof logcmd, "baseline %.200s%s -> %.1200s", x->m.here ? "here" : x->m.name,
-             x->sudo ? " --sudo" : "", rel);
+             x->m.sudo ? " --sudo" : "", rel);
     ev_log(c->root, logcmd, 0, -1, sha);
     Buf counts = {0};
     bl_counts(&x->now, &counts);
@@ -496,7 +372,7 @@ int cmd_baseline(const Ctx *c, const Vault *v)
         else if (!strcmp(a, "--dry-run"))
             dry = 1;
         else if (!strcmp(a, "--jobs"))
-            bad = (jobs = read_jobs(i + 1 < c->argc ? c->argv[++i] : NULL)) < 0;
+            bad = (jobs = machines_jobs(i + 1 < c->argc ? c->argv[++i] : NULL)) < 0;
         else if (a[0] == '-' || !a[0])
             bad = fputs(use, stderr) >= 0;
         else
@@ -521,7 +397,7 @@ int cmd_baseline(const Ctx *c, const Vault *v)
     size_t w = 0;
     for (size_t i = 0; i < t.len; i++) {    /* one that is there is not lost by a slip */
         Target *x = &t.items[i];
-        x->sudo = sudo;
+        x->m.sudo = sudo;
         if (x->file[0] && !replace) {
             char when[40];
             when_words(x->base.taken, when, sizeof when);
@@ -765,7 +641,7 @@ int cmd_drift(const Ctx *c, const Vault *v)
         else if (!strcmp(a, "--dry-run"))
             dry = 1;
         else if (!strcmp(a, "--jobs"))
-            bad = (jobs = read_jobs(i + 1 < c->argc ? c->argv[++i] : NULL)) < 0;
+            bad = (jobs = machines_jobs(i + 1 < c->argc ? c->argv[++i] : NULL)) < 0;
         else if (a[0] == '-' || !a[0])
             bad = fputs(use, stderr) >= 0;
         else
@@ -799,8 +675,8 @@ int cmd_drift(const Ctx *c, const Vault *v)
     int without = 0;
     for (size_t i = 0; i < t.len; i++) {
         Target *x = &t.items[i];
-        x->sudo = x->base.sudo;             /* as the baseline was taken */
-        if (!x->have_base && !x->file[0] && x->among) {
+        x->m.sudo = x->base.sudo;             /* as the baseline was taken */
+        if (!x->have_base && !x->file[0] && x->m.among) {
             without++;
         } else if (!x->have_base) {
             if (!x->file[0])

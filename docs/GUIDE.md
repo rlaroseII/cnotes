@@ -1692,6 +1692,58 @@ What to know before you rely on it:
 - **`here` keeps the baseline on the machine it is about.** Whoever has root
   there can change both. For a machine that matters, run it from another one.
 
+### Hardening: is a machine set up as it should be
+
+```sh
+cnotes harden web01 --sudo                # what to fix on it, and how
+cnotes harden all --sudo                  # every host, at once
+cnotes harden checks                      # what it checks
+cnotes harden                             # how each stood when last checked
+```
+
+`cnotes harden` reads a machine over ssh, changes nothing there, and judges
+what it finds: who may log in over ssh and how, the firewall, SELinux or
+AppArmor, accounts and how their passwords are kept, the permissions of key
+files, kernel settings, the clock, whether logs survive a reboot, and
+databases or old services open to the network. `:harden` does it for the
+host on screen.
+
+The host's note gets a part called Hardening. What fails is a task, the worst
+first, with what was found and how to fix it on that system:
+
+```
+- [ ] Stop root logging in over ssh with a password (`ssh-root-login`, high)
+  - Found: `PermitRootLogin yes`, and passwords are taken
+  - Fix: put `PermitRootLogin prohibit-password` in ...
+```
+
+Fix it and run it again: the run ticks it, with the day. If it comes back
+later, it is open again and says so. cnotes writes this part anew each time,
+so keep your own words outside it.
+
+**What a host may keep.** Not every check suits every machine. `cnotes harden
+web01 --sudo --accept ssh-x11` puts it in the note's `harden_accept`
+property: it is no longer a task there, but each run still names it.
+
+**Not known is not passed.** Without root many checks cannot see enough. They
+are listed as not known, never as good.
+
+**Lynis.** If Lynis has run on that machine, its warnings come in as tasks
+and its first suggestions as a list. cnotes does not run it: `sudo lynis audit
+system` does.
+
+What to know before you rely on it:
+
+- **Keep a session open while you change ssh or the firewall**, and try a new
+  login before you close it. Where a fix could lock you out, its text says
+  what to do first.
+- **It is not a benchmark.** It checks what attackers use and what an
+  investigation misses, about two dozen things. For CIS or STIG use OpenSCAP.
+- **`Match` blocks in the ssh settings are not looked into:** it judges what
+  holds for everyone.
+- **In a container or WSL** the firewall, SELinux and the kernel are the
+  host's, so those checks do not apply.
+
 ### Importing other tools' output
 
 ```sh
@@ -2218,6 +2270,7 @@ what you expected, and what happened.
 | `:capture` | packets with tcpdump, here or on a host's note's host; the `.pcap` and what it holds into the note; `V` reads it |
 | `cnotes ir HOST` | evidence from a machine that may be compromised, and what is worth a look; `cnotes case new NAME` opens an incident case |
 | `cnotes baseline HOST` | a machine's state while it is good; `cnotes drift` says what changed since |
+| `cnotes harden HOST` | is it set up as it should be, and how to fix what is not |
 | `cnotes engagement new NAME` | a vault for one job, with an activity log; `cnotes loot` keeps credentials encrypted |
 | `cnotes import nuclei FILE` | other tools' output (masscan, naabu, nuclei, httpx, ffuf, testssl, Nessus, Burp, nikto) into host notes |
 | `:nmap [PROFILE] TARGET` | nmap, its files kept in `evidence/nmap/`, each host into its note with what changed; `--bg`, `:jobs` |
