@@ -1635,6 +1635,63 @@ What to know before you rely on it:
   are left out unless you add `--history`. If the vault syncs to GitHub, the
   evidence goes there too, so keep a case in a vault of its own.
 
+### Baselines and drift: what changed on a machine
+
+```sh
+cnotes baseline web01 --sudo              # its state, while it is good
+cnotes drift web01                        # what changed since
+cnotes drift web01 --accept               # all as it should be: the new baseline
+cnotes drift                              # every machine with a baseline, at once
+```
+
+`cnotes baseline` reads a machine over ssh and changes nothing there: users
+and groups, password states (no hashes), sudo rules, the keys that may log
+in, listening ports, services that start at boot, setuid programs and
+capabilities, the ssh server's settings, SELinux and the firewall, packages,
+and a SHA-256 of each file in `/etc` and the system folders. It is a text
+file in `hosts/baselines/HOST/`, about half a megabyte. Name a host, a
+folder, a `#tag`, `all`, or `here`; `:baseline` and `:drift` do it for the
+host on screen.
+
+`cnotes drift` takes the same facts again and says what differs. Only what
+is new since the last look goes into the note, as tasks, so running it every
+day does not fill the note with the same lines.
+
+**Updates.** After `dnf update`, hundreds of system files differ. Each is
+checked against the package manager's own digest: those that match a package
+that was updated are only counted. A system file that does not match its
+package comes first in the list, even when that package was just updated.
+
+**Accepting.** When everything listed is as it should be, `--accept` makes it
+the baseline. It takes what the last look saw, not what the machine is by
+then, so nothing slips in unseen between the two. Older baselines are kept.
+
+**Every morning.** `--quiet` prints only what is new or failed, so cron mails
+you only then. ssh must log in with a key there:
+
+```
+0 6 * * * cnotes --vault ~/notes drift --quiet
+```
+
+The exit status is 0 with no change, 1 with changes, and 2 if something
+could not be compared. `drift_ignore` in the settings leaves out what changes
+by itself: a file (`/etc/resolv.conf`), or a kind and a pattern (`listening
+tcp 127.0.0.1:*`). How many it left out is always said.
+
+What to know before you rely on it:
+
+- **A baseline trusts the machine as it is.** Take it when the machine is
+  new, or known to be good. It lists what looks odd already, such as system
+  files that do not match their package.
+- **It asks the machine itself.** Its basic tools are first tested with a
+  question whose answer is known, and one that answers wrong is reported. A
+  good rootkit can still lie, and someone with root can change the package
+  database too.
+- **It does not cover everything:** not the kernel and `/boot`, `/opt`,
+  `/usr/share`, home folders (but for ssh keys), or what is only in memory.
+- **`here` keeps the baseline on the machine it is about.** Whoever has root
+  there can change both. For a machine that matters, run it from another one.
+
 ### Importing other tools' output
 
 ```sh
@@ -2160,6 +2217,7 @@ what you expected, and what happened.
 | `:ping`, `:trace`, `:dns`, `:port`, `:http` | a quick check, its answer kept in the note (`cnotes net ...` from a shell) |
 | `:capture` | packets with tcpdump, here or on a host's note's host; the `.pcap` and what it holds into the note; `V` reads it |
 | `cnotes ir HOST` | evidence from a machine that may be compromised, and what is worth a look; `cnotes case new NAME` opens an incident case |
+| `cnotes baseline HOST` | a machine's state while it is good; `cnotes drift` says what changed since |
 | `cnotes engagement new NAME` | a vault for one job, with an activity log; `cnotes loot` keeps credentials encrypted |
 | `cnotes import nuclei FILE` | other tools' output (masscan, naabu, nuclei, httpx, ffuf, testssl, Nessus, Burp, nikto) into host notes |
 | `:nmap [PROFILE] TARGET` | nmap, its files kept in `evidence/nmap/`, each host into its note with what changed; `--bg`, `:jobs` |

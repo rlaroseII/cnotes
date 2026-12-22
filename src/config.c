@@ -1,4 +1,5 @@
 #include "config.h"
+#include "baseline.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -261,6 +262,9 @@ static int set_key(Settings *s, const char *k, const char *v)
             return -10;
         return add_line(s->nmap_profiles, sizeof s->nmap_profiles, v);
     }
+    if (!strcmp(k, "drift_ignore"))         /* may be given more than once */
+        return *v == '/' || bl_kind_ok(v, strcspn(v, " "))
+               ? add_line(s->drift_ignore, sizeof s->drift_ignore, v) : -10;
     if (!strcmp(k, "backup_redact"))
         return set_bool(&s->backup_redact, v);
     if (!strcmp(k, "host_status"))
@@ -483,6 +487,10 @@ static int read_settings_file(Settings *s, const char *path, int must, char *key
         } else if (r == -10 && !strcmp(k, "nmap_profile")) {
             snprintf(err, errlen, "%s:%d: nmap_profile is NAME: NMAP ARGUMENTS "
                      "(nmap_profile = quick: -sS -T4 --top-ports 200)", path, line);
+            rc = -1;
+        } else if (r == -10 && !strcmp(k, "drift_ignore")) {
+            snprintf(err, errlen, "%s:%d: drift_ignore is a file's path or a kind and a pattern "
+                     "(drift_ignore = /etc/resolv.conf, drift_ignore = listening udp *)", path, line);
             rc = -1;
         } else if (r == -10) {
             snprintf(err, errlen, "%s:%d: %s must be default, colorblind or mono", path, line, k);

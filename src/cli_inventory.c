@@ -9,6 +9,7 @@
 #include "inventory.h"
 #include "evidence.h"
 #include "json.h"
+#include "machine.h"
 #include "netcalc.h"
 #include "ops.h"
 #include "props.h"
@@ -514,6 +515,8 @@ typedef struct {
     int fd;
     long long t0;
     int skip;               /* not run: why is in `out` */
+    const Buf *script;      /* for its standard input, or NULL */
+    size_t max;             /* bytes of output kept (0: 4 MB) */
 } Job;
 
 static long long now_ms(void)
@@ -532,7 +535,7 @@ static int start_job(Job *j)
     pid_t pid = fork();
     if (pid == 0) {
         setpgid(0, 0);                      /* its own group: a timeout ends all of it */
-        int null = open("/dev/null", O_RDONLY);
+        int null = j->script ? machine_script_fd(j->script) : open("/dev/null", O_RDONLY);
         if (null >= 0)
             dup2(null, 0);
         else
@@ -562,7 +565,6 @@ static int start_job(Job *j)
 /* Runs the jobs, `jobs` at a time, each for up to `timeout` seconds. */
 static void run_jobs(Job *js, size_t n, int jobs, int timeout)
 {
-    const size_t cap = 4 * 1024 * 1024;
     size_t next = 0, running = 0;
     for (;;) {
         while (running < (size_t)jobs && next < n) {
@@ -596,7 +598,7 @@ static void run_jobs(Job *js, size_t n, int jobs, int timeout)
                 char chunk[8192];
                 ssize_t got;
                 while ((got = read(j->fd, chunk, sizeof chunk)) > 0)
-                    if (j->out.len < cap)
+                    if (j->out.len < (j->max ? j->max : 4 * 1024 * 1024))
                         buf_add(&j->out, chunk, (size_t)got);
                 if (got == 0) {             /* its end: wait for it */
                     close(j->fd);
@@ -628,6 +630,42 @@ static void run_jobs(Job *js, size_t n, int jobs, int timeout)
 
 /* The ssh command for running `cmd` on a host, not interactively. NULL
  * with the reason in `why` if it is not an ssh host. */
+void hosts_script(const Ctx *c, const Vault *v, HostScript *hs, size_t n, const Buf *script,
+                  int jobs, int timeout)
+{
+    Job *js = xmalloc((n ? n : 1) * sizeof *js);
+    memset(js, 0, (n ? n : 1) * sizeof *js);
+    for (size_t i = 0; i < n; i++) {
+        const Note *hn = &v->notes[hs[i].note];
+        Machine m;
+        char why[600];
+        memset(&m, 0, sizeof m);
+        js[i].fd = -1;
+        js[i].script = script;
+        js[i].max = (size_t)96 << 20;
+        if (hosts_session(hn, hn->title, &m.hs, why, sizeof why) != 0) {
+            js[i].skip = 1;
+        } else if (m.hs.proto != PROTO_SSH || !(c->set->protocols & (1 << PROTO_SSH))) {
+            snprintf(why, sizeof why, m.hs.proto != PROTO_SSH ? "a %s session: this needs ssh"
+                                                              : "%s is turned off (protocols)",
+                     hosts_proto_name(m.hs.proto));
+            js[i].skip = 1;
+        } else {
+            m.hs.x11 = 0;
+            machine_argv(c, &m, hs[i].sudo, 1, &js[i].argv);
+        }
+        if (js[i].skip)
+            buf_adds(&js[i].out, why);
+    }
+    run_jobs(js, n, jobs, timeout);
+    for (size_t i = 0; i < n; i++) {
+        hs[i].out = js[i].out;
+        hs[i].status = js[i].skip ? -1 : js[i].status;
+        sv_free(&js[i].argv);
+    }
+    free(js);
+}
+
 static int job_argv(const Ctx *c, const Note *n, const char *cmd, StrVec *out, char *why,
                     size_t wl)
 {

@@ -18,36 +18,16 @@
 #include "cli.h"
 #include "evidence.h"
 #include "hosts.h"
-#include "inventory.h"
 #include "ir.h"
-#include "ops.h"
+#include "machine.h"
 
 #include <errno.h>
-#include <fcntl.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
-
-static void utc(time_t t, const char *fmt, char *out, size_t n)
-{
-    struct tm tmv;
-    gmtime_r(&t, &tmv);
-    strftime(out, n, fmt, &tmv);
-}
-
-static char *in_vault(const char *root, const char *rel)
-{
-    Buf b = {0};
-    buf_adds(&b, root);
-    buf_adds(&b, "/");
-    buf_adds(&b, rel);
-    return buf_take(&b);
-}
 
 /* --- the case's timeline ------------------------------------------------- */
 
@@ -55,7 +35,7 @@ static char *in_vault(const char *root, const char *rel)
  * -1 if it could not be written. */
 static int timeline(const Ctx *c, const char *stamp, const char *what)
 {
-    char *path = in_vault(c->root, "timeline.md");
+    char *path = machine_path(c->root, "timeline.md");
     char *text = c->set->engagement[0] ? read_file(path) : NULL;
     int rc = 1;
     if (text) {
@@ -70,90 +50,7 @@ static int timeline(const Ctx *c, const char *stamp, const char *what)
     return rc;
 }
 
-/* --- running it ---------------------------------------------------------- */
-
-static int random_token(char *out, size_t n)
-{
-    unsigned char r[12];
-    FILE *f = fopen("/dev/urandom", "rb");
-    size_t got = f ? fread(r, 1, sizeof r, f) : 0;
-    if (f)
-        fclose(f);
-    if (got != sizeof r || n < 2 * sizeof r + 1)
-        return -1;
-    for (size_t i = 0; i < sizeof r; i++)
-        snprintf(out + 2 * i, 3, "%02x", r[i]);
-    return 0;
-}
-
-/* Runs argv with `script` on its standard input (a file already removed),
- * its messages on ours. `first` is when its first output came. Ctrl-C stops
- * it, not cnotes: what came by then is kept. Its exit status, or -1. */
-static int run_script(char **argv, const Buf *script, Buf *out, time_t *first)
-{
-    char tmp[] = "/tmp/cnotes-ir-XXXXXX";
-    int in = mkstemp(tmp);
-    if (in < 0)
-        return -1;
-    unlink(tmp);
-    for (size_t w = 0; w < script->len;) {
-        ssize_t k = write(in, script->s + w, script->len - w);
-        if (k < 0 && errno == EINTR)
-            continue;
-        if (k <= 0) {
-            close(in);
-            return -1;
-        }
-        w += (size_t)k;
-    }
-    int fds[2];
-    if (lseek(in, 0, SEEK_SET) != 0 || pipe(fds) != 0) {
-        close(in);
-        return -1;
-    }
-    struct sigaction ign, old;
-    memset(&ign, 0, sizeof ign);
-    ign.sa_handler = SIG_IGN;
-    sigemptyset(&ign.sa_mask);
-    sigaction(SIGINT, &ign, &old);
-    pid_t pid = fork();
-    if (pid == 0) {
-        struct sigaction dfl;
-        memset(&dfl, 0, sizeof dfl);
-        dfl.sa_handler = SIG_DFL;
-        sigemptyset(&dfl.sa_mask);
-        sigaction(SIGINT, &dfl, NULL);
-        dup2(in, 0);
-        dup2(fds[1], 1);
-        close(in);
-        close(fds[0]);
-        close(fds[1]);
-        execvp(argv[0], argv);
-        fprintf(stderr, "cnotes: cannot run %s: %s\n", argv[0], strerror(errno));
-        _exit(127);
-    }
-    close(in);
-    close(fds[1]);
-    int status = -1;
-    if (pid > 0) {
-        char chunk[65536];
-        ssize_t got;
-        while ((got = read(fds[0], chunk, sizeof chunk)) > 0 || (got < 0 && errno == EINTR)) {
-            if (got <= 0)
-                continue;
-            if (!out->len)
-                *first = cn_now();
-            buf_add(out, chunk, (size_t)got);
-        }
-        if (cn_waitpid(pid, &status) < 0)
-            status = -1;
-    }
-    close(fds[0]);
-    sigaction(SIGINT, &old, NULL);
-    if (status == -1)
-        return -1;
-    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
-}
+/* --- cnotes ir ----------------------------------------------------------- */
 
 /* `rel`/`name` with these bytes, not to be written again, and its line in
  * the sums. */
@@ -267,47 +164,13 @@ int cmd_ir(const Ctx *c, const Vault *v)
         sv_free(&only);
         return 0;
     }
-    int here = !strcmp(host, "here");
-
-    /* where it runs */
-    HostSession hs;
-    memset(&hs, 0, sizeof hs);
-    long hidx = -1;
-    NewSession ns;
-    memset(&ns, 0, sizeof ns);
-    char err[600] = "";
-    if (!here) {
-        if (!(c->set->protocols & (1 << PROTO_SSH))) {
-            fprintf(stderr, "cnotes: ssh is turned off (protocols)\n");
-            sv_free(&only);
-            return 1;
-        }
-        hidx = hosts_find(v, c->set->ssh_folder, host);
-        if (hidx >= 0) {
-            const Note *hn = &v->notes[hidx];
-            if (hosts_session(hn, hn->title, &hs, err, sizeof err) != 0) {
-                fprintf(stderr, "cnotes: %s\n", err);
-                sv_free(&only);
-                return 1;
-            }
-        } else {                            /* an address: a note is made once it answered */
-            if (hosts_parse_new(host, &ns, err, sizeof err) != 0) {
-                fprintf(stderr, "cnotes: no host note '%s', and as an address: %s\n", host, err);
-                sv_free(&only);
-                return 1;
-            }
-            hs.proto = ns.proto;
-            snprintf(hs.target, sizeof hs.target, "%s", ns.target);
-            snprintf(hs.port, sizeof hs.port, "%s", ns.port);
-            hidx = hosts_find(v, c->set->ssh_folder, ns.name);
-        }
-        if (hs.proto != PROTO_SSH) {
-            fprintf(stderr, "cnotes: %s is a %s session; ir needs ssh\n", host,
-                    hosts_proto_name(hs.proto));
-            sv_free(&only);
-            return 1;
-        }
+    Machine m;
+    int no = machine_find(c, v, host, "ir", &m);
+    if (no) {
+        sv_free(&only);
+        return no;
     }
+    int here = m.here;
     long in_note = -1;
     if (note_name) {
         in_note = vault_find_rel(v, note_name);
@@ -321,8 +184,7 @@ int cmd_ir(const Ctx *c, const Vault *v)
     }
 
     char token[32];
-    if (random_token(token, sizeof token) != 0) {
-        fprintf(stderr, "cnotes: cannot read /dev/urandom\n");
+    if (machine_token(token, sizeof token) != 0) {
         sv_free(&only);
         return 1;
     }
@@ -335,21 +197,7 @@ int cmd_ir(const Ctx *c, const Vault *v)
                           : history || strcmp(IR_PIECES[i].name, IR_HISTORY) != 0;
     sv_free(&only);
     StrVec cmd = {0};
-    int me_root = here && geteuid() == 0;
-    if (here) {
-        if (sudo && !me_root)
-            sv_push(&cmd, xstrdup("sudo"));
-        sv_push(&cmd, xstrdup("sh"));
-        sv_push(&cmd, xstrdup("-s"));
-    } else {
-        StrVec args = {0};
-        hs.x11 = 0;
-        sv_push(&args, xstrdup("-T"));
-        hosts_session_args(&hs, &args);
-        sv_push(&args, xstrdup(sudo ? "sudo -n sh -s" : "sh -s"));
-        ssh_argv(c, &args, &cmd);
-        sv_free(&args);
-    }
+    machine_argv(c, &m, sudo, 0, &cmd);
     if (dry) {
         printf("would run:");
         for (size_t i = 0; i < cmd.len; i++)
@@ -360,37 +208,21 @@ int cmd_ir(const Ctx *c, const Vault *v)
         return 0;
     }
 
-    const char *name = here ? "this-computer"
-                       : hidx >= 0 ? v->notes[hidx].title : ns.name;
+    const char *name = m.name;
     char safe[90];
-    size_t sl = 0;
-    for (const char *p = name; *p && sl + 1 < sizeof safe; p++) {
-        int ok = (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
-                 (*p >= '0' && *p <= '9') || *p == '_' || (*p == '.' && sl);
-        safe[sl++] = ok ? *p : '-';
-    }
-    safe[sl] = '\0';
+    machine_file_name(name, safe, sizeof safe);
 
     fprintf(stderr, "-- collecting from %s (%d pieces, most short-lived first); it reads and "
-            "changes nothing there. Ctrl-C keeps what came\n", here ? "this computer" : name, asked);
+            "changes nothing there. Ctrl-C keeps what came\n", name, asked);
     Buf raw = {0};
     time_t t0 = cn_now(), first = t0;
-    sv_push(&cmd, NULL);
-    int code = run_script(cmd.items, &script, &raw, &first);
-    cmd.len--;
+    int code = machine_run(&cmd, &script, &raw, &first);
     time_t t1 = cn_now();
     IrParts parts = {0};
     ir_parse(raw.s ? raw.s : "", raw.len, token, &parts);
     buf_free(&raw);
     if (!parts.len) {
-        fprintf(stderr, "cnotes: nothing came back (exit %d).", code);
-        if (!here && code == 255)
-            fprintf(stderr, " ssh could not log in to %s (what it said is above).\n", name);
-        else if (sudo && !here)
-            fprintf(stderr, " --sudo needs a sudo that asks no password there (sudo -n); without "
-                    "--sudo it collects what that user may read, or log in as root.\n");
-        else
-            fprintf(stderr, " What went wrong is above.\n");
+        machine_why(&m, code, sudo);
         sv_free(&cmd);
         buf_free(&script);
         ir_parts_free(&parts);
@@ -399,7 +231,7 @@ int cmd_ir(const Ctx *c, const Vault *v)
 
     /* the evidence */
     char stamp[24], dir[900], base[600];
-    utc(t0, "%Y%m%dT%H%M%SZ", stamp, sizeof stamp);
+    machine_utc(t0, "%Y%m%dT%H%M%SZ", stamp, sizeof stamp);
     ev_dir(c->set, "ir", base, sizeof base);
     struct stat st;
     for (int k = 1; k < 1000; k++) {        /* (two in one second) */
@@ -407,13 +239,13 @@ int cmd_ir(const Ctx *c, const Vault *v)
         if (k > 1)
             snprintf(again, sizeof again, "-%d", k);
         snprintf(dir, sizeof dir, "%s/%s-%s%s", base, safe, stamp, again);
-        char *abs = in_vault(c->root, dir);
+        char *abs = machine_path(c->root, dir);
         int there = stat(abs, &st) == 0;
         free(abs);
         if (!there)
             break;
     }
-    char *marker = in_vault(c->root, dir);
+    char *marker = machine_path(c->root, dir);
     Buf mp = {0};
     buf_adds(&mp, marker);
     buf_adds(&mp, "/x");
@@ -439,11 +271,11 @@ int cmd_ir(const Ctx *c, const Vault *v)
     }
     bad |= keep(c->root, dir, "script.sh", script.s, script.len, &sums) != 0;
     char from[24], to[24], src[90], line[700];
-    utc(t0, "%Y-%m-%dT%H:%M:%SZ", from, sizeof from);
-    utc(t1, "%Y-%m-%dT%H:%M:%SZ", to, sizeof to);
+    machine_utc(t0, "%Y-%m-%dT%H:%M:%SZ", from, sizeof from);
+    machine_utc(t1, "%Y-%m-%dT%H:%M:%SZ", to, sizeof to);
     ev_source(src, sizeof src);
     snprintf(line, sizeof line, "host: %.200s\nreached as: %.300s\ncollected from: %s\nstarted: %s\n"
-             "ended: %s\n", name, here ? "this computer" : hs.target, src, from, to);
+             "ended: %s\n", name, here ? "this computer" : m.hs.target, src, from, to);
     buf_adds(&about, line);
     snprintf(line, sizeof line, "as root: %s\ndays looked back: %d\npieces: %d of %d whole\n",
              !known_root ? "not known (no clock piece)" : was_root ? "yes" : "no", days, whole, asked);
@@ -499,36 +331,10 @@ int cmd_ir(const Ctx *c, const Vault *v)
     if (!no_note) {
         char rel[1024];
         int have_note = 1;
-        if (in_note >= 0) {
+        if (in_note >= 0)
             snprintf(rel, sizeof rel, "%s", v->notes[in_note].rel);
-        } else if (here) {
-            int created;
-            if (ops_daily_note(v, c->set, cn_now(), rel, sizeof rel, &created, err,
-                               sizeof err) != 0) {
-                fprintf(stderr, "cnotes: %s\n", err);
-                have_note = 0;
-            }
-        } else if (hidx >= 0) {
-            snprintf(rel, sizeof rel, "%s", v->notes[hidx].rel);
-        } else {
-            snprintf(rel, sizeof rel, "%s%s%s%s%s", c->set->ssh_folder,
-                     c->set->ssh_folder[0] ? "/" : "", ns.folder, ns.folder[0] ? "/" : "", ns.name);
-            char *path = ops_note_path(c->root, rel);
-            if (stat(path, &st) != 0) {
-                ImportSet set = {0};
-                ImportHost *h = inv_add_host(&set, ns.name);
-                inv_set(h, "host", ns.target);
-                inv_set(h, "port", ns.port);
-                char *text = inv_note_text(h);
-                cn_mkdir_parents(path);
-                have_note = write_file_atomic(path, text, strlen(text)) == 0;
-                if (have_note)
-                    printf("made %s\n", rel);
-                free(text);
-                inv_import_free(&set);
-            }
-            free(path);
-        }
+        else
+            have_note = machine_note(c, v, &m, rel, sizeof rel) == 0;
         if (have_note) {
             Buf body = {0};
             char when[40], heading[80];
@@ -559,12 +365,7 @@ int cmd_ir(const Ctx *c, const Vault *v)
                 buf_adds(&body, "- nothing stood out to cnotes's few checks: that does not mean "
                                 "it is clean\n");
             }
-            char *path = ops_note_path(c->root, rel), *text = read_file(path);
-            char *with = hosts_add_visit(text ? text : "", heading, body.s);
-            have_note = write_file_atomic(path, with, strlen(with)) == 0;
-            free(with);
-            free(text);
-            free(path);
+            have_note = machine_add(c, rel, heading, body.s) == 0;
             buf_free(&body);
             if (have_note)
                 printf("in %s\n", rel);
@@ -606,7 +407,7 @@ static int case_new(const char *name, const char *dir)
         return 1;
     }
     char now[24], text[1500];
-    utc(cn_now(), "%Y-%m-%dT%H:%M:%SZ", now, sizeof now);
+    machine_utc(cn_now(), "%Y-%m-%dT%H:%M:%SZ", now, sizeof now);
     int bad = 0;
     snprintf(text, sizeof text, "# This vault is a cnotes incident case.\nengagement = %s\n", name);
     bad |= engage_write(root.s, ".cnotes/config", text);
@@ -673,7 +474,7 @@ int cmd_case(const Ctx *c, const Vault *v)
         fputs(use, stderr);
         return 2;
     }
-    char *tp = in_vault(c->root, "timeline.md");
+    char *tp = machine_path(c->root, "timeline.md");
     char *text = c->set->engagement[0] ? read_file(tp) : NULL;
     free(tp);
     if (!text) {
@@ -685,7 +486,7 @@ int cmd_case(const Ctx *c, const Vault *v)
     }
     if (c->argc) {
         char stamp[24];
-        utc(cn_now(), "%Y-%m-%dT%H:%M:%SZ", stamp, sizeof stamp);
+        machine_utc(cn_now(), "%Y-%m-%dT%H:%M:%SZ", stamp, sizeof stamp);
         free(text);
         Buf t = {0};
         for (int i = 1; i < c->argc; i++) {

@@ -365,6 +365,9 @@ nikto output into the host notes. See [Engagements](docs/GUIDE.md#engagements-th
 over ssh and reading only, and puts what is worth a look in its note;
 `cnotes case new NAME` keeps an incident and its timeline. See
 [Incidents](docs/GUIDE.md#incidents-evidence-cases-and-timelines).
+`cnotes baseline HOST` keeps a machine's state while it is good, and `cnotes
+drift` says what changed since, telling updates from tampering. See
+[Baselines and drift](docs/GUIDE.md#baselines-and-drift-what-changed-on-a-machine).
 
 **Spreadsheets and reports:** `--xlsx FILE` writes any list as an Excel
 workbook, built in with no library (a frozen header with filters, dates as

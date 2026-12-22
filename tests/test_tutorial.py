@@ -127,7 +127,7 @@ step("g", ["g"], "Tab moves")
 step("Tab: the preview", ["Tab"], "through the panes the other way")
 step("Shift-Tab: back to the list", ["BTab"], "opens Help, a topic for each")
 step("?: Help", ["?"], "Help looks the same wherever")
-check("  Help: the topics, Keys the first time", "Help \u00b7 Keys" in screen() and "Repeats and reminders" in screen(), screen())
+check("  Help: the topics, Keys the first time", "Help \u00b7 Keys" in screen() and "Commands (:)" in screen(), screen())
 step("q closes them (and does not quit)", ["q"], "Lesson done")
 check("  the end of a lesson: a card with what it practised, its chapter, what is next",
       "Lesson done: Moving around" in box() and "You practised" in box() and

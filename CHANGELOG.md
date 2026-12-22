@@ -5,6 +5,16 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 ## [Unreleased]
 
 ### Added
+- **Baselines and drift.** `cnotes baseline HOST` keeps a machine's state
+  while it is good: users, keys, ports, boot services, setuid programs, ssh,
+  sudo and firewall settings, packages, and a SHA-256 of each file in `/etc`
+  and the system folders. `cnotes drift` says what changed since, on one
+  machine or all of them at once, and puts what is new into each note as
+  tasks. System files are checked against the package manager's digests, so
+  an update is one line and a file that does not match its package comes
+  first. `--accept` makes what was seen the baseline, `--quiet` is for cron,
+  `drift_ignore` leaves out what changes by itself. `:baseline` and `:drift`
+  do it for the host on screen.
 - **Incident response.** `cnotes ir HOST` (`:ir` on a host's note, `ir
   here` for this computer) collects evidence from a machine that may be
   compromised, over one ssh session and reading only: 22 pieces, the most

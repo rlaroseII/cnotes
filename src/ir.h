@@ -30,6 +30,12 @@ int ir_piece_ok(const char *name);
  * and IR_HISTORY too if `history`. */
 void ir_script(const char *token, int days, const StrVec *only, int history, Buf *out);
 
+/* The same for any pieces: `setup` is sh run first ("" for none), `max` the
+ * bytes and `secs` the seconds each may take; `quiet`: no name of each on
+ * standard error as it starts. */
+void ir_script_of(const IrPiece *pieces, const char *token, const char *setup, size_t max, int secs,
+                  int quiet, Buf *out);
+
 typedef struct {
     char name[40];
     char *data;             /* NUL-terminated; may hold NULs before `len` */
@@ -44,6 +50,10 @@ typedef struct {
 void ir_parse(const char *text, size_t n, const char *token, IrParts *out);
 const IrPart *ir_part(const IrParts *p, const char *name);
 void ir_parts_free(IrParts *p);
+
+/* A machine's own words in a Markdown code span: no control characters, no
+ * backticks, at most 160 bytes, whole characters. */
+void ir_quote(Buf *b, const char *s, size_t n);
 
 /* What is worth a look, each a line of Markdown (what came from the machine
  * in code spans, control characters dropped). `now`: this computer's clock

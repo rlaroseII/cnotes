@@ -2,8 +2,8 @@
 # ~/.bashrc:  . /path/to/cnotes/contrib/completion/cnotes.bash
 # Completes commands, options, note names, tags and the vault directory.
 
-_cnotes_help_topics="links pictures tasks repeats search tags daily templates folders print sessions snapshots certs changes handoff incidents databases sql inventory capture network subnet nmap tables reports publish sync vim settings tutorial courses commands keys"
-_cnotes_commands="attach list search links backlinks mentions headings properties rename-property trash restore tags daily new rename move delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff snapshot snapshots snapshot-diff certs scan capture nmap jobs engagement loot ir case net log ticket tickets snip report timesheet table sql secret handoff change changes publish spell print sync subnet config setup tutorial guide help playground course dump"
+_cnotes_help_topics="links pictures tasks repeats search tags daily templates folders print sessions snapshots certs changes handoff incidents baselines databases sql inventory capture network subnet nmap tables reports publish sync vim settings tutorial courses commands keys"
+_cnotes_commands="attach list search links backlinks mentions headings properties rename-property trash restore tags daily new rename move delete check tasks done remind ssh connect sftp import status inventory fanout backup backups backup-diff snapshot snapshots snapshot-diff certs scan capture nmap jobs engagement loot ir case baseline drift net log ticket tickets snip report timesheet table sql secret handoff change changes publish spell print sync subnet config setup tutorial guide help playground course dump"
 
 # The --vault given so far on the line, as arguments for cnotes.
 _cnotes_vault_args() {
@@ -108,6 +108,8 @@ _cnotes() {
             loot) ;;
             ir) opts+=" here pieces --sudo --days --only --history --note --no-note --dry-run" ;;
             case) opts+=" new add --dir --at" ;;
+            baseline) opts+=" here all --sudo --replace --jobs --no-note --dry-run" ;;
+            drift) opts+=" here all --last --accept --quiet --jobs --no-note --dry-run" ;;
             net) opts+=" --note --dry-run" ;;
             snapshot) opts+=" --jobs --timeout --dry-run" ;;
             certs) opts+=" --ports --days --jobs --timeout --dry-run" ;;
@@ -132,7 +134,7 @@ _cnotes() {
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" properties 2>/dev/null | cut -f1)" "$cur" ;;
         restore)
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" trash 2>/dev/null | cut -f3 | sed 's|^\.trash/||; s|\.md$||')" "$cur" ;;
-        sql|secret|capture|ir)
+        sql|secret|capture|ir|baseline|drift)
             ((nargs == 0)) && _cnotes_add "$(cnotes "${vault[@]}" ssh 2>/dev/null)" "$cur" ;;
         nmap)                               # a profile, then hosts, folders, #tags
             if ((nargs == 0)); then

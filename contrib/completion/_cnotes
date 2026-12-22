@@ -135,6 +135,8 @@ _cnotes() {
     'loot:credentials and hashes, kept encrypted'
     'ir:evidence from a machine that may be compromised'
     'case:open an incident case, or add to its timeline'
+    'baseline:keep a machine'"'"'s state while it is good'
+    'drift:what changed on a machine since its baseline'
     'net:ping, trace, dns, port or http, the answer kept with --note'
     'dump:everything, for debugging'
   )
@@ -189,6 +191,15 @@ _cnotes() {
         case)
           _arguments $common '1:what:(new add)' '--dir[the folder it goes in]:folder:_files -/' \
             '--at[when, UTC]:time: ' '*:text: ' ;;
+        baseline)
+          _arguments $common '--sudo[through sudo]' '--replace[take a new one]' \
+            '--jobs[machines at once]:number: ' '--no-note[leave the notes alone]' \
+            '--dry-run[show the script]' '*:host:_cnotes_hosts' ;;
+        drift)
+          _arguments $common '--last[what the last look saw, all of it]' \
+            '--accept[what it saw is the new baseline]' '--quiet[only what is new]' \
+            '--jobs[machines at once]:number: ' '--no-note[leave the notes alone]' \
+            '--dry-run[show the script]' '*:host:_cnotes_hosts' ;;
         jobs)
           _arguments $common '1:what:(log stop clear)' '2:job: ' ;;
         net)

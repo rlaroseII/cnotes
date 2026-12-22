@@ -109,32 +109,55 @@ int ir_piece_ok(const char *name)
     return 0;
 }
 
+static void script_head(const char *token, const char *setup, size_t max, int secs, int quiet,
+                        Buf *out)
+{
+    char head[1400];
+    snprintf(head, sizeof head,
+             "# cnotes: reads, changes nothing, writes no file here.\n"
+             "PATH=/usr/sbin:/usr/bin:/sbin:/bin; LC_ALL=C; export PATH LC_ALL\n"
+             "%s"
+             "unset HISTFILE\n"
+             "L=; command -v timeout >/dev/null 2>&1 && L='timeout %d'\n"
+             "piece() {\n"
+             "%s"
+             "  printf '\\n%s begin %%s\\n' \"$1\"\n"
+             "  $L sh -c \"$2\" </dev/null 2>&1 | head -c %zu\n"
+             "  printf '\\n%s end %%s\\n' \"$1\"\n"
+             "}\n", setup, secs, quiet ? "" : "  echo \"   $1\" >&2\n", token, max, token);
+    buf_adds(out, head);
+}
+
+static void script_piece(const IrPiece *p, Buf *out)
+{
+    buf_adds(out, "piece ");
+    buf_adds(out, p->name);
+    buf_adds(out, " ");
+    hosts_shell_quote(out, p->cmd);
+    buf_adds(out, "\n");
+}
+
+void ir_script_of(const IrPiece *pieces, const char *token, const char *setup, size_t max, int secs,
+                  int quiet, Buf *out)
+{
+    script_head(token, setup, max, secs, quiet, out);
+    for (size_t i = 0; pieces[i].name; i++)
+        script_piece(&pieces[i], out);
+    buf_adds(out, "exit 0\n");
+}
+
 void ir_script(const char *token, int days, const StrVec *only, int history, Buf *out)
 {
-    char head[1200];
-    snprintf(head, sizeof head,
-             "# cnotes ir: reads, changes nothing, writes no file here.\n"
-             "PATH=/usr/sbin:/usr/bin:/sbin:/bin; LC_ALL=C; D=%d; export PATH LC_ALL D\n"
-             "unset HISTFILE\n"
-             "L=; command -v timeout >/dev/null 2>&1 && L='timeout 60'\n"
-             "piece() {\n"
-             "  echo \"   $1\" >&2\n"
-             "  printf '\\n%s begin %%s\\n' \"$1\"\n"
-             "  $L sh -c \"$2\" </dev/null 2>&1 | head -c %d\n"
-             "  printf '\\n%s end %%s\\n' \"$1\"\n"
-             "}\n", days, token, IR_PIECE_MAX, token);
-    buf_adds(out, head);
+    char setup[60];
+    snprintf(setup, sizeof setup, "D=%d; export D\n", days);
+    script_head(token, setup, IR_PIECE_MAX, 60, 0, out);
     for (size_t i = 0; IR_PIECES[i].name; i++) {
         const IrPiece *p = &IR_PIECES[i];
         int is_history = !strcmp(p->name, IR_HISTORY);
         int want = only->len ? sv_has_i(only, p->name) : !is_history;
         if (!want && !(is_history && history))
             continue;
-        buf_adds(out, "piece ");
-        buf_adds(out, p->name);
-        buf_adds(out, " ");
-        hosts_shell_quote(out, p->cmd);
-        buf_adds(out, "\n");
+        script_piece(p, out);
     }
     buf_adds(out, "exit 0\n");
 }
@@ -211,9 +234,7 @@ void ir_parts_free(IrParts *p)
 
 #define EACH_MAX 8          /* lines of one kind; the evidence has the rest */
 
-/* The machine's own words in a code span: no control characters, no
- * backticks, at most 160 bytes, whole characters. */
-static void quoted(Buf *b, const char *s, size_t n)
+void ir_quote(Buf *b, const char *s, size_t n)
 {
     buf_adds(b, "`");
     size_t put = 0;
@@ -401,9 +422,9 @@ static void triage_auth(const IrPart *p, StrVec *out)
             src->told = 1;
             Buf b = {0};
             buf_adds(&b, "ssh login accepted for ");
-            quoted(&b, who + 5, (size_t)(from - who - 5));
+            ir_quote(&b, who + 5, (size_t)(from - who - 5));
             buf_adds(&b, " from ");
-            quoted(&b, ip, il);
+            ir_quote(&b, ip, il);
             char t[80];
             snprintf(t, sizeof t, " after %ld failed from there: is that login expected?",
                      src->failed);
@@ -426,7 +447,7 @@ static void triage_auth(const IrPart *p, StrVec *out)
         snprintf(t, sizeof t, "%ld failed ssh logins, from %zu address%s with 10 or more; most from ",
                  total, many, many == 1 ? "" : "es");
         buf_adds(&b, t);
-        quoted(&b, v[0].ip, strlen(v[0].ip));
+        ir_quote(&b, v[0].ip, strlen(v[0].ip));
         snprintf(t, sizeof t, " (%ld)", v[0].failed);
         buf_adds(&b, t);
         sv_push(out, buf_take(&b));
@@ -472,12 +493,12 @@ void ir_triage(const IrParts *p, long long now, StrVec *out)
                      : scratch && deleted ? " runs a deleted file from a scratch folder: "
                      : scratch ? " runs from a scratch folder: "
                                : " runs a file since deleted: ");
-        quoted(&b, exe, el);
+        ir_quote(&b, exe, el);
         while (args && al && args[al - 1] == ' ')
             al--;
         if (args && al) {
             buf_adds(&b, ", as ");
-            quoted(&b, args, al);
+            ir_quote(&b, args, al);
         }
         if (deleted && !scratch && !memory)
             buf_adds(&b, " (usual after an update, until it restarts)");
@@ -491,7 +512,7 @@ void ir_triage(const IrParts *p, long long now, StrVec *out)
         Buf b = {0};
         buf_adds(&b, "/etc/ld.so.preload loads a library into every program: ");
         size_t sp = strspn(pre->data, " \t\r\n");
-        quoted(&b, pre->data + sp, strcspn(pre->data + sp, "\n"));
+        ir_quote(&b, pre->data + sp, strcspn(pre->data + sp, "\n"));
         sv_push(out, buf_take(&b));
     }
 
@@ -506,7 +527,7 @@ void ir_triage(const IrParts *p, long long now, StrVec *out)
             continue;
         Buf b = {0};
         buf_adds(&b, "account ");
-        quoted(&b, s, (size_t)(c1 - s));
+        ir_quote(&b, s, (size_t)(c1 - s));
         buf_adds(&b, " has user ID 0: it is root by another name");
         found(&zero, &b);
     }
@@ -521,9 +542,9 @@ void ir_triage(const IrParts *p, long long now, StrVec *out)
             continue;
         Buf b = {0};
         buf_adds(&b, "the keys that may log in changed lately: ");
-        quoted(&b, f, fl);
+        ir_quote(&b, f, fl);
         buf_adds(&b, ", ");
-        quoted(&b, when, dl);
+        ir_quote(&b, when, dl);
         found(&keys, &b);
     }
     kind_end(&keys, "changed key files");
@@ -548,9 +569,9 @@ void ir_triage(const IrParts *p, long long now, StrVec *out)
             continue;
         Buf b = {0};
         buf_adds(&b, "cron, ");
-        quoted(&b, file, strlen(file));
+        ir_quote(&b, file, strlen(file));
         buf_adds(&b, ", downloads, decodes or runs from a scratch folder: ");
-        quoted(&b, s + lead, n - lead);
+        ir_quote(&b, s + lead, n - lead);
         found(&cron, &b);
     }
     kind_end(&cron, "cron lines");
@@ -573,7 +594,7 @@ void ir_triage(const IrParts *p, long long now, StrVec *out)
         sv_push(&seen, path);
         Buf b = {0};
         buf_adds(&b, "a setuid or setgid program where none belongs: ");
-        quoted(&b, f, fl);
+        ir_quote(&b, f, fl);
         found(&suid, &b);
     }
     sv_free(&seen);

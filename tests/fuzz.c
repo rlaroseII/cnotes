@@ -34,6 +34,7 @@
 #include "nmapxml.h"
 #include "evidence.h"
 #include "ir.h"
+#include "baseline.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -905,6 +906,54 @@ static void run_ir(const char *t)
     free(ir_timeline_add(t, "2026-12-22T11:00:00Z", t));
 }
 
+/* A baseline from a hostile machine, and from a damaged file: read, written,
+ * read again the same, compared; each change one safe line. */
+static void run_baseline(const char *t)
+{
+    IrParts p = {0};
+    Buf b = {0};
+    for (size_t i = 0; BL_PIECES[i].name; i++) {
+        buf_adds(&b, "\nT begin ");
+        buf_adds(&b, BL_PIECES[i].name);
+        buf_adds(&b, "\n/a\tb\n");
+        buf_adds(&b, t);
+        buf_adds(&b, rnd(5) ? "\n=ok\n\nT end " : "\n\nT end ");
+        buf_adds(&b, BL_PIECES[i].name);
+        buf_adds(&b, "\n");
+    }
+    ir_parse(b.s, b.len, "T", &p);
+    Baseline x = {0}, y, z;
+    bl_from_parts(&p, &x);
+    ir_parts_free(&p);
+    b.len = 0;
+    bl_write(&x, &b);
+    if (bl_read(b.s, &y) != 0 || !bl_same(&x, &y))
+        abort();
+    b.len = 0;
+    buf_adds(&b, "# cnotes baseline 1\n# read: users files packages\nfiles\t/usr/bin/a\t");
+    buf_adds(&b, t);
+    int have = bl_read(b.s, &z) == 0;
+    if (!have)
+        abort();
+    for (int k = 0; k < 2; k++) {
+        BlDrift d;
+        memset(&d, 0, sizeof d);
+        bl_drift(k ? &z : &x, k ? &x : &z, t, &d);
+        for (size_t i = 0; i < d.len; i++)
+            if (strchr(d.items[i].text, '\n') || strchr(d.items[i].text, 27))
+                abort();
+        bl_drift_free(&d);
+    }
+    StrVec v = {0};
+    bl_doubts(&z, &v);
+    sv_free(&v);
+    bl_fill(&z, &x);
+    bl_free(&x);
+    bl_free(&y);
+    bl_free(&z);
+    buf_free(&b);
+}
+
 /* The evidence helpers on random text: a hash never crashes, job fields and
  * the progress line stay in bounds. */
 static void run_evidence(const char *t)
@@ -929,6 +978,7 @@ static void run_text(const char *t)
     run_nmap(t);
     run_evidence(t);
     run_ir(t);
+    run_baseline(t);
     JsonValue j;
     if (json_parse(t, &j) == 0) {
         json_object_get(&j, "a");

@@ -17,6 +17,7 @@
 #include "nmapxml.h"
 #include "evidence.h"
 #include "ir.h"
+#include "baseline.h"
 #include "hosts.h"
 #include "inventory.h"
 #include "netcalc.h"
@@ -4275,7 +4276,7 @@ static void test_ir(void)
     ir_script("tok", 7, &only, 0, &s);
     CHECK(strstr(s.s, "\npiece clock '") && strstr(s.s, "\npiece logs '"), "ir script: pieces");
     CHECK(!strstr(s.s, "piece shell-history"), "ir script: no history unless asked");
-    CHECK(strstr(s.s, "D=7;") != NULL, "ir script: days");
+    CHECK(strstr(s.s, "\nD=7;") != NULL, "ir script: days");
     buf_free(&s);
     ir_script("tok", 7, &only, 1, &s);
     CHECK(strstr(s.s, "piece shell-history") != NULL, "ir script: --history");
@@ -4383,6 +4384,167 @@ static void test_ir(void)
     free(t);
 }
 
+static int bl_says(const BlDrift *d, int task, const char *what)
+{
+    for (size_t i = 0; i < d->len; i++)
+        if (d->items[i].task == task && strstr(d->items[i].text, what))
+            return 1;
+    return 0;
+}
+
+#define SHA_A "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+#define SHA_B "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+static void test_baseline(void)
+{
+    /* the script: every piece, tools tested first, valid quoting */
+    Buf s = {0};
+    ir_script_of(BL_PIECES, "tok", BL_SETUP, BL_PIECE_MAX, 900, 1, &s);
+    CHECK(strstr(s.s, "renice") && strstr(s.s, "t sha256sum") && strstr(s.s, "\npiece files '") &&
+          strstr(s.s, "timeout 900"), "baseline script");
+    CHECK(!strstr(s.s, ">&2"), "baseline script, quiet: nothing on stderr to mix in");
+    buf_free(&s);
+    CHECK(bl_kind_ok("listening", 9) && !bl_kind_ok("listen", 6) && !bl_kind_ok("id", 2), "kinds");
+
+    /* facts from the pieces */
+    IrParts p = {0};
+    ir_make(&p, "users", "root\tuid 0, gid 0\nann\tuid 1000, gid 1000\n=ok\n");
+    ir_make(&p, "sudo", "/etc/sudoers: root ALL=(ALL) ALL\n=ok\n");
+    ir_make(&p, "packages", "kernel\t6.2\nkernel\t6.1\nbash\t5\n=ok\n");
+    ir_make(&p, "listening", "tcp 0.0.0.0:22\tsshd\n");      /* no =ok: not known */
+    ir_make(&p, "services", "=ok\n");                         /* known: none */
+    ir_make(&p, "groups", "g\tgid 1\n=ok\n")->whole = 0;     /* cut short */
+    ir_make(&p, "id", "0\n\n");
+    Baseline a = {0};
+    bl_from_parts(&p, &a);
+    ir_parts_free(&p);
+    CHECK(a.len == 5 && a.as_root && !a.broken[0], "facts (%zu)", a.len);
+    Buf w = {0};
+    bl_write(&a, &w);
+    CHECK(strstr(w.s, "\npackages\tkernel\t6.1, 6.2\n") != NULL, "two of one key: together (%s)", w.s);
+    CHECK(strstr(w.s, "# read: users sudo services packages\n") != NULL, "what was read (%s)", w.s);
+    CHECK(!strstr(w.s, "tcp 0.0.0.0"), "a piece without =ok: none of it");
+    Baseline b;
+    CHECK(bl_read(w.s, &b) == 0 && bl_same(&a, &b) && b.as_root, "written and read back");
+    buf_free(&w);
+    bl_free(&a);
+    bl_free(&b);
+    CHECK(bl_read("nonsense", &b) == -1 && bl_read("# cnotes baseline 12\n", &b) == -1, "not a baseline");
+
+    /* what changed */
+    static const char head[] = "# cnotes baseline 1\n# host: h\n# taken: 2026-12-22T10:00:00Z\n"
+                               "# as root: yes\n# read: users sudo listening files packages\n";
+    static const char was[] =
+        "users\troot\tuid 0, gid 0\nusers\tann\tuid 1000, gid 1\nusers\told\tuid 7, gid 7\n"
+        "listening\ttcp 0.0.0.0:22\tsshd\n"
+        "packages\tssl\t1\npackages\tbash\t5\npackages\tgone\t1\n"
+        "files\t/usr/lib64/libssl.so\t" SHA_A " 755 root:root ok ssl\n"
+        "files\t/usr/bin/ps\t" SHA_A " 755 root:root ok procps\n"
+        "files\t/usr/bin/ssl\t" SHA_A " 755 root:root ok ssl\n"
+        "files\t/usr/bin/su\t" SHA_A " 755 root:root ok bash\n"
+        "files\t/usr/bin/gone\t" SHA_A " 755 root:root ok gone\n"
+        "files\t/usr/bin/sh\tlink - - ok bash bash\n"
+        "files\t/etc/passwd\t" SHA_A " 644 root:root differs setup\n"
+        "files\t/etc/hosts\t" SHA_A " 644 root:root ok setup\n"
+        "files\t/etc/resolv.conf\t" SHA_A " 644 root:root none -\n"
+        "files\t/etc/ca\t" SHA_A " 644 root:root owned ssl\n"
+        "files\t/etc/adjtime\t" SHA_A " 644 root:root none -\n";
+    static const char is[] =
+        "users\troot\tuid 0, gid 0\nusers\tann\tuid 1000, gid 2\nusers\ttoor\tuid 0, gid 0\n"
+        "listening\ttcp 0.0.0.0:22\tsshd\nlistening\ttcp 0.0.0.0:4444\tn`c\n"
+        "packages\tssl\t2\npackages\tbash\t5\npackages\tnmap\t7\n"
+        "files\t/usr/lib64/libssl.so\t" SHA_B " 755 root:root ok ssl\n"
+        "files\t/usr/bin/ps\t" SHA_B " 755 root:root differs procps\n"
+        "files\t/usr/bin/ssl\t" SHA_B " 755 root:root differs ssl\n"
+        "files\t/usr/bin/su\t" SHA_A " 4755 root:root ok bash\n"
+        "files\t/usr/bin/sh\tlink - - differs bash dash\n"
+        "files\t/usr/bin/x\t" SHA_B " 755 root:root none -\n"
+        "files\t/etc/passwd\t" SHA_B " 644 root:root differs setup\n"
+        "files\t/etc/hosts\t" SHA_B " 644 root:root differs setup\n"
+        "files\t/etc/resolv.conf\t" SHA_B " 644 root:root none -\n"
+        "files\t/etc/ca\t" SHA_B " 644 root:root owned ssl\n"
+        "files\t/etc/adjtime\t" SHA_B " 644 root:root none -\n";
+    Buf t1 = {0}, t2 = {0};
+    buf_adds(&t1, head);
+    buf_adds(&t1, was);
+    buf_adds(&t2, head);
+    buf_adds(&t2, is);
+    BlDrift d = {0};
+    CHECK(bl_read(t1.s, &a) == 0 && bl_read(t2.s, &b) == 0, "two baselines");
+    bl_drift(&a, &a, "", &d);
+    CHECK(d.len == 0 && !d.lost, "the same: nothing (%zu)", d.len);
+    bl_drift_free(&d);
+    bl_drift(&a, &b, "/etc/resolv.*", &d);
+    CHECK(d.items[0].task && strstr(d.items[0].text, "does not match its package"), "tampered: first");
+    CHECK(bl_says(&d, 1, "system file `/usr/bin/ps` changed, and does not match its package `procps`"),
+          "a system file changed");
+    CHECK(bl_says(&d, 1, "`/usr/bin/ssl` changed, and does not match its package `ssl`"),
+          "tampered during its package's update");
+    CHECK(!bl_says(&d, 1, "libssl") && bl_says(&d, 0, "2 files changed with those packages"),
+          "an update's files: only counted");
+    CHECK(bl_says(&d, 0, "1 package updated: `ssl`") && bl_says(&d, 1, "1 package installed: `nmap`") &&
+          bl_says(&d, 1, "1 package removed: `gone`"), "packages");
+    CHECK(bl_says(&d, 0, "`/etc/ca`") && !bl_says(&d, 1, "`/etc/ca`"), "owned, without a digest");
+    CHECK(bl_says(&d, 1, "root by another name: new user `toor`"), "a second root");
+    CHECK(bl_says(&d, 1, "user `ann` changed: `uid 1000, gid 2` (it was `uid 1000, gid 1`)"), "a user");
+    CHECK(bl_says(&d, 1, "user `old` is gone"), "a user gone");
+    CHECK(bl_says(&d, 1, "new listening port `tcp 0.0.0.0:4444`: `n?c`"), "a port, its words made safe");
+    CHECK(!bl_says(&d, 1, "0.0.0.0:22"), "a port that stayed");
+    CHECK(bl_says(&d, 1, "`/usr/bin/su` is now `4755 root:root` (it was `755 root:root`)"), "a mode");
+    CHECK(bl_says(&d, 1, "system file `/usr/bin/sh` changed, and does not match its package"), "a link");
+    CHECK(bl_says(&d, 1, "new file `/usr/bin/x`, from no package"), "a file from nowhere");
+    CHECK(bl_says(&d, 1, "`/etc/hosts` changed") && !bl_says(&d, 1, "`/etc/hosts` changed, and"),
+          "a config file: only that it changed");
+    CHECK(!bl_says(&d, 1, "/etc/passwd") && bl_says(&d, 0, "as told above: `/etc/passwd`"),
+          "what the users already said");
+    CHECK(!bl_says(&d, 1, "resolv") && d.left_out == 1, "ignored (%d)", d.left_out);
+    CHECK(!bl_says(&d, 1, "adjtime"), "a clock's file");
+    int tasks = 0;
+    for (size_t i = 0; i < d.len; i++) {
+        tasks += d.items[i].task;
+        CHECK(!strchr(d.items[i].text, '\n'), "one line");
+    }
+    CHECK(tasks == d.tasks, "tasks counted (%d, %d)", tasks, d.tasks);
+    bl_drift_free(&d);
+    bl_drift(&a, &b, "listening tcp *:4444\nusers *", &d);
+    CHECK(!bl_says(&d, 1, "4444") && !bl_says(&d, 1, "toor") && d.left_out == 4, "ignored by kind (%d)",
+          d.left_out);
+    bl_drift_free(&d);
+
+    /* what could be read then and not now: never "gone", and said */
+    bl_free(&b);
+    Buf t3 = {0};
+    buf_adds(&t3, "# cnotes baseline 1\n# as root: yes\n# broken: awk\n# read: users groups\n"
+                  "users\troot\tuid 0, gid 0\ngroups\tg\tgid 1\n");
+    CHECK(bl_read(t3.s, &b) == 0 && !strcmp(b.broken, "awk"), "broken, kept");
+    bl_drift(&a, &b, "", &d);
+    CHECK(d.lost && bl_says(&d, 1, "its own `awk` does not work") && bl_says(&d, 1, "listening ports") &&
+          !bl_says(&d, 1, "no longer listening"), "not read is not gone");
+    CHECK(d.unread.s && !strcmp(d.unread.s, "groups"), "read now only (%s)", d.unread.s ? d.unread.s : "");
+    bl_drift_free(&d);
+    bl_fill(&b, &a);
+    CHECK((b.read & a.read) == a.read, "filled from the old one");
+    bl_drift(&a, &b, "", &d);
+    CHECK(bl_says(&d, 1, "user `ann` is gone") && !bl_says(&d, 1, "listening"), "filled: only what was seen");
+    bl_drift_free(&d);
+    bl_free(&a);
+    bl_free(&b);
+    buf_free(&t1);
+    buf_free(&t3);
+
+    /* before trusting a first one */
+    StrVec v = {0};
+    bl_read(t2.s, &b);
+    bl_doubts(&b, &v);
+    CHECK(ir_says(&v, "account `toor` has user ID 0") &&
+          ir_says(&v, "3 system files do not match their package: `/usr/bin/ps`, `/usr/bin/sh`") &&
+          ir_says(&v, "1 file in the system folders is from no package: `/usr/bin/x`") &&
+          !ir_says(&v, "/etc/"), "doubts");
+    sv_free(&v);
+    bl_free(&b);
+    buf_free(&t2);
+}
+
 static void test_evidence(void)
 {
     char h[65];
@@ -4448,6 +4610,7 @@ int main(void)
     test_nmapxml();
     test_evidence();
     test_ir();
+    test_baseline();
     test_certs();
     test_xlsx();
     test_dbs();

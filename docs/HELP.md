@@ -1025,6 +1025,49 @@ is a vault for one incident, with a timeline in UTC.
 ### cmd: where the case stands
     cnotes case
 
+## Baselines and drift
+guide: 15 Notes while you SSH
+also: baseline, baselines, drift, integrity, file integrity, tamper, tampering, aide, tripwire, changed files, monitoring
+
+`cnotes baseline HOST` keeps a machine's state while it is good: users,
+keys, open ports, boot services, setuid programs, ssh, sudo and firewall
+settings, packages, and a SHA-256 of each file in `/etc` and the system
+folders. `cnotes drift` says what changed since. New changes go into the
+host's note as tasks; what an update did is only counted.
+
+### cmd: a machine's baseline (its sudo must not ask a password)
+    cnotes baseline web01 --sudo
+
+### cmd: every host in a folder, at once
+    cnotes baseline lab/ --sudo
+
+### cmd: what changed on it since
+    cnotes drift web01
+
+### cmd: on every machine with a baseline
+    cnotes drift
+
+### key: on a host's note, in cnotes: that host
+    :drift
+
+### cmd: all of what the last look saw, without looking again
+    cnotes drift web01 --last
+
+### cmd: all of it is as it should be: make it the baseline
+    cnotes drift web01 --accept
+
+### cmd: the baselines, and what there is to review
+    cnotes baseline
+
+### cmd: in crontab: every morning, mail only if something is new
+    0 6 * * * cnotes --vault ~/notes drift --quiet
+
+### conf: a file that changes by itself
+    drift_ignore = /etc/resolv.conf
+
+### conf: a port that is never the same
+    drift_ignore = listening tcp 127.0.0.1:*
+
 ## Importing scans
 guide: 15 Notes while you SSH
 also: importing, masscan, rustscan, naabu, nuclei, httpx, ffuf, feroxbuster, gobuster, testssl, nessus, burp, nikto, scanners

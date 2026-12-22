@@ -73,6 +73,7 @@ typedef struct {
     char backup_profiles[2048];  /* cnotes backup: "name: command", one per line */
     char snapshot_profiles[2048];   /* cnotes snapshot: "name: command", one per line */
     char nmap_profiles[2048];       /* cnotes nmap: "name: nmap arguments", one per line */
+    char drift_ignore[4096];        /* cnotes drift: what may change, one pattern per line */
     char evidence_folder[256];      /* where tools' output files are kept (evidence) */
     char engagement[120];           /* set in an engagement vault: its name (marks the vault) */
     char credentials[300];          /* where loot is kept: local:PATH (age file) or host:NOTE */

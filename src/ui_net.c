@@ -11,7 +11,7 @@
  *       target, that host; the scan updates every host note it found.
  *   :ir  runs `cnotes ir` in the terminal: evidence from the host on
  *       screen (or HOST, or here) into the vault, what is worth a look
- *       into its note.
+ *       into its note. :baseline and :drift the same way.
  *   V on a capture's link: termshark, else tshark (or tcpdump) in less.
  */
 #define _XOPEN_SOURCE 700
@@ -216,7 +216,9 @@ void nmap_here(App *a, const StrVec *given)
     free(keep);
 }
 
-void ir_here(App *a, const StrVec *given)
+/* cnotes ir, baseline or drift in the terminal, on the host on screen unless
+ * another is named; each writes what it found into the host's note. */
+void machine_here(App *a, const char *tool, const StrVec *given)
 {
     a->mode = MODE_NORMAL;
     const Note *n = current(a);
@@ -225,14 +227,16 @@ void ir_here(App *a, const StrVec *given)
     int named = 0;                          /* a host given? */
     for (size_t i = 0; i < given->len; i++) {
         const char *w = given->items[i];
-        if (!strcmp(w, "--days") || !strcmp(w, "--only") || !strcmp(w, "--note"))
+        if (!strcmp(w, "--days") || !strcmp(w, "--only") || !strcmp(w, "--note") ||
+            !strcmp(w, "--jobs"))
             i++;
         else if (w[0] != '-')
             named = 1;
     }
-    if (!named && !hn) {
-        snprintf(a->msg, sizeof a->msg, ":ir HOST or here (on a host's note: that host); --sudo; "
-                 ":help incident");
+    int ir = !strcmp(tool, "ir"), drift = !strcmp(tool, "drift");
+    if (!named && !hn && ir) {
+        snprintf(a->msg, sizeof a->msg, ":%s HOST or here (on a host's note: that host); "
+                 ":help incident", tool);
         free(keep);
         return;
     }
@@ -242,7 +246,7 @@ void ir_here(App *a, const StrVec *given)
     free(exe);
     sv_push(&argv, xstrdup("--vault"));
     sv_push(&argv, xstrdup(a->root));
-    sv_push(&argv, xstrdup("ir"));
+    sv_push(&argv, xstrdup(tool));
     if (!named && hn)
         sv_push(&argv, xstrdup(hn->title));
     for (size_t i = 0; i < given->len; i++)
@@ -256,9 +260,18 @@ void ir_here(App *a, const StrVec *given)
     sigaction(SIGINT, &old, NULL);
     sv_free(&argv);
     reload(a, keep);
-    snprintf(a->msg, sizeof a->msg, rc == 0 ? "the evidence is kept; what is worth a look is at the "
-                                              "end of the note"
-                                            : "not all of it came: it said why on the screen");
+    const char *said;
+    if (ir)
+        said = rc == 0 ? "the evidence is kept; what is worth a look is at the end of the note"
+                       : "not all of it came: it said why on the screen";
+    else if (drift)
+        said = rc == 0 ? "nothing changed since the baseline"
+             : rc == 1 ? "changed since the baseline: what is new is at the end of the note"
+                       : "it could not all be compared: it said why on the screen";
+    else
+        said = rc == 0 ? "the baseline is kept: :drift says what changes from here on"
+                       : "no baseline taken: it said why on the screen";
+    snprintf(a->msg, sizeof a->msg, "%s", said);
     free(keep);
 }
 

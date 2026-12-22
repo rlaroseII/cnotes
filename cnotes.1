@@ -1052,6 +1052,40 @@ Puts a line in the case's timeline, in time order. Times are UTC.
 .B case
 Where the case stands: counts, and the timeline's last lines.
 .TP
+.B baseline \fR[\fP\fIhost\fP\fR...|\fPhere\fR] [\fP\-\-sudo\fR] [\fP\-\-replace\fR] [\fP\-\-jobs \fIN\fP\fR] [\fP\-\-no\-note\fR] [\fP\-\-dry\-run\fR]\fP
+Keeps a machine's state while it is good, as a text file in
+.IR hosts/baselines/host/ :
+users, groups, password states (no hashes), sudo rules, keys that may log
+in, listening ports, services that start at boot, setuid programs and
+capabilities, ssh server settings, SELinux and the firewall, packages, and
+a SHA-256 of each file in /etc and the system folders. It reads over ssh, at
+the lowest priority, and changes nothing there.
+.I host
+is a host's note, a folder/, a #tag, all, or an address (a note is made).
+Several are read at once
+.RB ( \-\-jobs ,
+8), and then ssh asks for no password.
+.B \-\-sudo
+needs a sudo that asks no password there, and
+.B drift
+then uses it too.
+.B \-\-replace
+takes a new one where there is one; the old one is kept. Without a host it
+lists the baselines and what there is to review.
+.TP
+.B drift \fR[\fP\fIhost\fP\fR...|\fPhere\fR] [\fP\-\-last\fR|\fP\-\-accept\fR] [\fP\-\-quiet\fR] [\fP\-\-jobs \fIN\fP\fR] [\fP\-\-no\-note\fR] [\fP\-\-dry\-run\fR]\fP
+What changed since the baseline, on those hosts or on every one with a
+baseline. What is new since the last look goes into the host's note as
+tasks. A changed system file that matches its updated package is only
+counted; one that does not match comes first.
+.B \-\-last
+lists all the last look saw, without looking again;
+.B \-\-accept
+makes exactly that the baseline;
+.B \-\-quiet
+prints only what is new or failed, for cron. The exit status is 0 with no
+change, 1 with changes, 2 if something could not be compared.
+.TP
 .B engagement new \fIname\fP \fR[\fP\-\-dir \fIdir\fP\fR]\fP
 Makes a vault for one engagement: scope, rules of engagement, and folders
 for hosts, findings and evidence. Without
@@ -1330,6 +1364,17 @@ adds (or replaces) a profile for
 .B cnotes nmap
 .RB ( "nmap_profile = quick: \-sS \-T4 \-\-top\-ports 200 \-\-open" );
 may be given more than once.
+.TP
+.B drift_ignore
+What
+.B cnotes drift
+leaves out: a pattern for files' paths
+.RB ( "drift_ignore = /etc/resolv.conf" ),
+or a kind and a pattern
+.RB ( "drift_ignore = listening tcp 127.0.0.1:*" ).
+The kinds are users, passwords, groups, sudo, ssh\-keys, listening, services,
+setuid, capabilities, sshd, defences, files and packages. May be given more
+than once.
 .TP
 .B evidence_folder
 Where tools' output files are kept (evidence): nmap's in

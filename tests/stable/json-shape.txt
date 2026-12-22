@@ -90,6 +90,7 @@ config: .daily_format string
 config: .daily_template string
 config: .date_format string
 config: .delete_mode string
+config: .drift_ignore array
 config: .editor string
 config: .engagement string
 config: .evidence_folder string

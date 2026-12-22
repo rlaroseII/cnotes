@@ -148,6 +148,14 @@ static void usage(FILE *f)
           "                            cron, recent files... each kept with its SHA-256, what is\n"
           "                            worth a look in its note (--sudo, --days N, --only A,B,\n"
           "                            --history, --dry-run shows the script; ir pieces)\n"
+          "  baseline HOST...|here     a machine's state while it is good: users, keys, open\n"
+          "                            ports, boot services, setuid programs, ssh, firewall,\n"
+          "                            packages and a SHA-256 of each system file (--sudo;\n"
+          "                            --replace; alone: the baselines there are)\n"
+          "  drift [HOST...]           what changed since, new changes as tasks in its note;\n"
+          "                            what an update did is only counted (--last: again, all\n"
+          "                            of it; --accept: the last look is the new baseline;\n"
+          "                            --quiet: only what is new, for cron)\n"
           "  case new NAME             a vault for one incident; case add TEXT: a line in its\n"
           "                            timeline (UTC; --at WHEN); case: where it stands\n"
           "  net CHECK TARGET          ping, trace, dns NAME [TYPE] [@SERVER], port HOST\n"
@@ -1598,10 +1606,11 @@ static int cmd_config(const Ctx *c)
         }
     }
     static const char *const multi[] = { "exclude", "ssh_redact", "key", "backup_profile",
-                                         "snapshot_profile", "nmap_profile" };
-    for (size_t m = 0; m < 6; m++) {        /* one per line */
+                                         "snapshot_profile", "nmap_profile",
+                                         "drift_ignore" };
+    for (size_t m = 0; m < 7; m++) {        /* one per line */
         StrVec ex = {0};
-        const char *list = m == 5 ? s->nmap_profiles : m == 4 ? s->snapshot_profiles
+        const char *list = m == 6 ? s->drift_ignore : m == 5 ? s->nmap_profiles : m == 4 ? s->snapshot_profiles
                          : m == 3 ? s->backup_profiles
                          : m == 2 ? s->keys
                          : m ? s->ssh_redact : s->exclude;
@@ -2562,6 +2571,7 @@ static const struct {
     { "nmap", cmd_nmap },         { "jobs", cmd_jobs },
     { "engagement", cmd_engagement }, { "loot", cmd_loot },
     { "ir", cmd_ir },             { "case", cmd_case },
+    { "baseline", cmd_baseline }, { "drift", cmd_drift },
     { "net", cmd_net },           { "snapshot", cmd_snapshot },
     { "snapshots", cmd_snapshots }, { "snapshot-diff", cmd_snapshot_diff },
     { "log", cmd_log },           { "ticket", cmd_ticket },
@@ -3230,7 +3240,8 @@ int main(int argc, char **argv)
         if (npos >= 1 && (!strcmp(pos[0], "capture") || !strcmp(pos[0], "net") ||
                           !strcmp(pos[0], "nmap") || !strcmp(pos[0], "engagement") ||
                           !strcmp(pos[0], "loot") || !strcmp(pos[0], "ir") ||
-                          !strcmp(pos[0], "case")))
+                          !strcmp(pos[0], "case") || !strcmp(pos[0], "baseline") ||
+                          !strcmp(pos[0], "drift")))
             opts_done = 1;                  /* (they read their own options) */
         if (opts_done || a[0] != '-' || !a[1]) {
             pos[npos++] = argv[i];
