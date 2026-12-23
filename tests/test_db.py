@@ -31,6 +31,14 @@ env = dict(os.environ, TMUX_TMPDIR=os.path.join(tmp, "tmux"), CNOTES_CONFIG=conf
 for k in ("TMUX", "TMUX_PANE", "WAYLAND_DISPLAY", "DISPLAY", "CNOTES_VAULT", "PGPASSWORD"):
     env.pop(k, None)
 os.makedirs(env["TMUX_TMPDIR"])
+# what `connect --dry-run` shows needs a client that is installed: stand-ins,
+# after the real ones
+clients = os.path.join(tmp, "clients")
+os.makedirs(clients)
+for name in ("psql", "mysql"):
+    open(os.path.join(clients, name), "w").write("#!/bin/sh\nexit 1\n")
+    os.chmod(os.path.join(clients, name), 0o755)
+env["PATH"] += ":" + clients
 
 fails = 0
 def check(name, cond, detail=""):
@@ -80,8 +88,7 @@ check("postgres: one conninfo, read-only by default",
       "default_transaction_read_only=on'\\'''" in out, out)
 rc, out, err = run("connect", "--dry-run", "my")
 check("mysql (mariadb spelled): -h, -u, the database; no read-only words when off",
-      ("'-h' 'db02' '-u' 'app' 'shop'" in out) and "READ ONLY" not in out or
-      "no mysql program is installed" in err, (out, err))
+      ("'-h' 'db02' '-u' 'app' 'shop'" in out) and "READ ONLY" not in out, (out, err))
 rc, out, err = run("connect", "--dry-run", "bad")
 check("a database name that is not one: refused", rc != 0 and "is not a database's name" in err,
       err)

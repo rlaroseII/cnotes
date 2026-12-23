@@ -95,14 +95,27 @@ const IrPiece BL_PIECES[] = {
       "R=; for f in /root/.bashrc /root/.bash_profile /root/.bash_login /root/.profile /root/.zshrc "
       "/root/.ssh/authorized_keys /root/.ssh/rc; do [ -f $f ] && R=\"$R $f\"; done; "
       "[ -d /var/spool/cron ] && R=\"$R /var/spool/cron\"; "
+      /* what a command or library is a link to, elsewhere: Ubuntu 26.04 has
+       * its coreutils, sudo and su in /usr/lib/cargo, all links in /usr/bin.
+       * (No broken links: its readlink stops at one, and leaves out the rest.) */
+      "N=$(printf '\\n.'); N=${N%.}; "
+      "T=$({ find $B -xdev -type l -xtype f -print0; find $G -maxdepth 1 -type l -xtype f -name '*.so*' -print0; } | "
+      "xargs -0 -r readlink -f | sort -u | awk -v b=\"$B\" -v g=\"$G\" 'BEGIN {n = split(b \" /etc /root /proc /sys /dev /run\", a, \" \"); "
+      "m = split(g, e, \" \")} !/^\\// {next} {for (i = 1; i <= n; i++) if (index($0, a[i] \"/\") == 1) next; d = $0; "
+      "sub(/\\/[^\\/]*$/, \"\", d); if ($0 ~ /\\.so[^\\/]*$/) for (i = 1; i <= m; i++) if (d == e[i]) next; print}'); "
       "w() { find $B /etc $R -xdev \\( -type f -o -type l \\) ! -path '/var/spool/cron/at*' \"$@\"; "
-      "find $G -maxdepth 1 \\( -type f -o -type l \\) -name '*.so*' \"$@\"; }; "
+      "find $G -maxdepth 1 \\( -type f -o -type l \\) -name '*.so*' \"$@\"; "
+      "[ -z \"$T\" ] || ( IFS=$N; set -f; find $T -maxdepth 0 -type f \"$@\" ); }; "
+      /* each file to hash once, whatever it is called: coreutils is one
+       * program of 11 MB with 114 names there */
+      "f() { w -type f -links 1 -print0; w -type f -links +1 -printf '%D:%i %p\\n' | sort -u -k1,1 | cut -d' ' -f2- | "
+      "tr '\\n' '\\000'; }; "
       "z() { tr '\\n\\t\\000' '??\\n'; }; "
       "u=0; [ -L /bin ] && u=1; b=0; [ -L /usr/sbin ] && b=1; "
-      "{ w -printf 'M\\001%y\\001%m %u:%g\\001%l\\001%p\\0' | z; "
-      "echo '=H'; w -type f -print0 | xargs -0 -r sha256sum -z | z; "
+      "{ w -printf 'M\\001%y\\001%m %u:%g\\001%l\\001%D:%i\\001%p\\0' | z; "
+      "echo '=H'; f | xargs -0 -r sha256sum -z | z; "
       "if [ -f /var/lib/dpkg/status ]; then "
-      "echo '=5'; w -type f -print0 | xargs -0 -r md5sum -z | z; echo '=P'; "
+      "echo '=5'; f | xargs -0 -r md5sum -z | z; echo '=P'; "
       "awk '{f = FILENAME; sub(/.*\\//, \"\", f); sub(/\\.list$/, \"\", f); sub(/:.*/, \"\", f); "
       "print $0 \"\\t\\t\\t\" f}' /var/lib/dpkg/info/*.list; "
       "awk '{f = FILENAME; sub(/.*\\//, \"\", f); sub(/\\.md5sums$/, \"\", f); sub(/:.*/, \"\", f); "
@@ -113,20 +126,21 @@ const IrPiece BL_PIECES[] = {
       "rpm -qa --qf '[%{FILENAMES}\\t%{FILEDIGESTS}\\t%{FILELINKTOS}\\t%{=NAME}\\n]'; fi; } | "
       "awk -v u=$u -v b=$b -v ok=\"$OK\" 'BEGIN {m = \"M\"} "
       "/^=[H5P]$/ {m = substr($0, 2); if (m == \"P\") {pm = 1; FS = \"\\t\"} next} "
-      "m == \"M\" {n = split($0, a, \"\\001\"); p = a[5]; for (i = 6; i <= n; i++) p = p \"?\" a[i]; "
-      "if (a[1] != \"M\" || p == \"\") next; o[++c] = p; t[p] = a[2]; q[p] = a[3]; l[p] = a[4]; next} "
-      "m == \"H\" {h[substr($0, 67)] = substr($0, 1, 64); next} "
-      "m == \"5\" {d[substr($0, 35)] = substr($0, 1, 32); next} "
+      "m == \"M\" {n = split($0, a, \"\\001\"); p = a[6]; for (i = 7; i <= n; i++) p = p \"?\" a[i]; "
+      "if (a[1] != \"M\" || p == \"\") next; o[++c] = p; t[p] = a[2]; q[p] = a[3]; l[p] = a[4]; "
+      "y[p] = a[5]; next} "
+      "m == \"H\" {p = substr($0, 67); h[y[p]] = substr($0, 1, 64); next} "
+      "m == \"5\" {p = substr($0, 35); d[y[p]] = substr($0, 1, 32); next} "
       "m == \"P\" {p = $1; if (u && p ~ /^\\/(bin|sbin|lib|lib64)\\//) p = \"/usr\" p; "
       "if (b) sub(/^\\/usr\\/sbin\\//, \"/usr/bin/\", p); if (!(p in t) || s[p] == \"ok\") next; "
       "g[p] = $4; if (t[p] == \"l\") s[p] = ($3 == \"\") ? \"owned\" : ($3 == l[p]) ? \"ok\" : \"differs\"; "
       "else if ($2 == \"\") {if (s[p] == \"\") s[p] = \"owned\"} "
-      "else if (h[p] == \"\") s[p] = \"owned\"; else if ($2 == h[p] || $2 == d[p]) s[p] = \"ok\"; "
-      "else s[p] = (length($2) == 64 || (p in d)) ? \"differs\" : \"owned\"; next} "
+      "else {x = y[p]; if (h[x] == \"\") s[p] = \"owned\"; else if ($2 == h[x] || $2 == d[x]) s[p] = \"ok\"; "
+      "else s[p] = (length($2) == 64 || (x in d)) ? \"differs\" : \"owned\"} next} "
       "END {for (i = 1; i <= c; i++) {p = o[i]; e = s[p]; k = g[p]; "
       "if (e == \"\") {e = pm ? \"none\" : \"-\"; k = \"-\"} "
       "if (t[p] == \"l\") print p \"\\tlink - - \" e \" \" k \" \" l[p]; "
-      "else print p \"\\t\" (h[p] == \"\" ? \"unreadable\" : h[p]) \" \" q[p] \" \" e \" \" k} "
+      "else print p \"\\t\" (h[y[p]] == \"\" ? \"unreadable\" : h[y[p]]) \" \" q[p] \" \" e \" \" k} "
       "if (c && ok != \"\") print ok}'" },
     [K_PACKAGES] = { "packages", "packages", 0,
       "exec 2>/dev/null; if [ -f /var/lib/dpkg/status ]; then dpkg-query -W -f='${db:Status-Abbrev}${Package}\\t"
@@ -530,7 +544,7 @@ static void worded(Buf *b, const char *words, const char *key)
 static int is_system(const char *path)      /* not a place for local settings */
 {
     return !begins(path, "/etc/") && !begins(path, "/root/") && !begins(path, "/var/") &&
-           !begins(path, "/usr/local/");
+           !begins(path, "/usr/local/") && !begins(path, "/opt/") && !begins(path, "/home/");
 }
 
 /* What another kind already said, when `kinds` had changes. */

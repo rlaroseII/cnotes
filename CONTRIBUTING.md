@@ -24,9 +24,11 @@ welcome. This page says how to get a change merged quickly.
 
        make CFLAGS="-Wall -Wextra -Wpedantic -Werror -O2 -g"
        make test                      # unit, CLI, crash safety, policy (sanitizers on)
-       make debug && python3 tests/drive_tui.py   # and the other UI tests you touched
+       sh tests/all.sh drive_tui help # the suites you touched, by name
+       make check                     # all of them, before you send it
 
-   CI runs every suite on Ubuntu, Fedora, Alpine and macOS, plus CodeQL.
+   CI runs every suite on Ubuntu and Fedora, the main ones on Alpine and
+   macOS, plus CodeQL.
 3. Add a test that fails without your change and passes with it.
 4. Update the docs the change touches: the man page (`cnotes.1`), README,
    docs/GUIDE.md if people will use it, and CHANGELOG.md's "Unreleased"

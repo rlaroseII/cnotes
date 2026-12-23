@@ -35,7 +35,7 @@ static int drop_unwritten(App *a, const char *path, const char *rel, const struc
 {
     struct stat now;
     if (stat(path, &now) != 0 || now.st_ino != was->st_ino || now.st_size != was->st_size ||
-        now.st_mtim.tv_sec != was->st_mtim.tv_sec || now.st_mtim.tv_nsec != was->st_mtim.tv_nsec)
+        CN_MTIM(&now).tv_sec != CN_MTIM(was).tv_sec || CN_MTIM(&now).tv_nsec != CN_MTIM(was).tv_nsec)
         return 0;                           /* (written, even unchanged: :w keeps it) */
     if (unlink(path) != 0)
         return 0;

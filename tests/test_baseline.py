@@ -17,12 +17,13 @@ tmp = tempfile.mkdtemp()
 log = os.path.join(tmp, "ssh.log")
 ssh = os.path.join(tmp, "fakessh")
 # Answers for HOST are in answers/HOST: a file per piece. A host with none
-# gets the real script run here (answers/HOST/real), or "Permission denied".
+# gets the real script run here (answers/HOST/real; what is in answers/HOST/bin
+# takes /usr/local/bin's place), or "Permission denied".
 open(ssh, "w").write(r"""#!/bin/sh
 echo "$*" >> '%s'
 host= ; for a; do case "$a" in *@*) host=${a#*@} ;; esac; last=$a; done
 d='%s'/answers/$host
-[ -e "$d/real" ] && exec sh -s
+[ -e "$d/real" ] && { sed "s#/usr/local/bin#$d/bin#g" | sh -s; exit; }
 case "$last" in sudo*) [ -e "$d/nosudo" ] && { echo "sudo: a password is required" >&2; exit 1; } ;; esac
 [ -d "$d" ] || { echo "Permission denied (publickey)." >&2; exit 255; }
 tok=$(sed -n "s/^  printf '.n\([0-9a-f]*\) begin.*/\1/p" | head -n 1)
@@ -195,16 +196,39 @@ check("  nor made a baseline", rc == 1 and "no baseline was taken" in err, (rc, 
 # --- the real script, here ---------------------------------------------------
 os.makedirs(os.path.join(tmp, "answers", "10.0.0.7"))
 open(os.path.join(tmp, "answers", "10.0.0.7", "real"), "w").close()
+# commands that are links to one program elsewhere, by several names (as
+# Ubuntu 26.04 has its coreutils and sudo)
+cargo, local = os.path.join(tmp, "cargo dir"), os.path.join(tmp, "answers", "10.0.0.7", "bin")
+os.makedirs(cargo)
+os.makedirs(local)
+def program(text):
+    open(os.path.join(cargo, "ls"), "w").write(text)      # (the same file: cat changes with it)
+    return hashlib.sha256(text.encode()).hexdigest()
+first = program("one\n")
+os.link(os.path.join(cargo, "ls"), os.path.join(cargo, "cat"))
+for n in ("ls", "cat"):
+    os.symlink(os.path.join(cargo, n), os.path.join(local, n))
+os.symlink("ls", os.path.join(local, "dir"))
+os.symlink("/nowhere/at/all", os.path.join(local, "broken"))
 rc, out, err = rv("baseline", "root@10.0.0.7")
 t = open(bases("10.0.0.7")[0]).read() if bases("10.0.0.7") else ""
 check("the real script, for an address: a note made, the facts there", rc == 0 and "made hosts/10.0.0.7" in out and
       "\nusers\troot\tuid 0, " in t and len(re.findall(r"\nfiles\t/usr/bin/\S+\t[0-9a-f]{64} ", t)) > 100,
       (rc, out, err, t[:600]))
-real = hashlib.sha256(open("/usr/bin/env", "rb").read()).hexdigest()
-check("  a file's SHA-256 is right", "\nfiles\t/usr/bin/env\t%s " % real in t, real)
+env_is = os.path.realpath("/usr/bin/env")
+real = hashlib.sha256(open(env_is, "rb").read()).hexdigest()
+check("  a file's SHA-256 is right", "\nfiles\t%s\t%s " % (env_is, real) in t, (env_is, real))
+got = {n: re.findall(r"\nfiles\t%s\t(\S+) " % re.escape(os.path.join(cargo, n)), t) for n in ("ls", "cat")}
+check("  what a command is a link to, elsewhere: each name once, with its SHA-256",
+      got == {"ls": [first], "cat": [first]} and "\nfiles\t%s\tlink " % os.path.join(local, "ls") in t, got)
 check("  nothing it could not do taken for an answer", "No such file" not in t and "not found" not in t)
 rc, out, err = rv("drift", "10.0.0.7")
-check("  and no drift a moment later", rc in (0, 1) and "users" not in out and "system file" not in out, (rc, out, err))
+check("  and no drift a moment later", rc in (0, 1) and "users" not in out and "system file" not in out and
+      "cargo dir" not in out, (rc, out, err))
+program("two\n")
+rc, out, err = rv("drift", "10.0.0.7")
+check("  that program changed, its links not: drift", rc == 1 and os.path.join(cargo, "ls") in out and
+      os.path.join(cargo, "cat") in out, (rc, out, err))
 rc, out, err = rv("baseline", "here", "--no-note")
 check("here: by this computer's name, no ssh", rc == 0 and glob.glob(os.path.join(V, "hosts/baselines/here-*/2*.txt")),
       (rc, out, err))

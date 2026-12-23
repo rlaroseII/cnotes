@@ -289,6 +289,16 @@ check(":attach: Tab completes the path (from where cnotes started)", "attach rep
 send("\r", 0.6)
 check("  Enter attaches it", "attached report.pdf to projects/Plan" in bottom(), bottom())
 
+deep = os.path.join("d" * 120, "e" * 90)
+os.makedirs(os.path.join(tmp, deep))
+open(os.path.join(tmp, deep, "f" * 60 + ".pdf"), "w").write("x")
+send(":")
+typ("attach " + deep + "/f")
+send("\t")
+check("  a path too long for the line: said, not cut short", "too long for this line" in text() and
+      ":attach ddd" in bottom(), text())
+send("\x1b", 0.4)
+
 goto("Chores")
 send("V", 1.0)
 check("V: the picture, through chafa, full screen", b"CHAFA --size=" in raw and

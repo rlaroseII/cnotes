@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.." || exit 1
 [ -n "${CNOTES_NO_BUILD:-}" ] || make debug >/dev/null 2>&1 || { echo "build failed"; exit 1; }
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
+umask 022    # (Ubuntu gives people 002: files their group can change, which are refused)
 unset CNOTES_VAULT
 export CNOTES_SYSCONFDIR="$T/etc"
 mkdir -p "$T/etc" "$T/v/.obsidian"

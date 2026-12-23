@@ -196,8 +196,18 @@ terminal goes through `cn_safe_text`, which turns control characters into
     make                 # ./cnotes, optimised
     make debug           # ./cnotes with AddressSanitizer and UBSan
     make test            # unit tests (core, sanitizers on) + command-line tests
+    make check           # every suite there is (tests/all.sh), about 25 minutes
 
-and from the project root, after `make debug`:
+`make check` is what CI runs. It finds the suites by their files' names
+(`tests/test_*.py`), goes on when one fails, and says at the end which failed
+and which were skipped for want of a tool. `sh tests/all.sh help patches` runs
+only those. A new suite needs no line in the workflow.
+
+`sh tools/mac_check.sh` says whether everything still compiles for macOS, on
+Linux (`pip install ziglang`). CI asks that too, since GitHub often has no Mac
+to run the tests on.
+
+Each suite, from the project root, after `make debug`:
 
 | Suite | What it checks | Needs |
 |---|---|---|

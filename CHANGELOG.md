@@ -24,7 +24,8 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - **Baselines and drift.** `cnotes baseline HOST` keeps a machine's state
   while it is good: users, keys, ports, boot services, setuid programs, ssh,
   sudo and firewall settings, packages, and a SHA-256 of each file in `/etc`
-  and the system folders. `cnotes drift` says what changed since, on one
+  and the system folders, and of the programs elsewhere that commands are
+  links to. `cnotes drift` says what changed since, on one
   machine or all of them at once, and puts what is new into each note as
   tasks. System files are checked against the package manager's digests, so
   an update is one line and a file that does not match its package comes
@@ -175,8 +176,15 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - `CNOTES_SYNC_HOST`: what sync calls this computer in commits and conflict
   copies (the host name by default).
 - The man page documents `cnotes sync`, `sync = on` and `CNOTES_SYNC_HOST`.
+- `make check` runs every test suite, goes on when one fails, and says which
+  failed or were skipped (`tests/all.sh`; CI uses it).
 
 ### Fixed
+- cnotes compiles on macOS again (it did not since notes made and never saved
+  stopped being kept).
+- `Tab` after `:attach` no longer cuts a long path short, which made it
+  another file's name: it says that it does not fit.
+- `make test` passes for people whose umask is 002, as Ubuntu gives them.
 - A part of a note that cnotes writes again (`import nuclei` and the like)
   no longer takes what follows it when its closing line was deleted.
 - The notes `cnotes engagement new` makes no longer name a `cnotes finding`

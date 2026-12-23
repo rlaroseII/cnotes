@@ -80,8 +80,9 @@ check("case: where it stands", "Case: 2026-12-web01" in out and "First login" in
 os.makedirs(os.path.join(V, "hosts"), exist_ok=True)
 open(os.path.join(V, "hosts", "web01.md"), "w").write("---\nhost: ann@10.0.0.5\nport: 2222\n---\n# web01\n\nMine.\n")
 bad = tempfile.mkdtemp(prefix="ir-planted-", dir="/tmp")
-shutil.copy(shutil.which("sleep"), os.path.join(bad, "kworkerd"))
-proc = subprocess.Popen([os.path.join(bad, "kworkerd"), "600"])
+# (a shell that waits, not sleep: Ubuntu 26.04's coreutils go by the name they are called by)
+shutil.copy(shutil.which("sh"), os.path.join(bad, "kworkerd"))
+proc = subprocess.Popen([os.path.join(bad, "kworkerd"), "-c", "read x"], stdin=subprocess.PIPE)
 shutil.copy(shutil.which("true"), os.path.join(bad, "su"))
 os.chmod(os.path.join(bad, "su"), 0o4755)
 try:
@@ -110,7 +111,7 @@ check("  the note: its own text, the folder, the whole SHA-256", "Mine." in w an
       "evidence/ir/web01-" in w, w)
 check("  the banner is not evidence", "Welcome to the banner" not in open(os.path.join(d, "clock.txt")).read())
 check("  the planted process, as a task", re.search(
-    r"- \[ \] process %d runs from a scratch folder: `/tmp/ir-planted-\w+/kworkerd`, as `\S+ 600`" % proc.pid, w), w)
+    r"- \[ \] process %d runs from a scratch folder: `/tmp/ir-planted-\w+/kworkerd`, as `\S+ -c read x`" % proc.pid, w), w)
 check("  the planted setuid program, once", len(re.findall(r"setuid or setgid.*`/tmp/ir-planted-\w+/su`", w)) == 1, w)
 check("  the timeline", "Collected evidence from web01 (22 pieces)" in read("timeline.md"), read("timeline.md"))
 check("  no shell history unless asked", "shell-history.txt" not in files and

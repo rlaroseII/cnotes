@@ -1198,7 +1198,7 @@ static const char *const F16[] = {
     "cnotes drift                              # every machine with a baseline, at once\n",
     "```\n",
     "\n",
-    "`cnotes baseline` reads a machine over ssh and changes nothing there: users and groups, password states (no hashes), sudo rules, the keys that may log in, listening ports, services that start at boot, setuid programs and capabilities, the ssh server's settings, SELinux and the firewall, packages, and a SHA-256 of each file in `/etc` and the system folders. It is a text file in `hosts/baselines/HOST/`, about half a megabyte. Name a host, a folder, a `#tag`, `all`, or `here`; `:baseline` and `:drift` do it for the host on screen.\n",
+    "`cnotes baseline` reads a machine over ssh and changes nothing there: users and groups, password states (no hashes), sudo rules, the keys that may log in, listening ports, services that start at boot, setuid programs and capabilities, the ssh server's settings, SELinux and the firewall, packages, and a SHA-256 of each file in `/etc` and the system folders, and of what a command there is a link to elsewhere (Ubuntu 26.04 has `sudo`, `ls` and the like in `/usr/lib/cargo`). It is a text file in `hosts/baselines/HOST/`, about half a megabyte. Name a host, a folder, a `#tag`, `all`, or `here`; `:baseline` and `:drift` do it for the host on screen.\n",
     "\n",
     "`cnotes drift` takes the same facts again and says what differs. Only what is new since the last look goes into the note, as tasks, so running it every day does not fill the note with the same lines.\n",
     "\n",

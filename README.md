@@ -103,6 +103,7 @@ it. `man cnotes` has the full reference.
 ## Develop
     make debug                   # AddressSanitizer + UBSan build
     make test                    # unit tests + command-line tests
+    make check                   # every suite, below too; one that fails does not stop the rest
     python3 tests/drive_tui.py   # terminal UI tests through a pty (pip install pyte)
     python3 tests/test_guide.py  # walks through docs/GUIDE.md and checks every step
     python3 tests/test_vim.py    # types into a real Vim with the plugin (needs vim)
@@ -111,7 +112,7 @@ it. `man cnotes` has the full reference.
     python3 tests/test_mouse.py       # clicks, drags and the wheel, as tmux reports them
     make fuzz                         # random notes through every parser, sanitizers on
     make coverage                     # which lines the tests run (needs gcov)
-CI runs all of them on Ubuntu and Fedora for every push. How the code fits
+CI runs `make check` on Ubuntu and Fedora for every push. How the code fits
 together, how to debug it (`CNOTES_LOG=/tmp/cnotes.log` logs what cnotes
 does) and checklists for adding things: [docs/HACKING.md](docs/HACKING.md).
 `python3 docs/make_screenshots.py` regenerates the screenshots from the real

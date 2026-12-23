@@ -16,92 +16,22 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libncurses-dev vim zsh tmux sqlite3 age pass xvfb xclip hunspell hunspell-en-us openssh-client openssh-server
-          python3 -m pip install --break-system-packages pyte
+          python3 -m pip install --break-system-packages pyte openpyxl
       - name: Build with warnings as errors
         run: make CFLAGS="-std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -g"
-      - name: Unit and command-line tests (sanitizers on)
-        run: make test
-      - name: Terminal UI tests (sanitizers on)
-        run: make debug && python3 tests/drive_tui.py
-      - name: Beginner's guide walkthrough (sanitizers on)
-        run: python3 tests/test_guide.py
-      - name: Themes, NO_COLOR and key remaps (sanitizers on)
-        run: python3 tests/test_access.py
-      - name: Vim completion plugin
-        run: python3 tests/test_vim.py
-      - name: Shell completion (bash, zsh)
-        run: python3 tests/test_completion.py
-      - name: cnotes ssh in tmux (sanitizers on)
-        run: make debug && python3 tests/test_ssh.py
-      - name: Saved SSH sessions, through tmux (sanitizers on)
-        run: python3 tests/test_sessions.py
-      - name: The mouse, through tmux (sanitizers on)
-        run: python3 tests/test_mouse.py
-      - name: The terminal handed over and back, resized, killed (sanitizers on)
-        run: python3 tests/test_terminal.py
-      - name: Back and forward, opening links, Y, g/G, Sessions filter, remembered place
-        run: python3 tests/test_qol.py
-      - name: First-time setup and the software check (sanitizers on)
-        run: make debug && python3 tests/test_setup.py   # (its policy check needs the test build)
-      - name: The tutorial, every lesson (sanitizers on)
-        run: python3 tests/test_tutorial.py
-      - name: The host inventory (sanitizers on)
-        run: python3 tests/test_inventory.py
-      - name: Network tools (sanitizers on)
-        run: python3 tests/test_nettools.py
-      - name: The help desk and network tools (sanitizers on)
-        run: python3 tests/test_helpdesk.py
-      - name: Spreadsheets, reports and the round trip (sanitizers on)
+      - name: Every test suite (tests/all.sh; sanitizers on)
+        if: ${{ !cancelled() }}         # (a step that failed is not to hide what comes after it)
+        run: sh tests/all.sh
+      - name: It still compiles for macOS
+        if: ${{ !cancelled() }}
         run: |
-          python3 -m pip install --quiet openpyxl || python3 -m pip install --quiet --break-system-packages openpyxl || true
-          python3 tests/test_sheets.py
-      - name: Databases on SQLite (sanitizers on)
-        run: python3 tests/test_db.py
-      - name: Spelling (sanitizers on)
-        run: python3 tests/test_spell.py
-      - name: Printing, with stand-in printers (sanitizers on)
-        run: python3 tests/test_print.py
-      - name: The playground (sanitizers on)
-        run: python3 tests/test_playground.py
-      - name: Sync, the prompts' cursor, Ctrl-Z (sanitizers on)
-        run: python3 tests/test_sync.py
-      - name: Publish a folder as a website (sanitizers on)
-        run: python3 tests/test_publish.py
-      - name: Change records (sanitizers on)
-        run: python3 tests/test_change.py
-      - name: The shift's handoff (sanitizers on)
-        run: python3 tests/test_handoff.py
-      - name: Passwords from a password manager (sanitizers on)
-        run: python3 tests/test_secret.py
-      - name: Course packs, checked on a lab over ssh (sanitizers on)
-        run: python3 tests/test_course.py
-      - name: Help, its cards and examples (sanitizers on)
-        run: python3 tests/test_help.py
-      - name: Pictures and files in notes (sanitizers on)
-        run: python3 tests/test_attach.py
-      - name: A note made for the editor and never saved is not kept (sanitizers on)
-        run: python3 tests/test_newnote.py
-      - name: Network checks and packet captures (stand-in tools; sanitizers on)
-        run: python3 tests/test_net.py
-      - name: nmap, its scans into host notes, background jobs (stand-in nmap; sanitizers on)
-        run: python3 tests/test_nmap.py
-      - name: Engagements, the loot store, the importers (sanitizers on)
-        run: python3 tests/test_engage.py
-      - name: Incident evidence and cases (stand-in ssh; sanitizers on)
-        run: python3 tests/test_ir.py
-      - name: Baselines and drift (stand-in ssh; sanitizers on)
-        run: python3 tests/test_baseline.py
-      - name: Hardening checks (stand-in ssh; sanitizers on)
-        run: python3 tests/test_harden.py
-      - name: Security updates that wait (stand-in ssh, dnf and apt; sanitizers on)
-        run: python3 tests/test_patches.py
-      - name: The practice vault matches the guide
-        run: python3 tools/tutorial_vault.py --check
+          python3 -m pip install --quiet --break-system-packages ziglang
+          sh tools/mac_check.sh
       - name: Fuzz the parsers (sanitizers on)
+        if: ${{ !cancelled() }}
         run: make fuzz ROUNDS=5000 SEED=${{ github.run_number }}
-      - name: Every file names the same version
-        run: sh tools/check_version.sh
       - name: Debian package builds, installs and runs
+        if: ${{ !cancelled() }}
         run: |
           # dpkg-buildpackage requires build-essential to be installed by name
           sudo apt-get install -y debhelper build-essential
@@ -113,6 +43,7 @@ jobs:
           cnotes --version
           sudo apt-get remove -y cnotes
       - name: Install into a staging directory
+        if: ${{ !cancelled() }}
         run: |
           make clean && make
           make install DESTDIR="$PWD/stage" PREFIX=/usr
@@ -124,7 +55,9 @@ jobs:
 
   macos:
     runs-on: macos-latest
-    # New: remove this line once the job has passed on GitHub's runners.
+    # GitHub often has no Mac to give (the job is cancelled after a day), so
+    # it cannot decide the run. That everything still compiles for macOS is
+    # checked in the ubuntu job, and that does.
     continue-on-error: true
     env:
       ASAN_OPTIONS: detect_leaks=0      # LeakSanitizer does not run on macOS arm64
@@ -139,12 +72,16 @@ jobs:
       - name: Build with warnings as errors
         run: make CFLAGS="-Wall -Wextra -Wpedantic -Werror -O2 -g"
       - name: Unit, command-line, crash-safety and policy tests (sanitizers on)
+        if: ${{ !cancelled() }}
         run: make test
       - name: Terminal UI tests (sanitizers on)
+        if: ${{ !cancelled() }}
         run: make debug && python3 tests/drive_tui.py
       - name: cnotes ssh in tmux (sanitizers on)
+        if: ${{ !cancelled() }}
         run: python3 tests/test_ssh.py
       - name: Install into a staging directory
+        if: ${{ !cancelled() }}
         run: |
           make clean && make
           make install DESTDIR="$PWD/stage" PREFIX=/usr/local
@@ -159,6 +96,7 @@ jobs:
       - name: Build with warnings as errors (musl libc)
         run: make CFLAGS="-Wall -Wextra -Wpedantic -Werror -O2 -g"
       - name: Command-line, crash-safety and policy tests
+        if: ${{ !cancelled() }}
         run: |
           make CFLAGS="-Wall -Wextra -O0 -g -DCNOTES_TEST_HOOKS"
           CNOTES_NO_BUILD=1 sh tests/test_core.sh
@@ -173,72 +111,19 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
-          dnf install -y gcc make ncurses-devel libasan libubsan python3 python3-pip findutils diffutils vim-enhanced zsh tmux rpm-build rpmdevtools
-          python3 -m pip install pyte
+          dnf install -y gcc make ncurses-devel libasan libubsan python3 python3-pip findutils diffutils vim-enhanced zsh tmux rpm-build rpmdevtools git sqlite
+          python3 -m pip install pyte openpyxl
       - uses: actions/checkout@v5
       - name: Build with warnings as errors
         run: make CFLAGS="-std=c11 -Wall -Wextra -Wpedantic -Werror -O2 -g"
-      - name: Unit and command-line tests (sanitizers on)
-        run: make test
-      - name: Terminal UI tests (sanitizers on)
-        run: make debug && python3 tests/drive_tui.py
-      - name: Beginner's guide walkthrough (sanitizers on)
-        run: python3 tests/test_guide.py
-      - name: Themes, NO_COLOR and key remaps (sanitizers on)
-        run: python3 tests/test_access.py
-      - name: Vim completion plugin
-        run: python3 tests/test_vim.py
-      - name: Shell completion (bash, zsh)
-        run: python3 tests/test_completion.py
-      - name: cnotes ssh in tmux (sanitizers on)
-        run: make debug && python3 tests/test_ssh.py
-      - name: Saved SSH sessions, through tmux (sanitizers on)
-        run: python3 tests/test_sessions.py
-      - name: The mouse, through tmux (sanitizers on)
-        run: python3 tests/test_mouse.py
-      - name: The terminal handed over and back, resized, killed (sanitizers on)
-        run: python3 tests/test_terminal.py
-      - name: Back and forward, opening links, Y, g/G, Sessions filter, remembered place
-        run: python3 tests/test_qol.py
-      - name: First-time setup and the software check (sanitizers on)
-        run: make debug && python3 tests/test_setup.py   # (its policy check needs the test build)
-      - name: The tutorial, every lesson (sanitizers on)
-        run: python3 tests/test_tutorial.py
-      - name: The host inventory (sanitizers on)
-        run: python3 tests/test_inventory.py
-      - name: Network tools (sanitizers on)
-        run: python3 tests/test_nettools.py
-      - name: The help desk and network tools (sanitizers on)
-        run: python3 tests/test_helpdesk.py
-      - name: Spreadsheets, reports and the round trip (sanitizers on)
-        run: |
-          python3 -m pip install --quiet openpyxl || python3 -m pip install --quiet --break-system-packages openpyxl || true
-          python3 tests/test_sheets.py
-      - name: Help, its cards and examples (sanitizers on)
-        run: python3 tests/test_help.py
-      - name: Pictures and files in notes (sanitizers on)
-        run: python3 tests/test_attach.py
-      - name: A note made for the editor and never saved is not kept (sanitizers on)
-        run: python3 tests/test_newnote.py
-      - name: Network checks and packet captures (stand-in tools; sanitizers on)
-        run: python3 tests/test_net.py
-      - name: nmap into host notes (stand-in nmap; sanitizers on)
-        run: python3 tests/test_nmap.py
-      - name: Engagements, the loot store, the importers (sanitizers on)
-        run: python3 tests/test_engage.py
-      - name: Incident evidence and cases (stand-in ssh; sanitizers on)
-        run: python3 tests/test_ir.py
-      - name: Baselines and drift (stand-in ssh; sanitizers on)
-        run: python3 tests/test_baseline.py
-      - name: Hardening checks (stand-in ssh; sanitizers on)
-        run: python3 tests/test_harden.py
-      - name: Security updates that wait (stand-in ssh, dnf and apt; sanitizers on)
-        run: python3 tests/test_patches.py
-      - name: The practice vault matches the guide
-        run: python3 tools/tutorial_vault.py --check
+      - name: Every test suite (tests/all.sh; sanitizers on)
+        if: ${{ !cancelled() }}
+        run: sh tests/all.sh
       - name: Fuzz the parsers (sanitizers on)
+        if: ${{ !cancelled() }}
         run: make fuzz ROUNDS=5000 SEED=${{ github.run_number }}
       - name: RPM builds, installs and runs
+        if: ${{ !cancelled() }}
         run: |
           make clean
           v=$(sed -n 's/^#define VERSION "\(.*\)"/\1/p' src/main.c)

@@ -86,6 +86,11 @@ test:
 	CNOTES_NO_BUILD=1 sh tests/test_crash.sh
 	CNOTES_NO_BUILD=1 sh tests/test_policy.sh
 
+# Every suite there is, whatever fails: make check (about 25 minutes; see
+# tests/all.sh to run only some)
+check:
+	sh tests/all.sh
+
 # Release files from the committed tree (see docs/HACKING.md, Releasing):
 # the source tarball, its SBOM (SPDX), and SHA256SUMS. make dist checks
 # that every place naming the version agrees first.
@@ -181,6 +186,6 @@ clean:
 
 -include $(OBJ:.o=.d)
 
-.PHONY: check-deps check-version dist debug test install uninstall install-reminder uninstall-reminder \
+.PHONY: check check-deps check-version dist debug test install uninstall install-reminder uninstall-reminder \
         install-vim uninstall-vim clean fuzz coverage FORCE
 FORCE:

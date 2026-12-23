@@ -126,11 +126,12 @@ def help_title():
     return row(0).strip()
 send("?")
 check("? opens Help on Keys the first time", help_title().startswith("Help \u00b7 Keys") and
-      "Links" in text() and "Repeats and reminders" in text(), text()[:400])
+      "Repeats and reminders" in text() and "Commands (:)" in text(), text()[:400])
 check("  each example: what it does, the example, its kind", "(key)" in text() and
       "quick switcher" in text(), text())
 send("g")
-check("  g: the first topic", help_title().startswith("Help \u00b7 Links"), help_title())
+check("  g: the first topic (the list scrolls: there are more than fit)", help_title().startswith("Help \u00b7 Links") and
+      row(1).startswith(" Links"), text()[:400])
 send("j")
 check("  j: the next topic", help_title().startswith("Help \u00b7 Pictures and files"), help_title())
 send("j")

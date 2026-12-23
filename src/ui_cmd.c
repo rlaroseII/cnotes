@@ -496,8 +496,6 @@ int run_colon(App *a, const char *line)
     return keep;
 }
 
-/* Tab at ":": the commands that start with what is typed (and with one,
- * the whole name). */
 /* :attach's last word, completed as a file's path: all of it when one
  * name fits, else what the names share, with the names shown. */
 static int by_name(const void *x, const void *y)
@@ -545,12 +543,19 @@ static void path_complete(App *a, char *word)
     struct stat st;
     int dir_done = hits.len == 1 && stat(done, &st) == 0 && S_ISDIR(st.st_mode);
     size_t at = (size_t)(word - a->input);
-    if (strchr(done, ' '))                  /* a name with spaces: in quotes */
-        snprintf(a->input + at, sizeof a->input - at, "\"%s%s", done,
-                 hits.len == 1 && !dir_done ? "\" " : dir_done ? "/" : "");
-    else
-        snprintf(a->input + at, sizeof a->input - at, "%s%s", done,
-                 hits.len == 1 ? (dir_done ? "/" : " ") : "");
+    int quoted = strchr(done, ' ') != NULL; /* a name with spaces: in quotes */
+    const char *end = hits.len != 1 ? "" : dir_done ? "/" : quoted ? "\" " : " ";
+    if (at + (size_t)quoted + strlen(done) + strlen(end) >= sizeof a->input) {
+        snprintf(a->tabhint, sizeof a->tabhint, "(too long for this line: %.400s)", hits.items[0]);
+        sv_free(&hits);                     /* (cut short it would be another file's name) */
+        return;
+    }
+    Buf whole = {0};
+    buf_adds(&whole, quoted ? "\"" : "");
+    buf_adds(&whole, done);
+    buf_adds(&whole, end);
+    memcpy(a->input + at, whole.s ? whole.s : "", whole.len + 1);
+    buf_free(&whole);
     a->iback = 0;
     for (size_t i = 0; hits.len > 1 && i < hits.len &&
                        strlen(a->tabhint) < sizeof a->tabhint - 60; i++) {
@@ -560,6 +565,8 @@ static void path_complete(App *a, char *word)
     sv_free(&hits);
 }
 
+/* Tab at ":": the commands that start with what is typed (and with one,
+ * the whole name). */
 void colon_complete(App *a)
 {
     const char *typed = a->input;

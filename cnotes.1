@@ -1058,7 +1058,8 @@ Keeps a machine's state while it is good, as a text file in
 users, groups, password states (no hashes), sudo rules, keys that may log
 in, listening ports, services that start at boot, setuid programs and
 capabilities, ssh server settings, SELinux and the firewall, packages, and
-a SHA-256 of each file in /etc and the system folders. It reads over ssh, at
+a SHA-256 of each file in /etc and the system folders, and of what a command
+there is a link to elsewhere. It reads over ssh, at
 the lowest priority, and changes nothing there.
 .I host
 is a host's note, a folder/, a #tag, all, or an address (a note is made).

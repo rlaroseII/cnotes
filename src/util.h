@@ -26,6 +26,14 @@ typedef struct {
 void iv_push(IdxVec *v, size_t i);
 void iv_free(IdxVec *v);
 
+/* A file's modification time to the nanosecond: macOS names the field
+ * st_mtimespec, Linux and POSIX 2008 st_mtim. */
+#if defined(__APPLE__)
+#define CN_MTIM(st) ((st)->st_mtimespec)
+#else
+#define CN_MTIM(st) ((st)->st_mtim)
+#endif
+
 /* Reads a whole file into a malloc'd, NUL-terminated buffer (NULL on error). */
 char *read_file(const char *path);
 /* read_file that also gives the length (the file may hold NUL bytes). */
