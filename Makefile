@@ -38,10 +38,10 @@ CORE = src/util.c src/vault.c src/links.c src/search.c src/meta.c src/ops.c \
        src/json.c src/datefmt.c src/config.c src/tasks.c src/recur.c src/props.c \
        src/hosts.c src/setup.c src/tutorial.c src/tutorial_data.c src/course.c src/course_report.c src/quiz.c src/inventory.c src/netcalc.c \
        src/mdtable.c src/clip.c src/worklog.c src/xlsx.c src/dbs.c src/secrets.c src/publish.c src/spell.c src/sync.c src/printout.c \
-       src/help.c src/help_data.c src/attach.c src/nettools.c src/nmapxml.c src/evidence.c src/ir.c src/baseline.c src/harden.c
+       src/help.c src/help_data.c src/attach.c src/nettools.c src/nmapxml.c src/evidence.c src/ir.c src/baseline.c src/harden.c src/patches.c
 UI   = src/ui_tui.c src/ui_state.c src/ui_draw.c src/ui_preview.c src/ui_keys.c \
        src/ui_mouse.c src/ui_notes.c src/ui_ssh.c src/ui_setup.c src/ui_tutorial.c src/ui_cmd.c src/ui_sync.c src/ui_help.c src/ui_attach.c src/ui_net.c
-SRC  = src/main.c src/cli_inventory.c src/cli_net.c src/cli_work.c src/cli_sheets.c src/cli_db.c src/cli_secret.c src/cli_change.c src/cli_publish.c src/cli_spell.c src/cli_print.c src/cli_attach.c src/cli_capture.c src/cli_nmap.c src/cli_engage.c src/machine.c src/cli_ir.c src/cli_baseline.c src/cli_harden.c src/imports.c $(CORE) $(UI)
+SRC  = src/main.c src/cli_inventory.c src/cli_net.c src/cli_work.c src/cli_sheets.c src/cli_db.c src/cli_secret.c src/cli_change.c src/cli_publish.c src/cli_spell.c src/cli_print.c src/cli_attach.c src/cli_capture.c src/cli_nmap.c src/cli_engage.c src/machine.c src/cli_ir.c src/cli_baseline.c src/cli_harden.c src/cli_patches.c src/imports.c $(CORE) $(UI)
 OBJ  = $(SRC:.c=.o)
 
 cnotes: $(OBJ)

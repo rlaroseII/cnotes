@@ -196,7 +196,7 @@ static void untilde(const char *in, char *out, size_t n)
         snprintf(out, n, "%s", in);
 }
 
-int setup_run_here(StrVec *argv, const char *back)
+int setup_run_here(StrVec *argv, const char *back, int answers)
 {
     def_prog_mode();
     endwin();
@@ -216,7 +216,7 @@ int setup_run_here(StrVec *argv, const char *back)
     int status = 0, rc = -1;
     if (pid > 0 && cn_waitpid(pid, &status) == pid && WIFEXITED(status))
         rc = WEXITSTATUS(status);
-    printf("\n%s Press Enter to go back to %s.", rc == 0 ? "Done." : "That did not work.",
+    printf("\n%s Press Enter to go back to %s.", rc >= 0 && rc <= answers ? "Done." : "That did not work.",
            back);
     fflush(stdout);
     int ch;
@@ -316,7 +316,7 @@ static int software(const Settings *set, const char *step, const int *want)
         buf_free(&text);
         buf_free(&pkgs);
         if (go == GO_NEXT && offer && sel == 1) {
-            setup_run_here(&cmd, "setup");
+            setup_run_here(&cmd, "setup", 0);
             sv_free(&cmd);
             sel = 0;
             continue;                       /* look again */

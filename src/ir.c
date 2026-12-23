@@ -109,12 +109,12 @@ int ir_piece_ok(const char *name)
     return 0;
 }
 
-static void script_head(const char *token, const char *setup, size_t max, int secs, int quiet,
-                        Buf *out)
+static void script_head(const char *token, const char *setup, const char *promise, size_t max, int secs,
+                        int quiet, Buf *out)
 {
     char head[1400];
     snprintf(head, sizeof head,
-             "# cnotes: reads, changes nothing, writes no file here.\n"
+             "# cnotes: reads. It %s.\n"
              "PATH=/usr/sbin:/usr/bin:/sbin:/bin; LC_ALL=C; export PATH LC_ALL\n"
              "%s"
              "unset HISTFILE\n"
@@ -124,7 +124,7 @@ static void script_head(const char *token, const char *setup, size_t max, int se
              "  printf '\\n%s begin %%s\\n' \"$1\"\n"
              "  $L sh -c \"$2\" </dev/null 2>&1 | head -c %zu\n"
              "  printf '\\n%s end %%s\\n' \"$1\"\n"
-             "}\n", setup, secs, quiet ? "" : "  echo \"   $1\" >&2\n", token, max, token);
+             "}\n", promise, setup, secs, quiet ? "" : "  echo \"   $1\" >&2\n", token, max, token);
     buf_adds(out, head);
 }
 
@@ -137,10 +137,10 @@ static void script_piece(const IrPiece *p, Buf *out)
     buf_adds(out, "\n");
 }
 
-void ir_script_of(const IrPiece *pieces, const char *token, const char *setup, size_t max, int secs,
-                  int quiet, Buf *out)
+void ir_script_of(const IrPiece *pieces, const char *token, const char *setup, const char *promise,
+                  size_t max, int secs, int quiet, Buf *out)
 {
-    script_head(token, setup, max, secs, quiet, out);
+    script_head(token, setup, promise, max, secs, quiet, out);
     for (size_t i = 0; pieces[i].name; i++)
         script_piece(&pieces[i], out);
     buf_adds(out, "exit 0\n");
@@ -150,7 +150,7 @@ void ir_script(const char *token, int days, const StrVec *only, int history, Buf
 {
     char setup[60];
     snprintf(setup, sizeof setup, "D=%d; export D\n", days);
-    script_head(token, setup, IR_PIECE_MAX, 60, 0, out);
+    script_head(token, setup, "changes nothing, and writes no file, there", IR_PIECE_MAX, 60, 0, out);
     for (size_t i = 0; IR_PIECES[i].name; i++) {
         const IrPiece *p = &IR_PIECES[i];
         int is_history = !strcmp(p->name, IR_HISTORY);
@@ -268,6 +268,60 @@ void ir_parts_free(IrParts *p)
         free(p->items[i].data);
     free(p->items);
     memset(p, 0, sizeof *p);
+}
+
+/* --- facts --------------------------------------------------------------- */
+
+int ir_fact_next(IrFact *f)
+{
+    while (f->at && *f->at) {
+        size_t n = strcspn(f->at, "\n");
+        free(f->line);
+        f->line = xstrndup(f->at, n);
+        f->at += n + (f->at[n] == '\n');
+        char *tab = strchr(f->line, '\t');
+        if (tab && tab > f->line) {
+            *tab = '\0';
+            f->key = f->line;
+            f->val = tab + 1;
+            return 1;
+        }
+    }
+    free(f->line);
+    f->line = NULL;
+    return 0;
+}
+
+const char *ir_text(const IrParts *p, const char *name)
+{
+    const IrPart *t = ir_part(p, name);
+    if (!t || !t->whole)
+        return NULL;
+    size_t n = strlen(t->data);
+    while (n && t->data[n - 1] == '\n')
+        n--;
+    if (n < 3 || memcmp(t->data + n - 3, "=ok", 3) != 0 || (n > 3 && t->data[n - 4] != '\n'))
+        return NULL;
+    return t->data;
+}
+
+void ir_fact(const char *text, const char *key, char *out, size_t n)
+{
+    IrFact f = { text, NULL, NULL, NULL };
+    out[0] = '\0';
+    while (ir_fact_next(&f))
+        if (!strcmp(f.key, key)) {
+            snprintf(out, n, "%s", f.val);
+            free(f.line);
+            return;
+        }
+}
+
+int ir_has(const char *text, const char *key, const char *val)
+{
+    char v[200];
+    ir_fact(text, key, v, sizeof v);
+    return val ? !strcmp(v, val) : v[0] != '\0';
 }
 
 /* --- worth a look -------------------------------------------------------- */

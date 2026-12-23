@@ -36,6 +36,7 @@
 #include "ir.h"
 #include "baseline.h"
 #include "harden.h"
+#include "patches.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -994,6 +995,61 @@ static void run_harden(const char *t)
     buf_free(&part);
 }
 
+/* What a hostile machine may say waits, and a file from someone else's vault:
+ * judged, written, read back the same, nothing raw in the note. */
+static void run_patches(const char *t)
+{
+    static const char *const real[] = { "there\tyes\nrepos\t1\nadv RHSA-1 a-1-1.x\t", "there\tyes\nage\t9\nsec a\tb\nto a\t",
+                                        "is a\t1 a-1-1.src.rpm ", "there\tyes\nrepos\t1\nadv ", "there\tyes\nskipped ", "problem\t",
+                                        "there\tyes\ncve ", "kernel\t1\nnewer\t", "there\tyes\nrepos\t1\nto a\t2 x\nany ", "since " };
+    IrParts p = {0};
+    Buf b = {0}, part = {0}, again = {0};
+    const IrPiece *ps = pt_pieces(1);
+    for (size_t i = 0; ps[i].name; i++) {
+        buf_adds(&b, "\nT begin ");
+        buf_adds(&b, ps[i].name);
+        buf_adds(&b, "\n");
+        buf_adds(&b, real[rnd(sizeof real / sizeof real[0])]);
+        buf_adds(&b, t);
+        buf_adds(&b, rnd(5) ? "\n=ok\n\nT end " : "\n\nT end ");
+        buf_adds(&b, ps[i].name);
+        buf_adds(&b, "\n");
+    }
+    ir_parse(b.s, b.len, "T", &p);
+    Patches a, c, d;
+    pt_judge(&p, &a);
+    pt_part(&a, t, "2026-12-23 14:05", &part);
+    if (!strchr(t, 27) && part.s && strchr(part.s, 27))
+        abort();
+    b.len = 0;
+    pt_write(&a, &b);
+    if (pt_read(b.s, &c) != 0)
+        abort();
+    pt_write(&c, &again);
+    if (strcmp(b.s, again.s) != 0 || c.len != a.len)
+        abort();
+    b.len = 0;
+    buf_adds(&b, "# cnotes patches 1\ncritical\tx\t");
+    buf_adds(&b, t);
+    if (pt_read(b.s, &d) != 0)
+        abort();
+    pt_cmp(&a, &d);
+    for (size_t i = 0; i < c.len; i++)
+        pt_is_new(&c.items[i], &d);
+    pt_keep(&d, &c);
+    b.len = 0;
+    pt_part(&d, part.s, "2026-12-24 14:05", &b);
+    if (strchr(b.s, 27))
+        abort();
+    pt_free(&a);
+    pt_free(&c);
+    pt_free(&d);
+    ir_parts_free(&p);
+    buf_free(&b);
+    buf_free(&part);
+    buf_free(&again);
+}
+
 /* The evidence helpers on random text: a hash never crashes, job fields and
  * the progress line stay in bounds. */
 static void run_evidence(const char *t)
@@ -1020,6 +1076,7 @@ static void run_text(const char *t)
     run_ir(t);
     run_baseline(t);
     run_harden(t);
+    run_patches(t);
     JsonValue j;
     if (json_parse(t, &j) == 0) {
         json_object_get(&j, "a");

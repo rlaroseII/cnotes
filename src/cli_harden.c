@@ -34,21 +34,6 @@ static void usage(void)
           "  exit status: 0 nothing to fix, 1 something, 2 a host could not be checked\n", stderr);
 }
 
-/* This computer's own host note, if it has one: hosts/NAME, by its name with
- * or without the domain. -1 if not. */
-static long own_note(const Ctx *c, const Vault *v)
-{
-    char host[256] = "";
-    if (gethostname(host, sizeof host - 1) != 0 || !host[0])
-        return -1;
-    long n = hosts_find(v, c->set->ssh_folder, host);
-    if (n < 0) {
-        host[strcspn(host, ".")] = '\0';
-        n = host[0] ? hosts_find(v, c->set->ssh_folder, host) : -1;
-    }
-    return n;
-}
-
 /* The checks a note accepts as they are, each once; a word that is none is
  * said, since it would look like it did something. */
 static void accepted_by(const Vault *v, long note, StrVec *out)
@@ -153,7 +138,7 @@ static int harden_one(const Ctx *c, const Vault *v, Machine *m, const StrVec *ad
     if (!m->parts.len)
         return 2;                           /* (why was said) */
     StrVec accept = {0};
-    long own = m->here ? own_note(c, v) : m->note;
+    long own = m->here ? machine_own_note(c, v) : m->note;
     accepted_by(v, own, &accept);
     for (size_t i = 0; i < add->len; i++)
         if (!sv_has_i(&accept, add->items[i]))
@@ -282,7 +267,7 @@ int cmd_harden(const Ctx *c, const Vault *v)
         rc = machines_pick(c, v, &words, "harden", &ms) ? 2 : 0;
         for (size_t i = 0; i < ms.len && !rc; i++) {
             ms.items[i].sudo = sudo;
-            if (add.len && ms.items[i].here && own_note(c, v) < 0) {
+            if (add.len && ms.items[i].here && machine_own_note(c, v) < 0) {
                 fprintf(stderr, "cnotes: --accept needs a note to be kept in: make this computer one, %s/NAME.md with "
                         "its name and a line host: in its properties\n", c->set->ssh_folder);
                 rc = 2;
@@ -296,7 +281,9 @@ int cmd_harden(const Ctx *c, const Vault *v)
             Machine **all = xmalloc(ms.len * sizeof *all);
             for (size_t i = 0; i < ms.len; i++)
                 all[i] = &ms.items[i];
-            if (machines_read(c, v, all, ms.len, HD_PIECES, HD_PIECE_MAX, HD_PIECE_SECS, jobs, quiet, dry) != 0)
+            static const MachineScript run = { HD_PIECES, HD_PIECE_MAX, HD_PIECE_SECS,
+                                               "changes nothing there" };
+            if (machines_read(c, v, all, ms.len, &run, jobs, quiet, dry) != 0)
                 rc = 2;
             free(all);
             for (size_t i = 0; i < ms.len && !dry; i++) {

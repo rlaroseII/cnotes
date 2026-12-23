@@ -138,6 +138,7 @@ _cnotes() {
     'baseline:keep a machine'"'"'s state while it is good'
     'drift:what changed on a machine since its baseline'
     'harden:is a machine set up as it should be, and what to fix'
+    'patches:the security updates that wait, per host and for all'
     'net:ping, trace, dns, port or http, the answer kept with --note'
     'dump:everything, for debugging'
   )
@@ -198,6 +199,11 @@ _cnotes() {
             '--dry-run[show the script]' '*:host:_cnotes_hosts' ;;
         harden)
           _arguments $common '--sudo[through sudo]' '--accept[checks not to fix on this host]:checks: ' \
+            '--quiet[only what is new]' '--jobs[machines at once]:number: ' \
+            '--no-note[leave the notes alone]' '--dry-run[show the script]' '*:host:_cnotes_hosts' ;;
+        patches)
+          _arguments $common '--sudo[through sudo]' '--refresh[new package lists first]' \
+            '--note[the table of all hosts, in this note]:note:_cnotes_notes' \
             '--quiet[only what is new]' '--jobs[machines at once]:number: ' \
             '--no-note[leave the notes alone]' '--dry-run[show the script]' '*:host:_cnotes_hosts' ;;
         drift)

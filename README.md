@@ -371,6 +371,9 @@ drift` says what changed since, telling updates from tampering. See
 `cnotes harden HOST` checks how a machine is set up, and keeps what to fix, and
 how, as tasks in its note. See
 [Hardening](docs/GUIDE.md#hardening-is-a-machine-set-up-as-it-should-be).
+`cnotes patches` says which security updates each host waits for, with severity
+and CVEs, and shows all hosts in one table. See
+[Security updates](docs/GUIDE.md#security-updates-what-waits-and-where).
 
 **Spreadsheets and reports:** `--xlsx FILE` writes any list as an Excel
 workbook, built in with no library (a frozen header with filters, dates as

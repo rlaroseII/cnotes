@@ -5,6 +5,15 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 ## [Unreleased]
 
 ### Added
+- **Security updates that wait.** `cnotes patches HOST` (`:patches` on a
+  host's note, `patches here`) asks dnf's advisories or apt's security
+  archive, installing nothing: severity, CVEs, from which version to which,
+  and whether a restart waits, as tasks and a table in the note. `cnotes
+  patches` alone is one table of all hosts, the worst first (`--note` keeps
+  it in a note), and `cnotes patches CVE-2026-1234` says which hosts wait
+  for a fix. An update that dnf hides because it is locked or excluded is
+  shown, and a repository that is down or off, or an update without an
+  advisory, is "not known", never "none".
 - **Hardening checks.** `cnotes harden HOST` (`:harden` on a host's note,
   `harden here`) checks ssh, the firewall, SELinux or AppArmor, accounts,
   permissions, kernel settings, the clock, logs and open ports, reading

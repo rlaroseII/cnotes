@@ -48,11 +48,17 @@ typedef struct {
     size_t len, cap;
 } Machines;
 int machines_pick(const Ctx *c, const Vault *v, const StrVec *words, const char *tool, Machines *out);
-/* Runs `pieces` (after IR_SETUP) on each of them, into its parts. One: in
+typedef struct {
+    const IrPiece *pieces;
+    size_t max;             /* bytes, and seconds, for each */
+    int secs;
+    const char *promise;    /* what it does to the machine: "changes nothing there" */
+} MachineScript;
+/* Runs `s` (after IR_SETUP) on each of them, into its parts. One: in
  * the open, so ssh may ask for a password. Several: `jobs` at once, and ssh
  * asks nothing. Says why when nothing came from one. `dry`: only shows it. */
-int machines_read(const Ctx *c, const Vault *v, Machine **ms, size_t n, const IrPiece *pieces,
-                  size_t max, int secs, int jobs, int quiet, int dry);
+int machines_read(const Ctx *c, const Vault *v, Machine **ms, size_t n, const MachineScript *s,
+                  int jobs, int quiet, int dry);
 /* --jobs' value: 1 to 32, or -1 with a message. */
 int machines_jobs(const char *val);
 /* Why nothing came back, for people. */
@@ -64,6 +70,13 @@ int machine_note(const Ctx *c, const Vault *v, const Machine *m, char *rel, size
 /* `heading` and `body` at the end of that note. 0, or -1. */
 int machine_add(const Ctx *c, const char *rel, const char *heading, const char *body);
 
+/* A name for a machine's own files in the vault: where its note is under the
+ * host folder ("lab/web01"), or "here-NAME" for this computer, since the
+ * vault may be on two of them. */
+void machine_key(const Ctx *c, const Vault *v, const Machine *m, char *out, size_t n);
+/* This computer's own host note, by its name with or without the domain. -1
+ * if it has none. */
+long machine_own_note(const Ctx *c, const Vault *v);
 /* `name` as a file's: letters, digits, - _ and . (not first). */
 void machine_file_name(const char *name, char *out, size_t n);
 void machine_utc(time_t t, const char *fmt, char *out, size_t n);

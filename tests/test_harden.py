@@ -227,7 +227,9 @@ send(":")
 for ch in "harden":
     send(ch, 0.03)
 send("\r", 2)
+screen = "\n".join(scr.display)
 send("\r", 1)
+check("something to fix is an answer, not a failure", "Done. Press Enter" in screen and "did not work" not in screen, screen)
 check(":harden on a host's note: into it, and said", "- [ ] Turn on a firewall" in read("hosts/ui01.md") and
       "under Hardening" in bottom(), bottom())
 send("q", 0.5)

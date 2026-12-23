@@ -319,7 +319,7 @@ void view_picture(App *a)
         sv_push(&argv, xstrdup(size));
     }
     sv_push(&argv, xstrdup(path));          /* (an absolute path: never an option) */
-    setup_run_here(&argv, "your notes");
+    setup_run_here(&argv, "your notes", 0);
     sv_free(&argv);
     snprintf(a->msg, sizeof a->msg, "showed %.200s (%s)", b ? b + 1 : path, v);
     free(path);

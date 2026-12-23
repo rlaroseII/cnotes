@@ -1106,6 +1106,32 @@ host could not be checked.
 .B harden checks
 Lists what it checks.
 .TP
+.B patches \fIhost\fP\fR...|\fPhere \fR[\fP\-\-sudo\fR] [\fP\-\-refresh\fR] [\fP\-\-quiet\fR] [\fP\-\-jobs \fIN\fP\fR] [\fP\-\-no\-note\fR] [\fP\-\-dry\-run\fR]\fP
+Says which security updates a machine waits for, and installs nothing. With
+dnf these are its repositories' advisories, with severity and CVEs; with apt
+what its security archive has, and the CVEs the changelogs name (apt has no
+severities). Updates that are locked, excluded or on hold there are shown as
+held back. The host's note gets a part with a task to install them, one to
+restart it when a new kernel or library waits for that, and a table.
+.B \-\-refresh
+gets new package lists first (apt: needs
+.BR \-\-sudo ).
+No repository, one that could not be read, or an update without an advisory
+makes the answer not known, never none.
+.B \-\-quiet
+prints only what is new, for cron. The exit status is 0 if no security update
+waits, 1 if some do, 2 if a host could not tell.
+.TP
+.B patches \fR[\fP\-\-note \fInote\fP\fR]\fP
+Every host as it was when last looked at, in one table, the worst first; with
+.B \-\-note
+in that note.
+.TP
+.B patches \fICVE\fP
+Which hosts wait for an update that names this CVE, and for which that is not
+known. The exit status is 1 if one does, 0 if none does, 2 if that is not
+known.
+.TP
 .B engagement new \fIname\fP \fR[\fP\-\-dir \fIdir\fP\fR]\fP
 Makes a vault for one engagement: scope, rules of engagement, and folders
 for hosts, findings and evidence. Without

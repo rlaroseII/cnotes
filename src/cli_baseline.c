@@ -61,25 +61,11 @@ static void targets_free(Targets *t)
     free(t->items);
 }
 
-/* Where its baselines go: as its backups do, by its note's place. This
- * computer by its name, since the vault may be on two of them. */
 static void find_dir(const Ctx *c, const Vault *v, Target *t)
 {
     const char *f = c->set->ssh_folder;
     char key[700];
-    if (t->m.here) {
-        char host[256] = "", safe[200];
-        if (gethostname(host, sizeof host - 1) != 0 || !host[0])
-            snprintf(host, sizeof host, "unknown");
-        machine_file_name(host, safe, sizeof safe);
-        snprintf(key, sizeof key, "here-%s", safe);
-    } else if (t->m.note >= 0) {
-        const char *rel = v->notes[t->m.note].rel;
-        snprintf(key, sizeof key, "%s", f[0] ? rel + strlen(f) + 1 : rel);
-    } else {
-        snprintf(key, sizeof key, "%s%s%s", t->m.ns.folder, t->m.ns.folder[0] ? "/" : "",
-                 t->m.ns.name);
-    }
+    machine_key(c, v, &t->m, key, sizeof key);
     snprintf(t->dir, sizeof t->dir, "%s%sbaselines/%s", f, f[0] ? "/" : "", key);
 }
 
@@ -174,7 +160,8 @@ static int collect(const Ctx *c, const Vault *v, Targets *t, int jobs, int quiet
     Machine **ms = xmalloc((t->len ? t->len : 1) * sizeof *ms);
     for (size_t i = 0; i < t->len; i++)
         ms[i] = &t->items[i].m;
-    int rc = machines_read(c, v, ms, t->len, BL_PIECES, BL_PIECE_MAX, BL_PIECE_SECS, jobs, quiet, dry);
+    static const MachineScript run = { BL_PIECES, BL_PIECE_MAX, BL_PIECE_SECS, "changes nothing there" };
+    int rc = machines_read(c, v, ms, t->len, &run, jobs, quiet, dry);
     free(ms);
     for (size_t i = 0; i < t->len && !dry; i++)
         take_in(&t->items[i]);

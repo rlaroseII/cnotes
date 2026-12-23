@@ -1744,6 +1744,57 @@ What to know before you rely on it:
 - **In a container or WSL** the firewall, SELinux and the kernel are the
   host's, so those checks do not apply.
 
+### Security updates: what waits, and where
+
+```sh
+cnotes patches web01 --sudo               # what it waits for: how bad, which CVEs
+cnotes patches all --sudo                 # every host, at once
+cnotes patches                            # all of them in one table, the worst first
+cnotes patches --note Updates             # that table, in a note
+cnotes patches CVE-2026-1234              # which hosts wait for a fix for this one
+```
+
+`cnotes patches` asks a machine's own package manager over ssh, and installs
+nothing. On Fedora, RHEL, Rocky and Alma it reads dnf's advisories: their
+severity, and the CVEs that they or their bugs name. On Debian and Ubuntu it lists what the security archive
+has, with the CVEs that the changelogs name since the version that is
+installed; apt has no severities, so none are shown. `:patches` does it for
+the host on screen.
+
+The host's note gets a part called Security updates: a task with the command
+that installs them, one to restart the machine if a new kernel or library
+waits for that, and a table by source package. Install them and run it again:
+the task is ticked, with the day. What is new since the last run is marked on
+the screen, and `--quiet` prints only that, for cron.
+
+The table of all hosts comes from the last look at each, kept in
+`hosts/patches/`, so it asks nobody. It says which hosts were looked at more
+than a week ago, and which never.
+
+**Not known is not none.** dnf and apt print nothing, and call it success, both
+when there is nothing to install and when they cannot tell. cnotes says "not
+known", with the reason, when a repository is down, cannot be read or none is
+turned on; when updates wait that have no advisory (many third-party
+repositories have none, CentOS Stream has none, and an advisory can come later
+than its update); and when apt's lists are more than a week old. What waited
+before stays in the note, with its day.
+
+**Held back.** A package that is locked (`dnf versionlock`), excluded in dnf's
+settings or on hold (`apt-mark hold`) is left out of the package manager's own
+list. cnotes lists it, marked as held back.
+
+What to know before you rely on it:
+
+- **It is only as good as the machine's own repositories.** An update nobody
+  has released yet is not there, nor is software installed by hand, as a
+  Flatpak or Snap, with pip or npm, or in a container.
+- **Use `--sudo` on RHEL**, where the subscription's keys are only for root.
+- **`apt upgrade` installs every update**, not only those for security.
+- **A CVE that no host waits for** is fixed there, was never there, or has no
+  update yet. `cnotes patches CVE-...` cannot tell which.
+- **SUSE, Arch and Alpine are not covered**, and are said to have neither dnf
+  nor apt.
+
 ### Importing other tools' output
 
 ```sh
@@ -2271,6 +2322,7 @@ what you expected, and what happened.
 | `cnotes ir HOST` | evidence from a machine that may be compromised, and what is worth a look; `cnotes case new NAME` opens an incident case |
 | `cnotes baseline HOST` | a machine's state while it is good; `cnotes drift` says what changed since |
 | `cnotes harden HOST` | is it set up as it should be, and how to fix what is not |
+| `cnotes patches` | which security updates wait, per host and for all in one table; `cnotes patches CVE-2026-1234`: who waits for that one |
 | `cnotes engagement new NAME` | a vault for one job, with an activity log; `cnotes loot` keeps credentials encrypted |
 | `cnotes import nuclei FILE` | other tools' output (masscan, naabu, nuclei, httpx, ffuf, testssl, Nessus, Burp, nikto) into host notes |
 | `:nmap [PROFILE] TARGET` | nmap, its files kept in `evidence/nmap/`, each host into its note with what changed; `--bg`, `:jobs` |

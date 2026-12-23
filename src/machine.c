@@ -42,6 +42,36 @@ void machine_file_name(const char *name, char *out, size_t n)
     out[l] = '\0';
 }
 
+void machine_key(const Ctx *c, const Vault *v, const Machine *m, char *out, size_t n)
+{
+    const char *f = c->set->ssh_folder;
+    if (m->here) {
+        char host[256] = "", safe[200];
+        if (gethostname(host, sizeof host - 1) != 0 || !host[0])
+            snprintf(host, sizeof host, "unknown");
+        machine_file_name(host, safe, sizeof safe);
+        snprintf(out, n, "here-%s", safe);
+    } else if (m->note >= 0) {
+        const char *rel = v->notes[m->note].rel;
+        snprintf(out, n, "%s", f[0] ? rel + strlen(f) + 1 : rel);
+    } else {
+        snprintf(out, n, "%s%s%s", m->ns.folder, m->ns.folder[0] ? "/" : "", m->ns.name);
+    }
+}
+
+long machine_own_note(const Ctx *c, const Vault *v)
+{
+    char host[256] = "";
+    if (gethostname(host, sizeof host - 1) != 0 || !host[0])
+        return -1;
+    long n = hosts_find(v, c->set->ssh_folder, host);
+    if (n < 0) {
+        host[strcspn(host, ".")] = '\0';
+        n = host[0] ? hosts_find(v, c->set->ssh_folder, host) : -1;
+    }
+    return n;
+}
+
 /* --- where ---------------------------------------------------------------- */
 
 int machine_find(const Ctx *c, const Vault *v, const char *word, const char *tool, Machine *m)
@@ -291,15 +321,15 @@ int machines_jobs(const char *val)
     return (int)j;
 }
 
-int machines_read(const Ctx *c, const Vault *v, Machine **ms, size_t n, const IrPiece *pieces,
-                  size_t max, int secs, int jobs, int quiet, int dry)
+int machines_read(const Ctx *c, const Vault *v, Machine **ms, size_t n, const MachineScript *s,
+                  int jobs, int quiet, int dry)
 {
     char token[32];
     if (machine_token(token, sizeof token) != 0)
         return 1;
     int one = n == 1;
     Buf script = {0};
-    ir_script_of(pieces, token, IR_SETUP, max, secs, !one || quiet, &script);
+    ir_script_of(s->pieces, token, IR_SETUP, s->promise, s->max, s->secs, !one || quiet, &script);
     if (dry) {
         for (size_t i = 0; i < n; i++) {
             StrVec cmd = {0};
@@ -325,8 +355,7 @@ int machines_read(const Ctx *c, const Vault *v, Machine **ms, size_t n, const Ir
             continue;
         }
         if (!quiet)
-            fprintf(stderr, "-- reading %s, at the lowest priority; it changes nothing there\n",
-                    m->name);
+            fprintf(stderr, "-- reading %s, at the lowest priority; it %s\n", m->name, s->promise);
         Buf raw = {0};
         StrVec cmd = {0};
         m->when = cn_now();

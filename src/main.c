@@ -161,6 +161,9 @@ static void usage(FILE *f)
           "                            accounts, permissions, kernel, logs... what to fix and\n"
           "                            how, as tasks in its note that the next run ticks\n"
           "                            (--sudo; --accept ID: not on this host; harden checks)\n"
+          "  patches HOST...|here      the security updates that wait: severity, CVEs, a restart\n"
+          "                            (--sudo, --refresh); alone: every host in one table (--note\n"
+          "                            NOTE keeps it); patches CVE-2026-1234: which hosts wait\n"
           "  case new NAME             a vault for one incident; case add TEXT: a line in its\n"
           "                            timeline (UTC; --at WHEN); case: where it stands\n"
           "  net CHECK TARGET          ping, trace, dns NAME [TYPE] [@SERVER], port HOST\n"
@@ -2578,6 +2581,7 @@ static const struct {
     { "ir", cmd_ir },             { "case", cmd_case },
     { "baseline", cmd_baseline }, { "drift", cmd_drift },
     { "harden", cmd_harden },
+    { "patches", cmd_patches },
     { "net", cmd_net },           { "snapshot", cmd_snapshot },
     { "snapshots", cmd_snapshots }, { "snapshot-diff", cmd_snapshot_diff },
     { "log", cmd_log },           { "ticket", cmd_ticket },
@@ -3247,7 +3251,8 @@ int main(int argc, char **argv)
                           !strcmp(pos[0], "nmap") || !strcmp(pos[0], "engagement") ||
                           !strcmp(pos[0], "loot") || !strcmp(pos[0], "ir") ||
                           !strcmp(pos[0], "case") || !strcmp(pos[0], "baseline") ||
-                          !strcmp(pos[0], "drift") || !strcmp(pos[0], "harden")))
+                          !strcmp(pos[0], "drift") || !strcmp(pos[0], "harden") ||
+                          !strcmp(pos[0], "patches")))
             opts_done = 1;                  /* (they read their own options) */
         if (opts_done || a[0] != '-' || !a[1]) {
             pos[npos++] = argv[i];

@@ -162,69 +162,6 @@ const IrPiece HD_PIECES[] = {
 };
 #undef P
 
-/* --- the facts ----------------------------------------------------------- */
-
-/* The next KEY<tab>VALUE line of a piece, as its own strings. 0 at the end. */
-typedef struct {
-    const char *at;
-    char *line;
-    const char *key, *val;
-} Fact;
-
-static int fact_next(Fact *f)
-{
-    while (f->at && *f->at) {
-        size_t n = strcspn(f->at, "\n");
-        free(f->line);
-        f->line = xstrndup(f->at, n);
-        f->at += n + (f->at[n] == '\n');
-        char *tab = strchr(f->line, '\t');
-        if (tab && tab > f->line) {
-            *tab = '\0';
-            f->key = f->line;
-            f->val = tab + 1;
-            return 1;
-        }
-    }
-    free(f->line);
-    f->line = NULL;
-    return 0;
-}
-
-/* The piece's text if it was read there (it ends with =ok), or NULL. */
-static const char *piece(const IrParts *p, const char *name)
-{
-    const IrPart *t = ir_part(p, name);
-    if (!t || !t->whole)
-        return NULL;
-    size_t n = strlen(t->data);
-    while (n && t->data[n - 1] == '\n')
-        n--;
-    if (n < 3 || memcmp(t->data + n - 3, "=ok", 3) != 0 || (n > 3 && t->data[n - 4] != '\n'))
-        return NULL;
-    return t->data;
-}
-
-/* The first value of `key` there, "" if there is none. */
-static void fact(const char *text, const char *key, char *out, size_t n)
-{
-    Fact f = { text, NULL, NULL, NULL };
-    out[0] = '\0';
-    while (fact_next(&f))
-        if (!strcmp(f.key, key)) {
-            snprintf(out, n, "%s", f.val);
-            free(f.line);
-            return;
-        }
-}
-
-static int has(const char *text, const char *key, const char *val)
-{
-    char v[200];
-    fact(text, key, v, sizeof v);
-    return val ? !strcmp(v, val) : v[0] != '\0';
-}
-
 /* --- the judging --------------------------------------------------------- */
 
 typedef struct {
@@ -275,7 +212,7 @@ static void fix_sshd(Judge *j, int check, const char *sshd, const char *before, 
     fix(j, check, before);
     fix(j, check, "put ");
     fix(j, check, lines);
-    fix(j, check, has(sshd, "dropin", "yes")
+    fix(j, check, ir_has(sshd, "dropin", "yes")
                   ? " in `/etc/ssh/sshd_config.d/00-hardening.conf` (the first value sshd reads counts)"
                   : " at the top of `/etc/ssh/sshd_config` (the first value sshd reads counts)");
     fix(j, check, j->deb ? ", then `sudo sshd -t && sudo systemctl reload ssh`"
@@ -302,24 +239,24 @@ static int listed(const char *list, const char *word, int part, Buf *found, int 
 static void judge_sshd(Judge *j)
 {
     static const int all[] = { C_ROOT_LOGIN, C_EMPTY_LOGIN, C_PASSWORDS, C_SSH_CRYPTO, C_X11 };
-    const char *s = piece(j->p, "sshd");
+    const char *s = ir_text(j->p, "sshd");
     if (!s)
         return;
-    if (has(s, "there", "no") || !has(s, "running", "yes")) {
+    if (ir_has(s, "there", "no") || !ir_has(s, "running", "yes")) {
         for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
-            set(j, all[i], HD_NA, has(s, "there", "no") ? "no ssh server here" : "the ssh server is not running");
+            set(j, all[i], HD_NA, ir_has(s, "there", "no") ? "no ssh server here" : "the ssh server is not running");
         return;
     }
-    if (!has(s, "settings", "read"))        /* (sshd -T needs root) */
+    if (!ir_has(s, "settings", "read"))        /* (sshd -T needs root) */
         return;
     char root[40], pass[20], kbd[20], pam[20], methods[300], v[4000];
-    fact(s, "permitrootlogin", root, sizeof root);
-    fact(s, "passwordauthentication", pass, sizeof pass);
-    fact(s, "kbdinteractiveauthentication", kbd, sizeof kbd);
+    ir_fact(s, "permitrootlogin", root, sizeof root);
+    ir_fact(s, "passwordauthentication", pass, sizeof pass);
+    ir_fact(s, "kbdinteractiveauthentication", kbd, sizeof kbd);
     if (!kbd[0])
-        fact(s, "challengeresponseauthentication", kbd, sizeof kbd);
-    fact(s, "usepam", pam, sizeof pam);
-    fact(s, "authenticationmethods", methods, sizeof methods);
+        ir_fact(s, "challengeresponseauthentication", kbd, sizeof kbd);
+    ir_fact(s, "usepam", pam, sizeof pam);
+    ir_fact(s, "authenticationmethods", methods, sizeof methods);
     int by_pass = !strcmp(pass, "yes"), by_kbd = !strcmp(kbd, "yes") && strcmp(pam, "no") != 0;
     int key_needed = methods[0] != '\0' && strcmp(methods, "any") != 0;
     for (const char *m = methods; key_needed && *m;) {     /* a key in each way in */
@@ -348,13 +285,13 @@ static void judge_sshd(Judge *j)
     } else {
         set(j, C_PASSWORDS, HD_PASS, "");
     }
-    if (has(s, "permitemptypasswords", "yes")) {
+    if (ir_has(s, "permitemptypasswords", "yes")) {
         set(j, C_EMPTY_LOGIN, HD_FAIL, "`PermitEmptyPasswords yes`");
         fix_sshd(j, C_EMPTY_LOGIN, s, "", "`PermitEmptyPasswords no`");
     } else {
         set(j, C_EMPTY_LOGIN, HD_PASS, "");
     }
-    if (has(s, "x11forwarding", "yes")) {
+    if (ir_has(s, "x11forwarding", "yes")) {
         set(j, C_X11, HD_FAIL, "`X11Forwarding yes`");
         fix_sshd(j, C_X11, s, "", "`X11Forwarding no`");
     } else {
@@ -362,16 +299,16 @@ static void judge_sshd(Judge *j)
     }
     Buf weak = {0};
     int n = 0;
-    fact(s, "ciphers", v, sizeof v);
+    ir_fact(s, "ciphers", v, sizeof v);
     listed(v, "-cbc", 1, &weak, &n);
     listed(v, "arcfour", 1, &weak, &n);
-    fact(s, "macs", v, sizeof v);
+    ir_fact(s, "macs", v, sizeof v);
     listed(v, "md5", 1, &weak, &n);
-    fact(s, "kexalgorithms", v, sizeof v);
+    ir_fact(s, "kexalgorithms", v, sizeof v);
     listed(v, "-sha1", 1, &weak, &n);
-    fact(s, "pubkeyacceptedalgorithms", v, sizeof v);
+    ir_fact(s, "pubkeyacceptedalgorithms", v, sizeof v);
     if (!v[0])
-        fact(s, "pubkeyacceptedkeytypes", v, sizeof v);
+        ir_fact(s, "pubkeyacceptedkeytypes", v, sizeof v);
     listed(v, "ssh-dss", 0, &weak, &n);
     listed(v, "ssh-rsa", 0, &weak, &n);
     rest(&weak, n);
@@ -389,7 +326,7 @@ static void judge_sshd(Judge *j)
 
 static void judge_firewall(Judge *j)
 {
-    const char *s = piece(j->p, "firewall");
+    const char *s = ir_text(j->p, "firewall");
     if (j->guest) {
         set(j, C_FIREWALL, HD_NA, "the host's firewall is what counts here");
         set(j, C_WIDE, HD_NA, "the host's firewall is what counts here");
@@ -397,11 +334,11 @@ static void judge_firewall(Judge *j)
     }
     if (!s)
         return;
-    if (has(s, "firewalld", "running")) {
-        Fact f = { s, NULL, NULL, NULL };
+    if (ir_has(s, "firewalld", "running")) {
+        IrFact f = { s, NULL, NULL, NULL };
         Buf wide = {0};
         int n = 0;
-        while (fact_next(&f))
+        while (ir_fact_next(&f))
             if (!strncmp(f.key, "wide ", 5)) {
                 char one[200];
                 snprintf(one, sizeof one, "%.90s in zone %.90s", f.val, f.key + 5);
@@ -417,11 +354,11 @@ static void judge_firewall(Judge *j)
     } else {
         set(j, C_WIDE, HD_NA, "firewalld is not in use");
     }
-    if (has(s, "firewalld", "running")) {
-        Fact f = { s, NULL, NULL, NULL };
+    if (ir_has(s, "firewalld", "running")) {
+        IrFact f = { s, NULL, NULL, NULL };
         Buf open = {0};
         int n = 0;
-        while (fact_next(&f))
+        while (ir_fact_next(&f))
             if (!strncmp(f.key, "zone ", 5) && !strcmp(f.val, "ACCEPT"))
                 more(&open, &n, f.key + 5);
         if (n) {
@@ -436,17 +373,17 @@ static void judge_firewall(Judge *j)
         buf_free(&open);
         return;
     }
-    if (has(s, "ufw", NULL) || has(s, "nftables", NULL) || has(s, "iptables", NULL)) {
+    if (ir_has(s, "ufw", NULL) || ir_has(s, "nftables", NULL) || ir_has(s, "iptables", NULL)) {
         set(j, C_FIREWALL, HD_PASS, "");
         return;
     }
-    if (!has(s, "all", "read"))
+    if (!ir_has(s, "all", "read"))
         return;
     set(j, C_FIREWALL, HD_FAIL, "nothing filters what comes in: not firewalld, ufw, nftables or iptables");
     char port[20] = "22";
-    const char *sshd = piece(j->p, "sshd");
+    const char *sshd = ir_text(j->p, "sshd");
     if (sshd)
-        fact(sshd, "port", port, sizeof port);
+        ir_fact(sshd, "port", port, sizeof port);
     if (!port[0] || strspn(port, "0123456789") != strlen(port))
         snprintf(port, sizeof port, "22");
     char t[500];
@@ -466,12 +403,12 @@ static void judge_firewall(Judge *j)
 
 static void judge_access(Judge *j)
 {
-    const char *s = piece(j->p, "access");
+    const char *s = ir_text(j->p, "access");
     if (!s)
         return;
     char now[30], conf[30];
-    fact(s, "selinux", now, sizeof now);
-    fact(s, "selinux-config", conf, sizeof conf);
+    ir_fact(s, "selinux", now, sizeof now);
+    ir_fact(s, "selinux-config", conf, sizeof conf);
     if (j->guest) {
         set(j, C_MAC, HD_NA, "the host's kernel decides that here");
     } else if (j->rpm || now[0]) {
@@ -490,12 +427,12 @@ static void judge_access(Judge *j)
         } else {
             set(j, C_MAC, HD_FAIL, "SELinux is off");
             fix(j, C_MAC, "in this order, or it may not boot: `SELINUX=permissive` in `/etc/selinux/config`; ");
-            if (has(s, "selinux-boot", "off"))
+            if (ir_has(s, "selinux-boot", "off"))
                 fix(j, C_MAC, "`sudo grubby --update-kernel ALL --remove-args selinux`; ");
             fix(j, C_MAC, "`sudo fixfiles -F onboot`; reboot, which labels every file and takes a while; then "
                           "`SELINUX=enforcing` and reboot once more");
         }
-    } else if (has(s, "apparmor", "Y")) {
+    } else if (ir_has(s, "apparmor", "Y")) {
         set(j, C_MAC, HD_PASS, "");
     } else if (j->deb) {
         set(j, C_MAC, HD_FAIL, "AppArmor is off");
@@ -505,7 +442,7 @@ static void judge_access(Judge *j)
         set(j, C_MAC, HD_NA, "this system uses neither");
     }
     char pol[80];
-    fact(s, "crypto", pol, sizeof pol);
+    ir_fact(s, "crypto", pol, sizeof pol);
     if (!pol[0]) {
         set(j, C_CRYPTO_POLICY, HD_NA, "this system has no such policy");
     } else if (strstr(pol, "LEGACY") || strstr(pol, ":SHA1") || strstr(pol, "AD-SUPPORT-LEGACY")) {
@@ -521,13 +458,13 @@ static void judge_access(Judge *j)
 
 static void judge_accounts(Judge *j)
 {
-    const char *s = piece(j->p, "accounts");
+    const char *s = ir_text(j->p, "accounts");
     if (!s)
         return;
     Buf twin = {0}, empty = {0}, old = {0}, endless = {0};
     int nt = 0, ne = 0, no = 0, nl = 0;
-    Fact f = { s, NULL, NULL, NULL };
-    while (fact_next(&f)) {
+    IrFact f = { s, NULL, NULL, NULL };
+    while (ir_fact_next(&f)) {
         if (!strncmp(f.key, "twin ", 5))
             more(&twin, &nt, f.key + 5);
         else if (!strncmp(f.key, "empty ", 6))
@@ -545,7 +482,7 @@ static void judge_accounts(Judge *j)
     if (nt)
         fix(j, C_ROOT_TWINS, "if you did not make them, stop here and look into it (`cnotes ir`). Else take "
                              "its line out with `sudo vipw` and `sudo vipw -s`, and give people sudo instead");
-    if (has(s, "shadow", "read")) {
+    if (ir_has(s, "shadow", "read")) {
         set(j, C_NO_PASSWORD, ne ? HD_FAIL : HD_PASS, ne ? empty.s : "");
         if (ne)
             fix(j, C_NO_PASSWORD, "`sudo passwd -l NAME` locks it; `sudo passwd NAME` gives it one");
@@ -567,13 +504,13 @@ static void judge_accounts(Judge *j)
 /* A check that fails for each fact of a piece. */
 static void judge_each(Judge *j, const char *name, int check, const char *how, int with_val)
 {
-    const char *s = piece(j->p, name);
+    const char *s = ir_text(j->p, name);
     if (!s)
         return;
     Buf b = {0};
     int n = 0;
-    Fact f = { s, NULL, NULL, NULL };
-    while (fact_next(&f)) {
+    IrFact f = { s, NULL, NULL, NULL };
+    while (ir_fact_next(&f)) {
         Buf one = {0};
         buf_adds(&one, f.key);
         if (with_val && f.val[0]) {
@@ -592,13 +529,13 @@ static void judge_each(Judge *j, const char *name, int check, const char *how, i
 
 static void judge_modes(Judge *j)
 {
-    const char *s = piece(j->p, "modes");
+    const char *s = ir_text(j->p, "modes");
     if (!s)
         return;
     Buf b = {0}, cmd = {0};
     int n = 0, any = 0;
-    Fact f = { s, NULL, NULL, NULL };
-    while (fact_next(&f)) {
+    IrFact f = { s, NULL, NULL, NULL };
+    while (ir_fact_next(&f)) {
         int secret = !strncmp(f.key, "secret ", 7);
         const char *path = strchr(f.key, ' ');
         char owner[80], group[80];
@@ -649,16 +586,16 @@ static void judge_files(Judge *j)
         { 'u', C_NO_OWNER, "`sudo chown NAME:GROUP FILE`, or delete it. The next account made could get that old number, "
                            "and the files with it" },
     };
-    const char *s = piece(j->p, "files");
+    const char *s = ir_text(j->p, "files");
     if (!s)
         return;
     for (size_t e = 0; e < sizeof each / sizeof each[0]; e++) {
         Buf b = {0};
         int n = 0, all = 0;
-        Fact f = { s, NULL, NULL, NULL };
+        IrFact f = { s, NULL, NULL, NULL };
         char count[10];
         snprintf(count, sizeof count, "count %c", each[e].k);
-        while (fact_next(&f)) {
+        while (ir_fact_next(&f)) {
             if (!strcmp(f.key, count))
                 all = atoi(f.val);
             else if (f.key[0] == each[e].k && f.key[1] == ' ')
@@ -686,7 +623,7 @@ static void judge_kernel(Judge *j)
         set(j, C_REDIRECTS, HD_NA, "the host's kernel decides that here");
         return;
     }
-    const char *s = piece(j->p, "kernel");
+    const char *s = ir_text(j->p, "kernel");
     if (!s)
         return;
     Buf b[2] = {{0}, {0}}, line[2] = {{0}, {0}};
@@ -694,7 +631,7 @@ static void judge_kernel(Judge *j)
     for (size_t e = 0; e < sizeof each / sizeof each[0]; e++) {
         int w = each[e].check == C_REDIRECTS;
         char v[20], name[80];
-        fact(s, each[e].key, v, sizeof v);
+        ir_fact(s, each[e].key, v, sizeof v);
         if (!v[0])
             continue;
         seen[w] = 1;
@@ -711,8 +648,8 @@ static void judge_kernel(Judge *j)
         buf_adds(&line[w], t);
     }
     int red4 = 0, red6 = 0;
-    Fact f = { s, NULL, NULL, NULL };
-    while (fact_next(&f)) {
+    IrFact f = { s, NULL, NULL, NULL };
+    while (ir_fact_next(&f)) {
         red4 |= !strncmp(f.key, "redirects net/ipv4/", 19);
         red6 |= !strncmp(f.key, "redirects net/ipv6/", 19);
     }
@@ -747,21 +684,21 @@ static void judge_upkeep(Judge *j)
         set(j, C_TIME, HD_NA, "the host keeps the clock here");
         set(j, C_AUDIT, HD_NA, "the host's kernel does that here");
     }
-    const char *s = piece(j->p, "upkeep");
+    const char *s = ir_text(j->p, "upkeep");
     if (!s) {                               /* (no systemd: a container keeps no logs of its own) */
         if (j->guest)
             set(j, C_LOGS, HD_NA, "the host keeps the logs here");
         return;
     }
     if (!j->guest) {
-        if (has(s, "clock", NULL) || has(s, "synced", "yes")) {
+        if (ir_has(s, "clock", NULL) || ir_has(s, "synced", "yes")) {
             set(j, C_TIME, HD_PASS, "");
         } else {
             set(j, C_TIME, HD_FAIL, "nothing sets the clock, so the times in its logs drift from everyone else's");
             fix(j, C_TIME, j->deb ? "`sudo apt install systemd-timesyncd`, then `sudo timedatectl set-ntp true`"
                                   : "`sudo dnf install chrony`, then `sudo systemctl enable --now chronyd`");
         }
-        if (has(s, "audit", "running")) {
+        if (ir_has(s, "audit", "running")) {
             set(j, C_AUDIT, HD_PASS, "");
         } else if (j->rpm) {
             set(j, C_AUDIT, HD_FAIL, "auditd is not running: SELinux denials and logins are not kept in the audit log");
@@ -770,7 +707,7 @@ static void judge_upkeep(Judge *j)
             set(j, C_AUDIT, HD_NA, "this system does not have it on by itself");
         }
     }
-    if (has(s, "logs", NULL)) {
+    if (ir_has(s, "logs", NULL)) {
         set(j, C_LOGS, HD_PASS, "");
     } else {
         set(j, C_LOGS, HD_FAIL, "only the journal in memory: after a reboot there is nothing to look into");
@@ -792,13 +729,13 @@ static void judge_ports(Judge *j)
         { "tcp 11211", "memcached", C_ADMIN_PORTS }, { "udp 11211", "memcached", C_ADMIN_PORTS },
         { "tcp 27017", "MongoDB", C_ADMIN_PORTS },
     };
-    const char *s = piece(j->p, "ports");
+    const char *s = ir_text(j->p, "ports");
     if (!s)
         return;
     Buf b[2] = {{0}, {0}};
     int n[2] = { 0, 0 };
-    Fact f = { s, NULL, NULL, NULL };
-    while (fact_next(&f))
+    IrFact f = { s, NULL, NULL, NULL };
+    while (ir_fact_next(&f))
         for (size_t k = 0; k < sizeof known / sizeof known[0]; k++)
             if (!strcmp(f.key, known[k].port)) {
                 int w = known[k].check == C_ADMIN_PORTS;
@@ -851,19 +788,19 @@ static void lynis_line(StrVec *to, const char *v)
 
 static void judge_lynis(Judge *j)
 {
-    const char *s = piece(j->p, "lynis");
-    if (!s || !has(s, "there", "yes"))
+    const char *s = ir_text(j->p, "lynis");
+    if (!s || !ir_has(s, "there", "yes"))
         return;
     HdReport *r = j->r;
-    r->lynis = has(s, "report", "read") ? 2 : 1;
-    fact(s, "report_datetime_start", r->lynis_when, sizeof r->lynis_when);
-    fact(s, "hardening_index", r->lynis_index, sizeof r->lynis_index);
+    r->lynis = ir_has(s, "report", "read") ? 2 : 1;
+    ir_fact(s, "report_datetime_start", r->lynis_when, sizeof r->lynis_when);
+    ir_fact(s, "hardening_index", r->lynis_index, sizeof r->lynis_index);
     if (strspn(r->lynis_when, "0123456789-: ") != strlen(r->lynis_when))
         r->lynis_when[0] = '\0';
     if (strspn(r->lynis_index, "0123456789") != strlen(r->lynis_index))
         r->lynis_index[0] = '\0';
-    Fact f = { s, NULL, NULL, NULL };
-    while (fact_next(&f)) {
+    IrFact f = { s, NULL, NULL, NULL };
+    while (ir_fact_next(&f)) {
         if (!strcmp(f.key, "warning[]"))
             lynis_line(&r->warnings, f.val);
         else if (!strcmp(f.key, "suggestion[]"))
@@ -880,12 +817,12 @@ void hd_judge(const IrParts *p, const StrVec *accept, HdReport *r)
     memset(&j, 0, sizeof j);
     j.r = r;
     j.p = p;
-    const char *sys = piece(p, "system");
+    const char *sys = ir_text(p, "system");
     if (sys) {
         char id[60], like[120];
-        fact(sys, "id", id, sizeof id);
-        fact(sys, "like", like, sizeof like);
-        fact(sys, "guest", j.guest_name, sizeof j.guest_name);
+        ir_fact(sys, "id", id, sizeof id);
+        ir_fact(sys, "like", like, sizeof like);
+        ir_fact(sys, "guest", j.guest_name, sizeof j.guest_name);
         j.guest = j.guest_name[0] != '\0';
         j.rpm = strstr(like, "rhel") || strstr(like, "fedora") || strstr(like, "suse") ||
                 !strcmp(id, "fedora") || !strcmp(id, "rhel") || !strcmp(id, "centos");

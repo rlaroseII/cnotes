@@ -462,8 +462,9 @@ void leaving_message(const App *a);
 void session_create(App *a, const char *typed);
 
 /* ui_setup.c: runs `argv` with the terminal (sudo may ask for a password),
- * then waits for Enter to go back to `back`. Its exit status, or -1. */
-int setup_run_here(StrVec *argv, const char *back);
+ * then waits for Enter to go back to `back`. An exit status up to `answers`
+ * is an answer, not a failure (1: it found something). It, or -1. */
+int setup_run_here(StrVec *argv, const char *back, int answers);
 
 /* The tutorial (ui_tutorial.c): its box under the screen and the lessons. */
 void tut_begin(App *a);                 /* at the start: $CNOTES_TUTORIAL */

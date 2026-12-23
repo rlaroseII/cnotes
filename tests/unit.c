@@ -19,6 +19,7 @@
 #include "ir.h"
 #include "baseline.h"
 #include "harden.h"
+#include "patches.h"
 #include "hosts.h"
 #include "inventory.h"
 #include "netcalc.h"
@@ -4400,7 +4401,7 @@ static void test_baseline(void)
 {
     /* the script: every piece, tools tested first, valid quoting */
     Buf s = {0};
-    ir_script_of(BL_PIECES, "tok", IR_SETUP, BL_PIECE_MAX, 900, 1, &s);
+    ir_script_of(BL_PIECES, "tok", IR_SETUP, "changes nothing there", BL_PIECE_MAX, 900, 1, &s);
     CHECK(strstr(s.s, "renice") && strstr(s.s, "t sha256sum") && strstr(s.s, "\npiece files '") &&
           strstr(s.s, "timeout 900"), "baseline script");
     CHECK(!strstr(s.s, ">&2"), "baseline script, quiet: nothing on stderr to mix in");
@@ -4567,7 +4568,7 @@ static int hd_state(const IrParts *p, const char *id, const char *found, const c
 static void test_harden(void)
 {
     Buf s = {0};
-    ir_script_of(HD_PIECES, "tok", IR_SETUP, HD_PIECE_MAX, 900, 1, &s);
+    ir_script_of(HD_PIECES, "tok", IR_SETUP, "changes nothing there", HD_PIECE_MAX, 900, 1, &s);
     CHECK(strstr(s.s, "\npiece sshd '") && strstr(s.s, "\npiece lynis '"), "harden script");
     buf_free(&s);
     int n = 0;
@@ -4831,6 +4832,183 @@ static void test_evidence(void)
     CHECK(!v[0], "job field missing");
 }
 
+/* What waits, from what a machine said: one piece is said again. */
+static void pt_say(IrParts *p, const char *name, const char *text)
+{
+    for (size_t i = 0; i < p->len; i++)
+        if (!strcmp(p->items[i].name, name)) {
+            free(p->items[i].data);
+            p->items[i].data = xstrdup(text);
+            p->items[i].len = strlen(text);
+            return;
+        }
+    ir_make(p, name, text);
+}
+#define PT(name, text) pt_say(&p, name, text "=ok\n")
+
+static void test_patches(void)
+{
+    Buf s = {0};
+    ir_script_of(pt_pieces(1), "tok", IR_SETUP, "installs nothing", PT_PIECE_MAX, 900, 1, &s);
+    CHECK(strstr(s.s, "\npiece refresh '") && strstr(s.s, "\npiece dnf '"), "patches script, new lists first");
+    s.len = 0;
+    ir_script_of(pt_pieces(0), "tok", IR_SETUP, "installs nothing", PT_PIECE_MAX, 900, 1, &s);
+    CHECK(!strstr(s.s, "piece refresh") && !strstr(s.s, "makecache") && !strstr(s.s, "apt-get -q update"),
+          "patches script, without");
+    s.len = 0;
+
+    char up[24];
+    CHECK(pt_cve("cve-2026-1234", up, sizeof up) && !strcmp(up, "CVE-2026-1234") && pt_cve("CVE-2026-1234567", up, sizeof up) &&
+          !pt_cve("CVE-2026-123", up, sizeof up) && !pt_cve("CVE-2026-12a4", up, sizeof up) && !pt_cve("web01", up, sizeof up) &&
+          !pt_cve("CVE-20266-1234", up, sizeof up), "a CVE's name");
+
+    IrParts p = {0};
+    Patches a, b;
+    char w[900];
+    pt_say(&p, "id", "0\n\n");
+    pt_judge(&p, &a);
+    pt_words(&a, w, sizeof w);
+    CHECK(!a.known && strstr(w, "not known: what it said was cut short"), "nothing read (%s)", w);
+    pt_free(&a);
+
+    /* dnf: two kernels installed (the one put there last counts), an epoch,
+     * a source package of another name, a severity in capitals */
+    PT("rpm", "is kernel-core\t6.12.0-9.el10 kernel-6.12.0-9.el10.src.rpm 300\n"
+              "is kernel-core\t6.12.0-1.el10 kernel-6.12.0-1.el10.src.rpm 100\n"
+              "is libssl-x\t1:3.2.1-1.el10 openssl-3.2.1-1.el10.src.rpm 100\nis nosrc\t1-1 (none) 100\n");
+    PT("dnf", "there\tyes\nrepos\t2\nadv RHSA-1:2 kernel-core-6.12.0-12.el10.x86_64\tIMPORTANT\n"
+              "adv RHSA-1:3 libssl-x-1:3.2.2-1.el10.x86_64\tMedium\nadv RHSA-1:3 libssl-x-1:3.2.2-1.el10.i686\tMedium\n"
+              "adv RHSA-1:4 nosrc-2-1.noarch\t\ncve RHSA-1:3\tCVE-2026-0002\n"
+              "cve RHSA-1:3\tCVE-2026-0001\ncve RHSA-1:3\tnope\ncve RHSA-7\tCVE-2026-0007\nadv junk\tCritical\nadv RHSA-9 nodashes\tCritical\n"
+              "to kernel-core\t6.12.0-12.el10 baseos\nto libssl-x\t1:3.2.2-1.el10 baseos\nto vim\t2 epel\nto vim-common\t2 epel\n"
+              "can kernel-core\tyes\ncan vim\tyes\ncan vim-common\tyes\nto nano\t0:7-1 baseos\nany nano-0:7-1.x86_64\tyes\nany vim-1.x86_64\tyes\n");
+    pt_judge(&p, &a);
+    pt_words(&a, w, sizeof w);
+    CHECK(a.known && a.len == 3 && !strcmp(w, "3 security updates wait (1 important, 1 moderate, 1 not rated), 3 others"),
+          "dnf's (%s)", w);
+    CHECK(a.len == 3 && !strcmp(a.items[0].source, "kernel") && !strcmp(a.items[0].from, "6.12.0-9.el10") &&
+          !strcmp(a.items[0].to, "6.12.0-12.el10") && !a.items[0].held, "the newer kernel (%s)", a.items[0].from);
+    CHECK(a.len == 3 && !strcmp(a.items[1].source, "openssl") && a.items[1].packages == 1 && a.items[1].held &&
+          a.items[1].cves.len == 2 && !strcmp(a.items[1].cves.items[0], "CVE-2026-0001"), "by source, two architectures once, held");
+    CHECK(a.silent_n == 2 && !strcmp(a.silent, "epel") && pt_unsure(&a), "updates without an advisory (%s)", a.silent);
+    CHECK(pt_find(&a, "CVE-2026-0002") == &a.items[1] && !pt_find(&a, "CVE-2026-9999"), "who names a CVE");
+
+    /* kept, and read back the same */
+    snprintf(a.host, sizeof a.host, "web01");
+    a.at = a.seen = 1798036353;
+    pt_write(&a, &s);
+    CHECK(pt_read(s.s, &b) == 0, "kept (%s)", s.s);
+    Buf t = {0};
+    pt_write(&b, &t);
+    CHECK(!strcmp(s.s, t.s) && b.items[1].held && b.silent_n == 2, "and read back (%s)", t.s);
+    CHECK(pt_read("# something\n", &(Patches){0}) != 0, "not one");
+    CHECK(!pt_is_new(&a.items[0], &b) && pt_is_new(&a.items[0], NULL), "not new");
+    free(b.items[0].advisories.items[0]);
+    b.items[0].advisories.items[0] = xstrdup("RHSA-1:1");
+    CHECK(pt_is_new(&a.items[0], &b), "another advisory for it: new");
+
+    /* the part: rows, and what was open and is done */
+    s.len = 0;
+    pt_part(&a, "- [x] Install the security updates: done 2026-12-01\n", "2026-12-23 09:00", &s);
+    CHECK(strstr(s.s, "- [ ] Install the security updates: `sudo dnf upgrade --security`\n") && !strstr(s.s, "[x]") &&
+          strstr(s.s, "| important | kernel |") && strstr(s.s, "leaves it as it is: openssl.") &&
+          strstr(s.s, "2 of the others have no advisory, so nobody says whether for security (from epel)."), "the part (%s)", s.s);
+    PT("dnf", "there\tyes\nrepos\t2\nlooked\tyes\n");
+    Patches none;
+    pt_judge(&p, &none);
+    CHECK(none.known && !none.len && !pt_unsure(&none), "none, and known");
+    t.len = 0;
+    pt_part(&none, s.s, "2026-12-24 09:00", &t);
+    CHECK(strstr(t.s, "- [x] Install the security updates: done 2026-12-24\n") && !strstr(t.s, "|"), "done (%s)", t.s);
+    s.len = 0;
+    pt_part(&none, t.s, "2026-12-25 09:00", &s);
+    CHECK(strstr(s.s, "done 2026-12-24\n"), "the day it was done stays (%s)", s.s);
+    CHECK(pt_cmp(&a, &none) < 0 && pt_cmp(&none, &a) > 0, "the worst first");
+
+    /* not known now: what waited, and since when */
+    PT("dnf", "there\tyes\nrepos\t2\nproblem\tError: |no| `mirror`\x1b[2J\n");
+    Patches lost;
+    pt_judge(&p, &lost);
+    CHECK(!lost.known && pt_cmp(&lost, &none) < 0 && !strpbrk(lost.problem, "|`\x1b"), "not known (%s)", lost.problem);
+    pt_keep(&lost, &a);
+    pt_words(&lost, w, sizeof w);
+    CHECK(lost.len == 3 && !a.len && lost.seen == 1798036353 && strstr(w, "; on 2026-12-23 3 security updates waited"), "kept (%s)", w);
+    s.len = 0;
+    pt_part(&lost, "- [ ] Install the security updates: `x`\n", "2026-12-24 09:00", &s);
+    CHECK(strstr(s.s, "- [ ] Install the security updates: `x`\n") && strstr(s.s, "| kernel |"), "still open (%s)", s.s);
+    pt_free(&lost);
+    pt_free(&none);
+    pt_free(&a);
+    pt_free(&b);
+
+    /* nothing, and why that is not none */
+    static const struct { const char *dnf, *why; } not[] = {
+        { "there\tyes\nrepos\t0\n=ok\n", "no repositories turned on" },
+        { "there\tyes\n=ok\n", "no repositories turned on" },
+        { "there\tyes\nrepos\t2\nskipped epel\t\nskipped a, b\t\n=ok\n", "could not read epel, a, b" },
+        { "there\tyes\nrepos\t1\nlooked\tyes\nto vim\t2 x\n=ok\n", "1 update waits without an advisory" },
+        { "there\tyes\nrepos\t1\n=ok\n", "repoquery did not work" },
+        { "there\tno\n=ok\n", "neither dnf nor apt" },
+        { "there\tyes\nrepos\t1\n", "cut short" },
+    };
+    for (size_t i = 0; i < sizeof not / sizeof not[0]; i++) {
+        pt_say(&p, "dnf", not[i].dnf);
+        PT("apt", "there\tno\n");
+        pt_judge(&p, &a);
+        CHECK(!a.known && strstr(a.problem, not[i].why), "not none: %s (%s)", not[i].why, a.problem);
+        pt_free(&a);
+    }
+
+    /* a restart: a newer kernel, a library, or it cannot be told */
+    PT("dnf", "there\tyes\nrepos\t1\nlooked\tyes\n");
+    PT("running", "kernel\t6.12.0-1\nnewer\t6.12.0-9\nsince glibc\tyes\n");
+    pt_judge(&p, &a);
+    CHECK(a.running && strstr(a.reboot, "kernel 6.12.0-9 is installed, but 6.12.0-1 still runs"), "a kernel (%s)", a.reboot);
+    pt_free(&a);
+    PT("running", "kernel\t6.12.0-1\nsince glibc\tyes\nsince systemd\tyes\n");
+    pt_judge(&p, &a);
+    CHECK(!strncmp(a.reboot, "glibc, systemd changed since it started", 39), "a library (%s)", a.reboot);
+    pt_free(&a);
+    PT("running", "guest\tlxc\nsince glibc\tyes\n");
+    pt_judge(&p, &a);
+    CHECK(a.running && !a.reboot[0], "a container");
+    pt_free(&a);
+    pt_say(&p, "running", "kernel\t6.12.0-1\n");
+    pt_judge(&p, &a);
+    s.len = 0;
+    pt_part(&a, "- [ ] Restart it: x\n", "2026-12-24 09:00", &s);
+    CHECK(!a.running && strstr(s.s, "- [ ] Restart it: x\n"), "not read: not done (%s)", s.s);
+    pt_free(&a);
+
+    /* apt: the CVEs of the same update, if its changelog is out of reach now */
+    PT("dnf", "there\tno\n");
+    PT("apt", "there\tyes\nage\t60\nto curl\t8-17 8-16\nto libcurl4\t8-17 8-16\nto nano\t2 1\nsec curl\tcurl\nsec libcurl4\tcurl\n"
+              "cve curl\tCVE-2026-1438\nheld libcurl4\tyes\n");
+    pt_judge(&p, &a);
+    pt_words(&a, w, sizeof w);
+    CHECK(a.known && a.len == 1 && a.items[0].packages == 2 && a.items[0].held && !a.no_cves &&
+          !strcmp(w, "1 security update waits, 1 other"), "apt's (%s)", w);
+    PT("apt", "there\tyes\nage\t60\nto curl\t8-17 8-16\nsec curl\tcurl\n");
+    pt_judge(&p, &b);
+    CHECK(b.no_cves, "no CVE");
+    pt_keep(&b, &a);
+    CHECK(!b.no_cves && b.items[0].cves.len == 1 && a.items[0].cves.len == 1, "kept from before");
+    pt_free(&b);
+    PT("apt", "there\tyes\nage\t60\nto curl\t8-18 8-16\nsec curl\tcurl\n");
+    pt_judge(&p, &b);
+    pt_keep(&b, &a);
+    CHECK(b.no_cves && !b.items[0].cves.len, "not for another version");
+    pt_free(&b);
+    PT("apt", "there\tyes\nage\t2592000\n");
+    pt_judge(&p, &b);
+    CHECK(!b.known && strstr(b.problem, "30 days old"), "old lists (%s)", b.problem);
+    pt_free(&b);
+    pt_free(&a);
+    ir_parts_free(&p);
+    buf_free(&s);
+    buf_free(&t);
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -4868,6 +5046,7 @@ int main(void)
     test_ir();
     test_baseline();
     test_harden();
+    test_patches();
     test_certs();
     test_xlsx();
     test_dbs();

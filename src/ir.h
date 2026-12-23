@@ -31,10 +31,11 @@ int ir_piece_ok(const char *name);
 void ir_script(const char *token, int days, const StrVec *only, int history, Buf *out);
 
 /* The same for any pieces: `setup` is sh run first ("" for none), `max` the
- * bytes and `secs` the seconds each may take; `quiet`: no name of each on
+ * bytes and `secs` the seconds each may take; `promise` what it does to the
+ * machine, for whoever reads the script; `quiet`: no name of each on
  * standard error as it starts. */
-void ir_script_of(const IrPiece *pieces, const char *token, const char *setup, size_t max, int secs,
-                  int quiet, Buf *out);
+void ir_script_of(const IrPiece *pieces, const char *token, const char *setup, const char *promise,
+                  size_t max, int secs, int quiet, Buf *out);
 
 typedef struct {
     char name[40];
@@ -59,6 +60,22 @@ extern const char IR_SETUP[];
 #define IR_ID "id -u; echo \"$BAD\""
 int ir_as_root(const IrParts *p);
 void ir_broken(const IrParts *p, char *out, size_t n);
+
+/* A piece's text if it was read there (it ends with $OK's "=ok"), or NULL. */
+const char *ir_text(const IrParts *p, const char *name);
+/* The next KEY<tab>VALUE line of such a text: IrFact f = { text, NULL, NULL,
+ * NULL }, then until it is 0. Its strings last until the next call; after an
+ * early stop, free(f.line). */
+typedef struct {
+    const char *at;
+    char *line;
+    const char *key, *val;
+} IrFact;
+int ir_fact_next(IrFact *f);
+/* The first value of `key` there, "" if there is none; is it `val` (NULL:
+ * is there one)? */
+void ir_fact(const char *text, const char *key, char *out, size_t n);
+int ir_has(const char *text, const char *key, const char *val);
 
 /* A machine's own words in a Markdown code span: no control characters, no
  * backticks, at most 160 bytes, whole characters. */

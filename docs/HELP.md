@@ -1105,6 +1105,39 @@ there.
 ### cmd: let Lynis look too; the next harden brings in what it found
     sudo lynis audit system
 
+## Patches
+guide: 15 Notes while you SSH
+also: patches, patch, security updates, updates, cve, vulnerable, vulnerability, advisory, errata, dnf updateinfo, needs restarting, reboot, unattended
+
+`cnotes patches HOST` says which security updates a machine waits for: how bad,
+which CVEs, from which version to which, and whether a restart waits. It
+installs nothing. They go in the host's note, with a task that the next run
+ticks; `cnotes patches` alone shows all hosts in one table.
+
+### cmd: what waits on a host (its sudo must not ask a password)
+    cnotes patches web01 --sudo
+
+### cmd: every host, at once
+    cnotes patches all --sudo
+
+### key: on a host's note, in cnotes: that host
+    :patches --sudo
+
+### cmd: all of them in one table, the worst first
+    cnotes patches
+
+### cmd: that table in a note
+    cnotes patches --note Updates
+
+### cmd: which hosts wait for a fix for one CVE
+    cnotes patches CVE-2026-1234
+
+### cmd: new package lists first (Debian, Ubuntu: if they are old)
+    cnotes patches deb01 --sudo --refresh
+
+### cmd: only what is new, for cron
+    cnotes patches all --sudo --quiet
+
 ## Importing scans
 guide: 15 Notes while you SSH
 also: importing, masscan, rustscan, naabu, nuclei, httpx, ffuf, feroxbuster, gobuster, testssl, nessus, burp, nikto, scanners

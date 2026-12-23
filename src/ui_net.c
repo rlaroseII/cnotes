@@ -11,7 +11,7 @@
  *       target, that host; the scan updates every host note it found.
  *   :ir  runs `cnotes ir` in the terminal: evidence from the host on
  *       screen (or HOST, or here) into the vault, what is worth a look
- *       into its note. :baseline, :drift and :harden the same way.
+ *       into its note. :baseline, :drift, :harden and :patches the same way.
  *   V on a capture's link: termshark, else tshark (or tcpdump) in less.
  */
 #define _XOPEN_SOURCE 700
@@ -138,7 +138,7 @@ void capture_here(App *a, const StrVec *given)
     ign.sa_handler = SIG_IGN;
     sigemptyset(&ign.sa_mask);
     sigaction(SIGINT, &ign, &old);          /* Ctrl-C stops the capture, not cnotes */
-    int rc = setup_run_here(&argv, "your notes");
+    int rc = setup_run_here(&argv, "your notes", 0);
     sigaction(SIGINT, &old, NULL);
     sv_free(&argv);
     reload(a, rel);
@@ -207,7 +207,7 @@ void nmap_here(App *a, const StrVec *given)
     ign.sa_handler = SIG_IGN;
     sigemptyset(&ign.sa_mask);
     sigaction(SIGINT, &ign, &old);          /* Ctrl-C stops nmap, not cnotes */
-    int rc = setup_run_here(&argv, "your notes");
+    int rc = setup_run_here(&argv, "your notes", 0);
     sigaction(SIGINT, &old, NULL);
     sv_free(&argv);
     reload(a, keep);
@@ -216,7 +216,7 @@ void nmap_here(App *a, const StrVec *given)
     free(keep);
 }
 
-/* cnotes ir, baseline, drift or harden in the terminal, on the host on screen unless
+/* cnotes ir, baseline, drift, harden or patches in the terminal, on the host on screen unless
  * another is named; each writes what it found into the host's note. */
 void machine_here(App *a, const char *tool, const StrVec *given)
 {
@@ -233,7 +233,8 @@ void machine_here(App *a, const char *tool, const StrVec *given)
         else if (w[0] != '-')
             named = 1;
     }
-    int ir = !strcmp(tool, "ir"), drift = !strcmp(tool, "drift"), harden = !strcmp(tool, "harden");
+    int ir = !strcmp(tool, "ir"), drift = !strcmp(tool, "drift"), harden = !strcmp(tool, "harden"),
+        patches = !strcmp(tool, "patches");
     if (!named && !hn && ir) {
         snprintf(a->msg, sizeof a->msg, ":%s HOST or here (on a host's note: that host); "
                  ":help incident", tool);
@@ -256,7 +257,8 @@ void machine_here(App *a, const char *tool, const StrVec *given)
     ign.sa_handler = SIG_IGN;
     sigemptyset(&ign.sa_mask);
     sigaction(SIGINT, &ign, &old);          /* Ctrl-C stops the collecting, not cnotes */
-    int rc = setup_run_here(&argv, "your notes");
+    /* (1 is an answer there: something changed, is to be fixed, waits) */
+    int rc = setup_run_here(&argv, "your notes", drift || harden || patches);
     sigaction(SIGINT, &old, NULL);
     sv_free(&argv);
     reload(a, keep);
@@ -272,6 +274,10 @@ void machine_here(App *a, const char *tool, const StrVec *given)
         said = rc == 0 ? "nothing to fix: the note says what was checked"
              : rc == 1 ? "what to fix, and how, is in the note under Hardening"
                        : "it could not be checked: it said why on the screen";
+    else if (patches)
+        said = rc == 0 ? "no security update waits"
+             : rc == 1 ? "what waits is in the host's note under Security updates"
+                       : "not all could be told: it said why on the screen";
     else
         said = rc == 0 ? "the baseline is kept: :drift says what changes from here on"
                        : "no baseline taken: it said why on the screen";
@@ -345,7 +351,7 @@ int view_capture(App *a, int only_line)
         free(path);
         return 1;
     }
-    setup_run_here(&argv, "your notes");
+    setup_run_here(&argv, "your notes", 0);
     sv_free(&argv);
     snprintf(a->msg, sizeof a->msg, "showed %.200s (%s)", b ? b + 1 : path, how);
     free(path);

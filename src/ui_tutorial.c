@@ -2806,7 +2806,7 @@ static void install_needs(void)
         sv_free(&argv);
         return;
     }
-    setup_run_here(&argv, "the tutorial");
+    setup_run_here(&argv, "the tutorial", 0);
     sv_free(&argv);
     look_for_needs();
     if (T.missing)
