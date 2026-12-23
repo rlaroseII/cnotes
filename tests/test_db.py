@@ -9,7 +9,7 @@ changes data needing a capital Y. Against SQLite always, and a throwaway
 PostgreSQL when its server programs are installed. A private tmux.
 From the project root, after `make debug`: python3 tests/test_db.py
 (needs sqlite3; tmux for the UI part)"""
-import glob, json, os, pwd, shutil, socket, subprocess, sys, tempfile, time
+import glob, json, os, re, pwd, shutil, socket, subprocess, sys, tempfile, time
 
 if not shutil.which("sqlite3"):
     print("db: sqlite3 not installed, skipped")
@@ -216,7 +216,8 @@ if shutil.which("tmux"):
         return False
     check("! on the ```sql block: sent to the database, with y", bang_on("Run on shop?"), scr(nts))
     keys("y", target=nts)
-    check("  its answer in the database's pane", wait_for(lambda: "\n3\n" in "\n" + scr(db)), scr(db))
+    # (3 on a line of its own; sqlite3 draws a box around it since 3.54)
+    check("  its answer in the database's pane", wait_for(lambda: re.search(r"^\W*3\W*$", scr(db), re.M)), scr(db))
     keys("Left", target=nts)
     keys("Right", target=nts)
     check("SQL that changes data: the box says so", bang_on("Change data on shop?") and
