@@ -430,7 +430,9 @@ static int case_new(const char *name, const char *dir)
     bad |= engage_write(root.s, "hosts/README.md",
                         "# Hosts\n\nOne note per machine in the case; `cnotes ir` makes them.\n");
     bad |= engage_write(root.s, "findings/README.md",
-                        "# Findings\n\nOne note per finding, linked from [[timeline]].\n");
+                        "# Findings\n\nOne note per finding, linked from [[timeline]]. `cnotes finding "
+                        "collect` makes them from what the tools found, `cnotes finding new TITLE` "
+                        "one of your own; `cnotes finding report` puts them in one report.\n");
     bad |= engage_write(root.s, "evidence/README.md",
                         "# Evidence\n\nKept as collected. `sha256sum -c SHA256SUMS` in a "
                         "collection's folder checks it; the activity log (log.md) has the start of "
@@ -511,16 +513,16 @@ int cmd_case(const Ctx *c, const Vault *v)
         buf_free(&t);
         return rc == 0 ? 0 : 1;
     }
-    int hosts = 0, findings = 0, open = 0;
+    int hosts = 0, open = 0;
+    size_t bad, findings = findings_count(v, &bad);
     const char *hf = c->set->ssh_folder;
     for (size_t i = 0; i < v->count; i++) {
         const Note *n = &v->notes[i];
         hosts += hosts_is_session(n, hf);
-        findings += !strncmp(n->rel, "findings/", 9) && strcmp(n->rel, "findings/README") != 0;
         for (const char *p = n->text; p; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : NULL)
             open += !strncmp(p, "- [ ] ", 6);
     }
-    printf("Case: %s\nHosts: %d    Findings: %d    Open tasks: %d\n\nTimeline, the latest:\n",
+    printf("Case: %s\nHosts: %d    Findings: %zu    Open tasks: %d\n\nTimeline, the latest:\n",
            c->set->engagement, hosts, findings, open);
     StrVec lines = {0};
     for (const char *p = text; *p;) {

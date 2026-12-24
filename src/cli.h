@@ -150,6 +150,11 @@ int cmd_drift(const Ctx *c, const Vault *v);
 int cmd_harden(const Ctx *c, const Vault *v);
 /* cli_patches.c: the security updates that wait, per host and for all */
 int cmd_patches(const Ctx *c, const Vault *v);
+/* cli_finding.c: findings and their report; cvss needs no vault */
+int cmd_findings(const Ctx *c, const Vault *v);
+int cmd_finding(const Ctx *c, const Vault *v);
+int cmd_cvss(int argc, char **argv, int json);
+size_t findings_count(const Vault *v, size_t *open);    /* for the case and the engagement */
 /* Is `name` an nmap profile (built in, or nmap_profile in the settings)? */
 int nmap_is_profile(const Settings *s, const char *name);
 int cmd_net(const Ctx *c, const Vault *v);

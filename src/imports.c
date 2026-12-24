@@ -27,6 +27,7 @@
 #include "json.h"
 #include "ops.h"
 #include "props.h"
+#include "xml.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -604,94 +605,48 @@ static int import_testssl(const Ctx *c, const Vault *v, const char *text)
     return write_bodies(c, v, &hb, "testssl");
 }
 
-/* --- a tiny XML attribute reader (nessus, burp) ------------------------ */
-
-static void xml_attr(const char *tag, const char *end, const char *key, char *out, size_t n)
-{
-    out[0] = '\0';
-    size_t kl = strlen(key);
-    for (const char *q = tag; q + kl + 2 < end; q++) {
-        if (!strncmp(q, key, kl) && (q[kl] == '=' || q[kl] == ' ') &&
-            (q == tag || q[-1] == ' ')) {
-            const char *eq = strchr(q, '=');
-            if (!eq || eq > end)
-                return;
-            const char *vp = eq + 1;
-            while (vp < end && (*vp == ' ' || *vp == '"' || *vp == '\''))
-                vp++;
-            const char *ve = vp;
-            while (ve < end && *ve != '"' && *ve != '\'' && *ve != '>')
-                ve++;
-            snprintf(out, n, "%.*s", (int)(ve - vp), vp);
-            return;
-        }
-    }
-}
-
-/* text between > and < after `tag`, entities &lt;&gt;&amp; only */
-static void xml_inner(const char *open_end, char *out, size_t n)
-{
-    const char *lt = strchr(open_end, '<');
-    size_t k = 0;
-    for (const char *p = open_end; p < (lt ? lt : open_end + strlen(open_end)) && k + 1 < n; p++) {
-        if (*p == '&') {
-            if (!strncmp(p, "&lt;", 4)) { out[k++] = '<'; p += 3; continue; }
-            if (!strncmp(p, "&gt;", 4)) { out[k++] = '>'; p += 3; continue; }
-            if (!strncmp(p, "&amp;", 5)) { out[k++] = '&'; p += 4; continue; }
-        }
-        if ((unsigned char)*p >= 0x20 || (unsigned char)*p >= 0x80)
-            out[k++] = *p;
-    }
-    out[k] = '\0';
-}
-
 /* --- nessus (.nessus XML) ---------------------------------------------- */
 
 static int import_nessus(const Ctx *c, const Vault *v, const char *text)
 {
+    static const char *const S[] = { "info", "Low", "Medium", "High", "Critical" };
     HostBodies hb = {0};
-    for (const char *h = strstr(text, "<ReportHost"); h; h = strstr(h, "<ReportHost")) {
-        const char *he = strstr(h, "</ReportHost>");
-        if (!he)
-            break;
-        const char *tagend = strchr(h, '>');
-        char name[256] = "";
-        if (tagend)
-            xml_attr(h, tagend, "name", name, sizeof name);
-        char ip[64] = "";                   /* host-ip tag is more reliable */
-        const char *hip = strstr(h, "name=\"host-ip\"");
-        if (hip && hip < he) {
-            const char *gt = strchr(hip, '>');
-            if (gt)
-                xml_inner(gt + 1, ip, sizeof ip);
-        }
-        const char *addr = ip[0] ? ip : name;
-        for (const char *it = strstr(h, "<ReportItem"); it && it < he;
-             it = strstr(it + 1, "<ReportItem")) {
-            const char *ite = strchr(it, '>');
-            if (!ite)
-                break;
-            char sev[8] = "", plugin[256] = "", port[12] = "", svc[40] = "";
-            xml_attr(it, ite, "severity", sev, sizeof sev);
-            xml_attr(it, ite, "pluginName", plugin, sizeof plugin);
-            xml_attr(it, ite, "port", port, sizeof port);
-            xml_attr(it, ite, "svc_name", svc, sizeof svc);
-            if (atoi(sev) < 1)              /* skip severity 0 (info) */
+    const char *end = text + strlen(text);
+    char name[256] = "", ip[64] = "";
+    XmlTag t;
+    for (const char *p = text; xml_next(p, end, &t); p = t.after) {
+        if (xml_is(&t, "ReportHost")) {
+            ip[0] = name[0] = '\0';
+            if (!t.close)
+                xml_attr_into(&t, "name", name, sizeof name);
+        } else if (xml_is(&t, "tag") && !t.close) {     /* host-ip is more reliable */
+            char what[40];
+            xml_attr_into(&t, "name", what, sizeof what);
+            if (!strcmp(what, "host-ip")) {
+                char *x = xml_body(t.after, end, "tag", NULL);
+                snprintf(ip, sizeof ip, "%s", x);
+                free(x);
+            }
+        } else if (xml_is(&t, "ReportItem") && !t.close && (ip[0] || name[0])) {
+            char plugin[256], port[12], svc[40];
+            long sev = xml_attr_long(&t, "severity", 0);
+            if (sev < 1)                    /* skip severity 0 (info) */
                 continue;
-            static const char *const S[] = { "info", "Low", "Medium", "High", "Critical" };
-            HostBody *b = body_for(&hb, addr);
+            xml_attr_into(&t, "pluginName", plugin, sizeof plugin);
+            xml_attr_into(&t, "port", port, sizeof port);
+            xml_attr_into(&t, "svc_name", svc, sizeof svc);
+            HostBody *b = body_for(&hb, ip[0] ? ip : name);
             snprintf(b->title, sizeof b->title, "Findings (Nessus)");
             if (!b->body.len)
                 buf_adds(&b->body, "| Severity | Plugin | Port |\n|---|---|---|\n");
             buf_adds(&b->body, "| ");
-            cell(&b->body, atoi(sev) <= 4 ? S[atoi(sev)] : sev);
+            cell(&b->body, S[sev <= 4 ? sev : 4]);
             buf_adds(&b->body, " | ");
             cell(&b->body, plugin);
             buf_adds(&b->body, " | ");
             cell(&b->body, port[0] && strcmp(port, "0") ? port : svc);
             buf_adds(&b->body, " |\n");
         }
-        h = he + 1;
     }
     if (!hb.len) {
         fprintf(stderr, "cnotes: no hosts with findings in the .nessus file\n");
@@ -706,50 +661,44 @@ static int import_nessus(const Ctx *c, const Vault *v, const char *text)
 static int import_burp(const Ctx *c, const Vault *v, const char *text)
 {
     HostBodies hb = {0};
-    for (const char *is = strstr(text, "<issue>"); is; is = strstr(is, "<issue>")) {
-        const char *ie = strstr(is, "</issue>");
-        if (!ie)
-            break;
-        char ip[64] = "", name[256] = "", sev[32] = "", path[256] = "";
-        const char *host = strstr(is, "<host");
-        if (host && host < ie) {
-            const char *gt = strchr(host, '>');
-            if (gt)
-                xml_attr(host, gt, "ip", ip, sizeof ip);
-            if (!ip[0] && gt)
-                xml_inner(gt + 1, ip, sizeof ip);
-        }
-        const char *nm = strstr(is, "<name>");
-        if (nm && nm < ie)
-            xml_inner(nm + 6, name, sizeof name);
-        const char *sv = strstr(is, "<severity>");
-        if (sv && sv < ie)
-            xml_inner(sv + 10, sev, sizeof sev);
-        const char *pa = strstr(is, "<path>");
-        if (pa && pa < ie)
-            xml_inner(pa + 6, path, sizeof path);
-        if (!ip[0]) {
-            is = ie + 1;
+    const char *end = text + strlen(text);
+    char ip[256] = "", name[256] = "", sev[32] = "", path[256] = "";
+    XmlTag t;
+    for (const char *p = text; xml_next(p, end, &t); p = t.after) {
+        static const char *const PARTS[] = { "host", "name", "severity", "path" };
+        char *into[] = { ip, name, sev, path };
+        size_t room[] = { sizeof ip, sizeof name, sizeof sev, sizeof path };
+        for (size_t k = 0; k < 4 && !t.close; k++)
+            if (xml_is(&t, PARTS[k])) {
+                if (!k)
+                    xml_attr_into(&t, "ip", ip, sizeof ip);
+                if (k || !ip[0]) {          /* (some of them CDATA) */
+                    char *x = xml_body(t.after, end, PARTS[k], NULL);
+                    snprintf(into[k], room[k], "%s", x);
+                    free(x);
+                }
+                break;
+            }
+        if (!xml_is(&t, "issue"))
             continue;
+        if (t.close && ip[0]) {
+            const char *url = strstr(ip, "://");
+            char addr[64];
+            const char *h = url ? url + 3 : ip;
+            snprintf(addr, sizeof addr, "%.*s", url ? (int)strcspn(h, ":/") : (int)strlen(h), h);
+            HostBody *b = body_for(&hb, addr);
+            snprintf(b->title, sizeof b->title, "Web (Burp)");
+            if (!b->body.len)
+                buf_adds(&b->body, "| Severity | Issue | Path |\n|---|---|---|\n");
+            buf_adds(&b->body, "| ");
+            cell(&b->body, sev);
+            buf_adds(&b->body, " | ");
+            cell(&b->body, name);
+            buf_adds(&b->body, " | ");
+            cell(&b->body, path);
+            buf_adds(&b->body, " |\n");
         }
-        if (strstr(ip, "://")) {
-            const char *s = strstr(ip, "://") + 3;
-            char ib[64];
-            snprintf(ib, sizeof ib, "%.*s", (int)strcspn(s, ":/"), s);
-            memmove(ip, ib, strlen(ib) + 1);
-        }
-        HostBody *b = body_for(&hb, ip);
-        snprintf(b->title, sizeof b->title, "Web (Burp)");
-        if (!b->body.len)
-            buf_adds(&b->body, "| Severity | Issue | Path |\n|---|---|---|\n");
-        buf_adds(&b->body, "| ");
-        cell(&b->body, sev);
-        buf_adds(&b->body, " | ");
-        cell(&b->body, name);
-        buf_adds(&b->body, " | ");
-        cell(&b->body, path);
-        buf_adds(&b->body, " |\n");
-        is = ie + 1;
+        ip[0] = name[0] = sev[0] = path[0] = '\0';
     }
     if (!hb.len) {
         fprintf(stderr, "cnotes: no issues with a host in the Burp export\n");

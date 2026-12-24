@@ -1172,6 +1172,45 @@ touching your own notes.
 ### cmd: a Burp issues export
     cnotes import burp issues.xml
 
+## Findings
+guide: 15 Notes while you SSH
+also: findings, finding, pentest report, security report, severity, cvss, risk, false positive, accept, remediation, sysreptor, ghostwriter, retest
+
+`cnotes finding collect` makes one note for each thing that harden, patches, ir,
+drift, nmap and the scanners' files say is wrong: how bad, where, why it matters
+and how to fix it. Your own words in it stay when you collect again. `cnotes
+finding report` puts them all in one report, as a note, a page or a Word file.
+
+### cmd: a note for each thing found; again after the next run
+    cnotes finding collect
+
+### cmd: what is open, the worst first (a host's name: only what is on it)
+    cnotes findings
+
+### cmd: one of your own, with where it is
+    cnotes finding new "Backups anyone can read" --severity high --at nas01:2049
+
+### cmd: how bad it is: a word, or a CVSS vector (3.1 or 4.0)
+    cnotes finding rate F-007 CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N
+
+### key: on a finding's note, in cnotes: fixed on that host
+    :finding fixed web01
+
+### cmd: known, and left as it is (false: it is not so)
+    cnotes finding accept F-012 --why "the scanner logs in with it"
+
+### cmd: two tools reported one thing: F-007 becomes part of F-003
+    cnotes finding merge F-007 F-003
+
+### cmd: the report, as a note and as a page to send
+    cnotes finding report --html acme.html
+
+### cmd: a row for each place, for a spreadsheet
+    cnotes findings --all --xlsx findings.xlsx
+
+### cmd: what a vector means, and its score
+    cnotes cvss CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N
+
 ## Subnet and scan
 guide: 15 Notes while you SSH
 also: subnet, scan, cidr, network, ip, ipv6, mask

@@ -4,6 +4,30 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+### Added
+- **Findings and a report.** `cnotes finding collect` makes one note for each
+  thing that `harden`, `patches`, `ir`, `drift`, `nmap` (its services and vuln
+  scripts) and the files of nuclei, Nessus, Burp, nikto and testssl say is
+  wrong: how bad, on which hosts, why it matters, how to fix it. Collected
+  again, what is fixed is marked, what came back is open, and what you wrote
+  stays. `cnotes findings` lists them, the worst first (`--json`, `--csv`,
+  `--xlsx`); `finding new`, `at`, `rate`, `fixed`, `accept`, `false` and
+  `merge` are for you, and `:finding` on a finding's note means that one.
+  `cnotes finding report` puts them in one note with the scope, the hosts and
+  the evidence files' hashes, keeping your own text around its parts;
+  `--html FILE` is one page to send, `--docx FILE` a Word document (pandoc).
+  A password in a scanner's file is not copied, and the loot store never read.
+- **`cnotes cvss VECTOR`**: the score of a CVSS 3.0, 3.1 or 4.0 vector, and
+  what it says in words.
+
+### Fixed
+- `cnotes import nessus` cut a plugin's name at an apostrophe and left `&lt;`
+  in it, and `import burp` lost the path of every issue in Burp's own export.
+- `cnotes print` and `publish` leave out HTML comments, cnotes's own marks
+  around the parts it writes included, and `[[note\|words]]` in a table is a
+  link on a published page.
+- `cnotes engagement` counted the folders' README as a host and a finding.
+
 ## [1.3.0] - 2026-12-24
 
 A security and network toolkit beside your notes. For the machines you look

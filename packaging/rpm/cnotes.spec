@@ -3,7 +3,7 @@ Version:        1.3.0
 Release:        1%{?dist}
 Summary:        Terminal notes for Markdown and Obsidian vaults
 
-License:        MIT
+License:        MIT AND BSD-2-Clause
 URL:            https://github.com/rlaroseII/cnotes
 Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
 
@@ -67,7 +67,7 @@ it in.
 CNOTES_NO_BUILD=1 sh tests/test_core.sh
 
 %files
-%license LICENSE
+%license LICENSE LICENSE.cvss
 %doc README.md CHANGELOG.md docs/GUIDE.md docs/STABILITY.md
 %{_bindir}/%{name}
 %{_mandir}/man1/%{name}.1*

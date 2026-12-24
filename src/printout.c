@@ -74,6 +74,14 @@ static long *match_pairs(const char *s, size_t n, char open, char close)
     return m;
 }
 
+static const char *find3(const char *s, const char *e, const char *pat)
+{
+    for (; s + 3 <= e; s++)
+        if (!memcmp(s, pat, 3))
+            return s;
+    return NULL;
+}
+
 static const char *find2(const char *s, const char *e, const char *pat)
 {
     for (const char *p = s; p + 1 < e; p++)
@@ -732,6 +740,15 @@ void printout(const char *title, const char *text, size_t body_off, const PrintO
                 buf_free(&c);
             }
             continue;
+        }
+        if (tn >= 4 && !comment && !strncmp(t, "<!--", 4)) {    /* cnotes's own marks, too */
+            size_t j = k;
+            while (j < nl && !find3(L[j].s, L[j].s + L[j].n, "-->"))
+                j++;
+            if (j < nl) {
+                k = j;
+                continue;
+            }
         }
         if (comment) {
             const char *q = find2(s, s + n, "%%");

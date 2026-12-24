@@ -6,7 +6,7 @@ class Cnotes < Formula
   url "https://github.com/rlaroseII/cnotes/archive/refs/tags/v1.3.0.tar.gz"
   # make dist prints this release's value, once the tag is there
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
-  license "MIT"
+  license all_of: ["MIT", "BSD-2-Clause"]
   head "https://github.com/rlaroseII/cnotes.git", branch: "main"
 
   depends_on "ncurses"

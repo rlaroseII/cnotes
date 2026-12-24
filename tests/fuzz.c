@@ -37,6 +37,10 @@
 #include "baseline.h"
 #include "harden.h"
 #include "patches.h"
+#include "cvss.h"
+#include "findings.h"
+#include "findtools.h"
+#include "xml.h"
 #include "ops.h"
 #include "props.h"
 #include "recur.h"
@@ -96,6 +100,29 @@ static const char *const SEEDS[] = {
     "---\nexam: X\ncount: 2\nminutes: 5\nreboot: server\n---\nIntro\n## Q1\n```nginx\nlisten 80;\n```\n- [ ] a\n- [x] b\n> why\n"
     "## T\n```check host=infra\ntrue\n```\n```solution\ntrue\n```\n",
     "## Here\nA `local` one.\n````check local\ntest -e x\n```\n````\n```solution local\ntouch x\n```\n",
+    /* (what security tools write, and cnotes's own parts for findings) */
+    "{\"template-id\":\"a-b\",\"info\":{\"name\":\"N <x>\",\"severity\":\"high\",\"description\":\"d\\n\\n# e\",\"reference\":[\"https://a/b\"],"
+    "\"classification\":{\"cve-id\":[\"CVE-2026-1\"],\"cvss-metrics\":\"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H\"}},"
+    "\"host\":\"https://u:p@h:443/x\",\"matched-at\":\"h:443\",\"timestamp\":\"2026-12-24T14:05:11.1-05:00\"}\n",
+    "<NessusClientData_v2><Report><ReportHost name=\"h\"><HostProperties><tag name=\"host-ip\">10.0.0.5</tag><tag name=\"HOST_END\">"
+    "Thu Dec 24 14:05:11 2026</tag></HostProperties><ReportItem port=\"22\" protocol=\"tcp\" severity=\"3\" pluginID=\"1\" "
+    "pluginName=\"it's &lt; 1\"><description>a\nb\n\n  - c</description><cve>CVE-2026-1</cve><plugin_output>x: 1</plugin_output>"
+    "</ReportItem></ReportHost></Report></NessusClientData_v2>",
+    "<issues exportTime=\"Thu Dec 24 14:05:11 EST 2026\"><issue><type>1</type><name><![CDATA[N]]></name><host ip=\"10.0.0.5\">https://h</host>"
+    "<path><![CDATA[/a?b]]></path><severity>High</severity><issueBackground><![CDATA[<p>a <b>b</b></p><ul><li>c</ul>]]></issueBackground>"
+    "<references><![CDATA[<a href=\"https://r/\">R</a>]]></references><issueDetail>d</issueDetail></issue></issues>",
+    "[{\"ip\":\"h/10.0.0.5\",\"port\":\"443\",\"id\":\"cipherlist_x\",\"severity\":\"LOW\",\"finding\":\"offered\",\"vulnerabilities\":"
+    "[{\"id\":\"1\",\"url\":\"/\",\"msg\":\"/: a. b\"}]}]",
+    "<nmaprun args=\"n\" start=\"1798113600\"><host><status state=\"up\"/><address addr=\"10.0.0.5\" addrtype=\"ipv4\"/><ports><port protocol=\"tcp\" "
+    "portid=\"443\"><state state=\"open\"/><script id=\"s\" output=\"&#xa;  VULNERABLE:&#xa;  T&#xa;    State: VULNERABLE&#xa;    IDs:  CVE:CVE-2014-3566"
+    "&#xa;    Risk factor: High&#xa;      w&#xa;    References:&#xa;      https://a/b&#xa;\"/></port></ports></host></nmaprun>",
+    "Checked 2026-12-24 10:00: x\n\n- [ ] T (`firewall`, high)\n  - Found: a | b\n  - Fix: `c`\n- [x] U (`clock`, medium): fixed 2026-12-24\n"
+    "- Accepted here, so not to be fixed: `audit`.\n- Not known: `logs-kept`.\n",
+    "| Port | State | Service | Version | Reason | Seen |\n|---|---|---|---|---|---|\n| 23/tcp | open | telnet | x \\| y | syn-ack | 2026-12-24 10:00 |\n"
+    "\n## 2026-12-24 10:00 drift\n\n- [ ] new `a`\n\n## 2026-12-24 11:00 evidence collected\n\n- [ ] b\n",
+    "---\nfinding: F-001\nseverity: high\ncvss: CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N\nstatus: open\nkeys: [a/b, c/d]\n---\n# T\n\n"
+    "## What it is\n\nw\n\n<!-- cnotes:where -->\n## Where\n\n| Host | Port or address | State | Last seen | What was found |\n|---|---|---|---|---|\n"
+    "| [[l/web01\\|web01]] | `443` | fixed 2026-12-24 10:00 | 2026-12-23 10:00 | x |\n\nFrom:\n\n- `f`, SHA-256 `1`\n<!-- /cnotes:where -->\n\n## How to fix it\n\nf\n",
 };
 #define NSEEDS (sizeof SEEDS / sizeof SEEDS[0])
 
@@ -123,6 +150,7 @@ static const char *const BITS[] = {
     "2026-02-29", "9999-99-99", "every ", "when done", "*", "**", "`", "$ ", "@", "/",
     "../", "%", "{{date}}", "\\", "\033[31m", "\xFF", "\xFE",
     "](", "](B.md)", "](<", ">)", "%20", "%2", ".md", "](../", "](#", "![](", ")", "<",
+    "<!--", "-->", "<![CDATA[", "]]>", "&#xa;", "\\n", "<!-- cnotes:where -->", "<!-- /cnotes:where -->", "## ", "| ",
 };
 #define NBITS (sizeof BITS / sizeof BITS[0])
 
@@ -997,6 +1025,94 @@ static void run_harden(const char *t)
 
 /* What a hostile machine may say waits, and a file from someone else's vault:
  * judged, written, read back the same, nothing raw in the note. */
+static void bad(const char *what, const char *text)
+{
+    fprintf(stderr, "fuzz: %s:\n%s\n", what, text);
+    abort();
+}
+
+/* A finding's note made of anything, read back, met again: what a
+ * collection writes, the next one leaves as it is. And what a scanner wrote
+ * is never one of cnotes's marks in it. */
+static void run_findings(const char *t)
+{
+    CvssScore cs;
+    char err[200];
+    if (cvss_score(t, &cs, err, sizeof err) == 0 && (cs.score < 0 || cs.score > 100))
+        bad("a CVSS score", t);
+    char *w = fd_words(t), *l = fd_words_line(t, 60), *h = fd_html_words(t);
+    if (strstr(w, "<!--") || strstr(l, "<!--") || strstr(h, "<!--") || strchr(l, '\n'))
+        bad("words that are more than words", w);
+    free(w);
+    free(l);
+    free(h);
+    FdHost host = { "web01", "[[web01]]" };
+    FdFounds f = {0};
+    static const char *const T[] = { "nuclei", "nessus", "burp", "nikto", "testssl", "nmap" };
+    fd_from_scan(T[rnd(6)], t, strlen(t), "2026-12-24 10:00", "`f`, SHA-256 `1`", &f);
+    fd_from_harden(t, &host, &f);
+    fd_from_services(t, &host, &f);
+    fd_from_looks(t, &host, &f);
+    FdFound *own = fd_found(&f, "x/y", t, (int)rnd(FD_LEVELS), "t");
+    fd_place(&own->places, t[0] ? "a|b" : "h", t, FD_OPEN, "2026-12-24 10:00", t)->fix = xstrdup("do it");
+    fd_place(&own->places, "h2", "", FD_FIXED, "2026-12-24 10:00", "");
+    for (size_t i = 0; i < f.len && i < 6; i++) {
+        FdFound *x = &f.items[i == 5 ? f.len - 1 : i];
+        fd_places_unique(&x->places, fd_key_whole(x->key));
+        if (fd_state_of(&x->places, FD_FIXED) != FD_OPEN)
+            continue;                       /* (no note is made of what is nowhere) */
+        char *file = fd_file_name("F-001", x->title);
+        if (strchr(file, '/') || strlen(file) > 120)
+            bad("a file's name", file);
+        free(file);
+        char *note = fd_note("F-001", x, "2026-12-24 14:05");
+        for (int round = 0; round < 2; round++) {
+            Note n;
+            memset(&n, 0, sizeof n);
+            n.rel = "findings/F-001 x";
+            n.title = "F-001 x";
+            n.text = note;
+            meta_parse(&n);
+            Finding g;
+            fd_read(&n, &g);
+            if (strcmp(g.id, "F-001") || g.keys.len != 1 || strcmp(g.keys.items[0], x->key))
+                bad("a finding read back", note);
+            FdChange ch;
+            char *next = fd_merge(note, &g, x, &ch);
+            if (strcmp(next, note) || ch.added || ch.fixed || ch.back)
+                bad("a collection that is not still", next);
+            free(next);
+            next = fd_set_state(note, &g, NULL, FD_ACCEPTED, t, "2026-12-24 15:00");
+            free(next);
+            next = fd_section_add(t, "How to fix it", "- x");
+            free(next);
+            Buf b = {0};
+            fd_body(note, n.body_off, 2, &b);
+            buf_free(&b);
+            fd_free(&g);
+            sv_free(&n.tags);
+            sv_free(&n.aliases);
+            props_free(&n.props);
+        }
+        free(note);
+    }
+    fd_founds_free(&f);
+    Note n;                                 /* and a note that is anything */
+    memset(&n, 0, sizeof n);
+    n.rel = "findings/z";
+    n.title = "z";
+    n.text = (char *)t;
+    meta_parse(&n);
+    Finding g;
+    fd_read(&n, &g);
+    char *next = fd_put_places(t, &g.places, NULL, FD_OPEN);
+    free(next);
+    fd_free(&g);
+    sv_free(&n.tags);
+    sv_free(&n.aliases);
+    props_free(&n.props);
+}
+
 static void run_patches(const char *t)
 {
     static const char *const real[] = { "there\tyes\nrepos\t1\nadv RHSA-1 a-1-1.x\t", "there\tyes\nage\t9\nsec a\tb\nto a\t",
@@ -1077,6 +1193,7 @@ static void run_text(const char *t)
     run_baseline(t);
     run_harden(t);
     run_patches(t);
+    run_findings(t);
     JsonValue j;
     if (json_parse(t, &j) == 0) {
         json_object_get(&j, "a");

@@ -166,6 +166,16 @@ static void usage(FILE *f)
           "                            NOTE keeps it); patches CVE-2026-1234: which hosts wait\n"
           "  case new NAME             a vault for one incident; case add TEXT: a line in its\n"
           "                            timeline (UTC; --at WHEN); case: where it stands\n"
+          , f);
+    fputs("  findings [HOST]           what is wrong, the worst first (--all, --csv, --xlsx FILE)\n"
+          "  finding collect           a note for each thing harden, patches, ir, drift, nmap and\n"
+          "                            the scanners' files say; collected again, what is fixed\n"
+          "                            is marked and your own words stay\n"
+          "  finding new TITLE         one of your own (--severity high, --cvss VECTOR, --at\n"
+          "                            HOST:PORT); finding rate ID high|VECTOR; at ID HOST;\n"
+          "                            fixed|open|accept|false ID [HOST] --why TEXT; merge A B\n"
+          "  finding report [NOTE]     all of them in one report (--html FILE, --docx FILE)\n"
+          "  cvss VECTOR               a CVSS vector's score (3.0, 3.1, 4.0), in words\n"
           "  net CHECK TARGET          ping, trace, dns NAME [TYPE] [@SERVER], port HOST\n"
           "                            PORT..., http URL (TARGET may be a host's note;\n"
           "                            --note NOTE keeps the answer there)\n"
@@ -2582,6 +2592,7 @@ static const struct {
     { "baseline", cmd_baseline }, { "drift", cmd_drift },
     { "harden", cmd_harden },
     { "patches", cmd_patches },
+    { "findings", cmd_findings }, { "finding", cmd_finding },
     { "net", cmd_net },           { "snapshot", cmd_snapshot },
     { "snapshots", cmd_snapshots }, { "snapshot-diff", cmd_snapshot_diff },
     { "log", cmd_log },           { "ticket", cmd_ticket },
@@ -2595,6 +2606,7 @@ static const struct {
     { "sync", cmd_sync },
     { "table", cmd_table },
     { "subnet", NULL },                     /* (no vault: run before the settings) */
+    { "cvss", NULL },
     { "help", NULL },
     { "config", NULL },
     { "setup", NULL },
@@ -3252,7 +3264,8 @@ int main(int argc, char **argv)
                           !strcmp(pos[0], "loot") || !strcmp(pos[0], "ir") ||
                           !strcmp(pos[0], "case") || !strcmp(pos[0], "baseline") ||
                           !strcmp(pos[0], "drift") || !strcmp(pos[0], "harden") ||
-                          !strcmp(pos[0], "patches")))
+                          !strcmp(pos[0], "patches") || !strcmp(pos[0], "findings") ||
+                          !strcmp(pos[0], "finding") || !strcmp(pos[0], "cvss")))
             opts_done = 1;                  /* (they read their own options) */
         if (opts_done || a[0] != '-' || !a[1]) {
             pos[npos++] = argv[i];
@@ -3522,6 +3535,11 @@ int main(int argc, char **argv)
     if (cmd >= 0 && !strcmp(COMMANDS[cmd].name, "subnet")) {
         int rc = xlsx_opt ? xlsx_subnet((int)npos - 1, pos + 1, split, xlsx_opt)
                           : cmd_subnet((int)npos - 1, pos + 1, json, split);
+        free(pos);
+        return rc;
+    }
+    if (cmd >= 0 && !strcmp(COMMANDS[cmd].name, "cvss")) {
+        int rc = cmd_cvss((int)npos - 1, pos + 1, json);
         free(pos);
         return rc;
     }

@@ -347,6 +347,18 @@ static const HelpEx E22[] = {
     { HX_CMD, "a Burp issues export", "cnotes import burp issues.xml" },
 };
 static const HelpEx E23[] = {
+    { HX_CMD, "a note for each thing found; again after the next run", "cnotes finding collect" },
+    { HX_CMD, "what is open, the worst first (a host's name: only what is on it)", "cnotes findings" },
+    { HX_CMD, "one of your own, with where it is", "cnotes finding new \"Backups anyone can read\" --severity high --at nas01:2049" },
+    { HX_CMD, "how bad it is: a word, or a CVSS vector (3.1 or 4.0)", "cnotes finding rate F-007 CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N" },
+    { HX_KEY, "on a finding's note, in cnotes: fixed on that host", ":finding fixed web01" },
+    { HX_CMD, "known, and left as it is (false: it is not so)", "cnotes finding accept F-012 --why \"the scanner logs in with it\"" },
+    { HX_CMD, "two tools reported one thing: F-007 becomes part of F-003", "cnotes finding merge F-007 F-003" },
+    { HX_CMD, "the report, as a note and as a page to send", "cnotes finding report --html acme.html" },
+    { HX_CMD, "a row for each place, for a spreadsheet", "cnotes findings --all --xlsx findings.xlsx" },
+    { HX_CMD, "what a vector means, and its score", "cnotes cvss CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N" },
+};
+static const HelpEx E24[] = {
     { HX_CMD, "network, mask, wildcard, broadcast, first and last host, how many", "cnotes subnet 10.20.1.5/22" },
     { HX_CMD, "the same with a dotted mask", "cnotes subnet 10.20.1.5 255.255.252.0" },
     { HX_CMD, "its four /24s, with their hosts", "cnotes subnet 10.0.0.0/22 --split 24" },
@@ -356,7 +368,7 @@ static const HelpEx E23[] = {
     { HX_CMD, "only ssh and RDP, with each address's name", "cnotes scan 10.20.0.0/24 --ports 22,3389 --names" },
     { HX_CMD, "a host note for each that answers", "cnotes scan 10.20.0.0/24 --add --folder site2" },
 };
-static const HelpEx E24[] = {
+static const HelpEx E25[] = {
     { HX_CMD, "the 1000 most common TCP ports on a network", ":nmap top 10.0.0.0/24" },
     { HX_CMD, "this host (on its note): versions and default scripts on the ports already found", ":nmap svc" },
     { HX_CMD, "every TCP port, in the background; Ctrl-C need not wait for it", "cnotes nmap full 10.0.0.0/16 --bg" },
@@ -373,7 +385,7 @@ static const HelpEx E24[] = {
     { HX_CONF, "keep tools' output somewhere else", "evidence_folder = engagement/evidence" },
     { HX_SEARCH, "hosts with RDP open", "[open_ports:3389/tcp]" },
 };
-static const HelpEx E25[] = {
+static const HelpEx E26[] = {
     { HX_NOTE, "a Markdown table: :table shows it in columns", "| VLAN | Name   | Subnet        |\n|------|--------|---------------|\n| 10   | Users  | 10.0.10.0/24  |\n| 20   | Voice  | 10.0.20.0/24  |" },
     { HX_CMD, "the tables of the note on screen", ":table" },
     { HX_CMD, "a folder's notes as rows, their properties as columns", "cnotes table vendors" },
@@ -387,7 +399,7 @@ static const HelpEx E25[] = {
     { HX_CMD, "bring it back (saved as CSV): see what would change first", "cnotes import csv hosts.csv --replace --dry-run" },
     { HX_CMD, "from cron, every Monday at 7", "0 7 * * 1 cnotes report --xlsx ~/reports/week.xlsx" },
 };
-static const HelpEx E26[] = {
+static const HelpEx E27[] = {
     { HX_CMD, "runbooks/ as a website, in ~/cnotes-site/runbooks", "cnotes publish runbooks" },
     { HX_CMD, "somewhere a web server serves, with a title", "cnotes publish runbooks --to /srv/www/runbooks --title \"Help desk runbooks\"" },
     { HX_CMD, "the same from inside cnotes", ":publish runbooks" },
@@ -395,7 +407,7 @@ static const HelpEx E26[] = {
     { HX_CMD, "check its spelling first", ":spell" },
     { HX_CMD, "open it: index.html is a file you can copy anywhere", "xdg-open ~/cnotes-site/runbooks/index.html" },
 };
-static const HelpEx E27[] = {
+static const HelpEx E28[] = {
     { HX_CMD, "once, where your notes are: a private GitHub repository (needs gh)", "cnotes sync create notes" },
     { HX_CMD, "or one you made on github.com; the same on each other computer", "cnotes sync setup git@github.com:YOU/notes.git" },
     { HX_CMD, "send what changed here, bring in what changed elsewhere", "cnotes sync" },
@@ -405,7 +417,7 @@ static const HelpEx E27[] = {
     { HX_SEARCH, "copies made when a note changed on two computers", "conflict" },
     { HX_CONF, "open your Obsidian vault when no folder is given", "vault = ~/Documents/Obsidian/Work" },
 };
-static const HelpEx E28[] = {
+static const HelpEx E29[] = {
     { HX_GROUP, "Save and leave", "" },
     { HX_VIM, "save and go back to cnotes", ":wq" },
     { HX_VIM, "save, and keep writing", ":w" },
@@ -446,7 +458,7 @@ static const HelpEx E28[] = {
     { HX_CMD, "in your vimrc: do not add ]] after [[", "let g:cnotes_close_brackets = 0" },
     { HX_CMD, "in your vimrc: spell check every note", "autocmd FileType markdown setlocal spell spelllang=en_us" },
 };
-static const HelpEx E29[] = {
+static const HelpEx E30[] = {
     { HX_CMD, "open the settings file", "nano ~/.config/cnotes/config" },
     { HX_CMD, "the settings in effect, and where each came from", "cnotes config" },
     { HX_CONF, "open this vault when no folder is given", "vault = ~/notes" },
@@ -461,7 +473,7 @@ static const HelpEx E29[] = {
     { HX_CONF, "no red against green", "theme = colorblind" },
     { HX_CONF, "Ctrl-N moves down, as in many editors", "key = ^n down" },
 };
-static const HelpEx E30[] = {
+static const HelpEx E31[] = {
     { HX_CMD, "the lessons, from where you stopped", "cnotes tutorial" },
     { HX_CMD, "start at lesson 8 (--restart: from the start)", "cnotes tutorial --lesson 8" },
     { HX_CMD, "inside cnotes", ":tutorial 8" },
@@ -474,7 +486,7 @@ static const HelpEx E30[] = {
     { HX_CMD, "how ready you are, weakest sections first", "cnotes course ~/courses/ccna-practice --progress" },
     { HX_CMD, "the questions you missed, until each is right twice", "cnotes course ~/courses/ccna-practice --review" },
 };
-static const HelpEx E31[] = {
+static const HelpEx E32[] = {
     { HX_KEY, "go to line 20", ":20" },
     { HX_KEY, "select lines 5 to 15 (then y copies them)", ":5-15" },
     { HX_KEY, "keep two chunks for y, a blank line between", ":5-15 20-25" },
@@ -488,7 +500,7 @@ static const HelpEx E31[] = {
     { HX_CMD, "every command", "cnotes --help" },
     { HX_CMD, "everything cnotes knows about the vault, for a bug report", "cnotes dump" },
 };
-static const HelpEx E32[] = {
+static const HelpEx E33[] = {
     { HX_GROUP, "Move", "" },
     { HX_KEY, "these topics and examples; again (or q, Esc) closes", "?" },
     { HX_KEY, "move in the focused pane; g and G (Home, End): its top and end", "j k" },
@@ -599,35 +611,38 @@ const HelpCard HELP_CARDS[] = {
     { "Importing scans", "Guide/15 Notes while you SSH", "importing, masscan, rustscan, naabu, nuclei, httpx, ffuf, feroxbuster, gobuster, testssl, nessus, burp, nikto, scanners",
       "cnotes files other tools' output into the host notes, by address, with the raw file kept in `evidence/` and a line in the activity log. Port scanners go into the services table (the same as nmap); vulnerability and web tools get their own section in the host note, replaced on a re-import and never touching your own notes.",
       E22, 8 },
+    { "Findings", "Guide/15 Notes while you SSH", "findings, finding, pentest report, security report, severity, cvss, risk, false positive, accept, remediation, sysreptor, ghostwriter, retest",
+      "`cnotes finding collect` makes one note for each thing that harden, patches, ir, drift, nmap and the scanners' files say is wrong: how bad, where, why it matters and how to fix it. Your own words in it stay when you collect again. `cnotes finding report` puts them all in one report, as a note, a page or a Word file.",
+      E23, 10 },
     { "Subnet and scan", "Guide/15 Notes while you SSH", "subnet, scan, cidr, network, ip, ipv6, mask",
       "A calculator for networks (it needs no vault), and a sweep to see who answers. Only sweep networks you look after.",
-      E23, 8 },
+      E24, 8 },
     { "nmap", "Guide/15 Notes while you SSH", "nmap, port scan, portscan, scanning, recon, reconnaissance, services, version scan, nse, nse scripts, jobs, setcap",
       "`:nmap` runs nmap as you would, and keeps all of it: `-oA` into `evidence/nmap/` (the `.xml`, `.nmap` and `.gnmap`), and every host that answered into its note, found by address: the services table with versions and reasons, each port's NSE output and CPEs, the OS guess, names, MAC and traceroute, and a line per scan saying what it changed. A port newly open adds a task to review it. Everything after `--` goes to nmap as it is. On a host's note with no target, it scans that host.",
-      E24, 15 },
+      E25, 15 },
     { "Tables and reports", "Guide/15 Notes while you SSH", "table, tables, report, reports, spreadsheet, excel, xlsx, csv",
       "Every list cnotes makes can be an Excel workbook: add `--xlsx FILE` to any command that has `--json`. Headers stay in view, columns have filters, and what needs you is red or amber.",
-      E25, 12 },
+      E26, 12 },
     { "Publishing a website", "Guide/15 Notes while you SSH", "publish, website, site, html, share, web",
       "`cnotes publish FOLDER` makes a folder of notes a small website anyone can read in a browser: a page per note, \"Linked from\" at the bottom of each, an index that filters as you type, and the pictures they show. Nothing in a note runs on the page.",
-      E26, 6 },
+      E27, 6 },
     { "Sync and Obsidian", "Guide/14 Using it with Obsidian", "sync, git, github, obsidian, computers, conflict",
       "cnotes reads and writes an Obsidian vault as it is. `cnotes sync` keeps a vault the same on all your computers through a private git repository, with the login git already uses (an ssh key, or `gh auth login`).",
-      E27, 8 },
+      E28, 8 },
     { "Vim", "Guide/03 Pick an editor", "vim, vi, neovim, nvim, editor, vimrc",
       "`e` opens a note in your editor and cnotes comes back when you leave it. In Vim, `i` starts typing and `Esc` stops; everything else here is typed after `Esc`. `make install-vim` (from where you built cnotes, without sudo) adds completion of links, tags and properties.",
-      E28, 39 },
+      E29, 39 },
     { "Settings", "Guide/12 Settings", "config, configuration, settings, options",
       "Settings live in `~/.config/cnotes/config`, a line each; write only the ones you want. `cnotes config` shows what cnotes understood.",
-      E29, 13 },
+      E30, 13 },
     { "Lessons and courses", "Guide/00 Learning with the tutorial", "tutorial, lesson, lessons, guide, playground, course, courses, quiz, exam",
       "The tutorial is short lessons in a vault of practice notes (yours are not touched). The guide is the full explanation, a note per chapter; each topic here ends with its chapter. Course packs add lessons checked on a lab.",
-      E30, 11 },
+      E31, 11 },
     { "Commands (:)", "Guide/13 Using cnotes from scripts", "colon, command, commands, cli, scripts",
       "`:` runs a cnotes command without leaving cnotes; `Tab` lists them. A number goes to a line instead.",
-      E31, 12 },
+      E32, 12 },
     { "Keys", "Guide/17 Cheat sheet", "key, keys, keyboard, shortcuts, cheat",
       "Every key on the notes screen. Keys act on the pane whose title is lit.",
-      E32, 38 },
+      E33, 38 },
 };
-const int HELP_NCARDS = 33;
+const int HELP_NCARDS = 34;

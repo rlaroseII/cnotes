@@ -488,7 +488,9 @@ static int engagement_new(const Ctx *c, const char *name, const char *dir)
                     "still works. `cnotes loot` lists them (values hidden); `cnotes loot show "
                     "ACCOUNT` puts one on the clipboard.\n");
     bad |= engage_write(root.s, "findings/README.md",
-                    "# Findings\n\nOne note per finding.\n");
+                    "# Findings\n\nOne note per finding. `cnotes finding collect` makes them from what the tools "
+                    "found, `cnotes finding new TITLE` one of your own; `cnotes findings` lists them, "
+                    "`cnotes finding report` puts them in one report.\n");
     bad |= engage_write(root.s, "hosts/README.md",
                     "# Hosts\n\nOne note per host, filed by address by the scanners.\n");
     bad |= engage_write(root.s, "evidence/README.md",
@@ -502,7 +504,8 @@ static int engagement_new(const Ctx *c, const char *name, const char *dir)
     buf_adds(&readme, "\n\nAn engagement. [[scope]], [[roe]], [[loot]].\n\n"
                       "Credentials: local, loot.age (set in .cnotes/config).\n\n"
                       "Scan with `cnotes nmap`; `cnotes import` files the other tools' "
-                      "output. Findings go in findings/, a note each.\n");
+                      "output. `cnotes finding collect` makes a note of each thing they found, "
+                      "`cnotes finding report` the report.\n");
     bad |= engage_write(root.s, "README.md", readme.s);
     buf_free(&readme);
     if (bad) {
@@ -523,7 +526,7 @@ static int count_notes(const Vault *v, const char *folder)
     int n = 0;
     size_t fl = strlen(folder);
     for (size_t i = 0; i < v->count; i++)
-        if (!strncmp(v->notes[i].rel, folder, fl) && v->notes[i].rel[fl] == '/')
+        if (!strncmp(v->notes[i].rel, folder, fl) && v->notes[i].rel[fl] == '/' && !str_ieq(v->notes[i].title, "README"))
             n++;
     return n;
 }
@@ -566,8 +569,11 @@ int cmd_engagement(const Ctx *c, const Vault *v)
         printf("Credentials: %s\n", l.where);
     else
         printf("Credentials: not set (cnotes loot says how)\n");
-    printf("Hosts: %d    Findings: %d\n", count_notes(v, s->ssh_folder[0] ? s->ssh_folder : "hosts"),
-           count_notes(v, "findings"));
+    size_t open, all = findings_count(v, &open);
+    printf("Hosts: %d    Findings: %zu", count_notes(v, s->ssh_folder[0] ? s->ssh_folder : "hosts"), all);
+    if (all)
+        printf(", %zu open", open);
+    printf("\n");
     char *scope = NULL;
     Buf sp = {0};
     buf_adds(&sp, c->root);

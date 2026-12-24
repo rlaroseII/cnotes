@@ -1133,6 +1133,58 @@ Which hosts wait for an update that names this CVE, and for which that is not
 known. The exit status is 1 if one does, 0 if none does, 2 if that is not
 known.
 .TP
+.B findings \fR[\fP\fIhost\fP\fR] [\fP\-\-all\fR] [\fP\-\-json \fR|\fP \-\-csv \fR|\fP \-\-xlsx \fIfile\fP\fR]\fP
+What is wrong, the worst first: the notes in
+.BR findings/ ,
+each with a severity, a CVSS score if it has a vector, and the hosts it is on.
+.B \-\-all
+adds what is fixed, accepted or a false positive.
+.TP
+.B finding collect \fR[\fP\fIhost\fP\fR...] [\fP\-\-dry\-run\fR]\fP
+Makes a note for each thing that
+.BR harden ", " patches ", " ir ", " drift " and " nmap
+keep in the hosts' notes, and that the files of nuclei, Nessus, Burp, nikto,
+testssl and nmap's vuln scripts in the evidence folder, say is wrong. It runs
+nothing and asks no machine. Run again, it marks what is fixed, opens what is
+back and adds hosts; only the table of places in a note is written again, and
+nothing you wrote. What a scanner found stays open until you say otherwise.
+Words that may hold a password are not copied out of a scanner's file.
+.TP
+.B finding new \fItitle\fP \fR[\fP\-\-severity \fIlevel\fP\fR] [\fP\-\-cvss \fIvector\fP\fR] [\fP\-\-at \fIhost\fP\fR[\fP:\fIport\fP\fR]]...\fP
+A finding of your own.
+.TP
+.B finding at \fIid\fP \fIhost\fP\fR[\fP:\fIport\fP\fR] [\fP\fIwords\fP\fR]\fP
+One more place it is in.
+.TP
+.B finding rate \fIid\fP \fIlevel\fP\fR|\fP\fIvector\fP
+How bad it is: critical, high, medium, low, info, or a CVSS vector.
+.TP
+.B finding fixed\fR|\fPopen\fR|\fPaccept\fR|\fPfalse \fIid\fP \fR[\fP\fIhost\fP\fR] [\fP\-\-why \fItext\fP\fR]\fP
+Where it stands, on one host or on all; accept and false need the reason.
+.TP
+.B finding merge \fIid\fP \fIinto\-id\fP
+Two that are one: the first's places and names go to the second, its note to
+the trash.
+.TP
+.B finding \fIid\fP
+Prints it.
+.TP
+.B finding report \fR[\fP\fInote\fP\fR] [\fP\-\-html \fIfile\fP\fR] [\fP\-\-docx \fIfile\fP\fR]\fP
+All of them in one note
+.RB ( report ,
+unless named): counts, scope, each finding, the hosts, and the evidence files
+with their SHA\-256. Its own parts are written again each time, what you write
+around them stays.
+.B \-\-html
+makes one page with its pictures inside;
+.B \-\-docx
+a Word document, with
+.BR pandoc (1).
+.TP
+.B cvss \fR[\fP\fIvector\fP \fR[\fP\-\-json\fR] | 3.1 | 4.0]\fP
+A CVSS vector's score and severity (versions 3.0, 3.1 and 4.0) and what it says
+in words; without one, the metrics and their values.
+.TP
 .B engagement new \fIname\fP \fR[\fP\-\-dir \fIdir\fP\fR]\fP
 Makes a vault for one engagement: scope, rules of engagement, and folders
 for hosts, findings and evidence. Without

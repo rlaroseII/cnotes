@@ -5,7 +5,7 @@ pkgrel=1
 pkgdesc="Terminal notes for Markdown and Obsidian vaults"
 arch=('x86_64' 'aarch64')
 url="https://github.com/rlaroseII/cnotes"
-license=('MIT')
+license=('MIT AND BSD-2-Clause')
 depends=('ncurses')
 makedepends=('python')
 optdepends=('tmux: saved sessions (ssh, telnet, serial) beside the notes'
@@ -45,5 +45,5 @@ check() {
 package() {
   cd "$pkgname-$pkgver"
   make install DESTDIR="$pkgdir" PREFIX=/usr
-  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE LICENSE.cvss
 }

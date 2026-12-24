@@ -1818,6 +1818,78 @@ feroxbuster, gobuster), testssl, Nessus, Burp and nikto each get their own
 section in the host note, between cnotes's markers: a re-import replaces it
 and nothing you wrote is touched.
 
+### Findings and the report
+
+```sh
+cnotes finding collect                    # a note for each thing the tools found
+cnotes findings                           # the worst first: how bad, how many hosts
+cnotes finding rate F-007 high            # yours to say, or a CVSS vector
+cnotes finding new "Backups anyone can read" --severity high --at nas01:2049
+cnotes finding accept F-012 --why "the scanner logs in with it"
+cnotes finding report --html acme.html    # one report, as a note and as a page
+```
+
+`cnotes finding collect` runs nothing and asks no machine. It reads what is
+there already and makes one note in `findings/` for each thing that is wrong:
+
+- from cnotes's own tools, what `harden` and `patches` keep for each host, the
+  newest `ir` and `drift` in its note, and the services `nmap` found (passwords
+  in the clear, databases the network can reach);
+- from the evidence folder, every file of nuclei, Nessus, Burp, nikto and
+  testssl, and what nmap's vuln scripts call vulnerable.
+
+Five hosts without a firewall are one finding with five rows. The note says how
+bad it is, what it is and why it matters, where it is, and what to do about it,
+on which host if that differs. The numbers start with the worst.
+
+**What is yours stays yours.** cnotes writes "What it is", "How to fix it" and
+"References" once, when it makes the note. After that only the table under
+"Where" changes, so rewrite the rest as you like, paste a screenshot under
+"Evidence" (`:attach`, or Ctrl-V), and add headings of your own. A severity that
+you changed is not changed back.
+
+**Collect again after each run.** A host that `harden`, `patches` or `nmap` now
+finds in order is marked fixed there, with the day; one that has the problem
+again is open again. `ir` and `drift` say what they saw and not how bad it is, so
+those findings are not rated until you rate them, and a line you tick in the
+host's note is gone from the finding. A scanner that no longer reports something
+proves nothing (it may not have looked), so what a scanner found stays open until
+you say `cnotes finding fixed F-003 web01`; a newer scan that sees it again opens
+it.
+
+`rate` takes `critical`, `high`, `medium`, `low`, `info` or a CVSS vector, 3.0,
+3.1 or 4.0, and works out the score. `cnotes cvss VECTOR` says what a vector
+means, and `cnotes cvss` alone what there is to choose from. `at` adds a place,
+`accept` and `false` close a finding, on one host or on all, with the reason you
+must give. What you accepted is open again on a host found later, since nobody
+accepted it there; a false positive stays one. `merge F-007 F-003` makes one of
+two that two tools reported. On a finding's note in cnotes you can leave its number out:
+`:finding fixed web01`, `:finding rate high`.
+
+`cnotes findings HOST` lists one host's, `--all` the closed ones too, and
+`--json`, `--csv` and `--xlsx FILE` give a row or an entry for each place, for a
+spreadsheet or another reporting tool.
+
+`cnotes finding report` writes the note `report`: how many of each severity, the
+scope from `scope.md`, every open and accepted finding in full, what has been
+fixed since, the hosts with their open ports, and each evidence file with its
+SHA-256. Run it again and those parts are made anew, while "In short", "How it
+was done" and anything else you write around them stays. `--html FILE` makes one
+page of it with its pictures inside, to send or to print as a PDF; `--docx FILE`
+makes a Word document, with pandoc.
+
+What to know before you send it:
+
+- **Read it first.** cnotes names the lines that look as if they held a password,
+  a key or a token, but it only knows the usual forms.
+- **The loot store is never read for it.** Where a scanner's own words may hold a
+  password (a default login, an SNMP community), the finding says that the
+  scanner's file has it, and does not copy it.
+- **The severities of `harden` are cnotes's own judgement,** for a machine nobody
+  knows anything else about. Rate them for yours.
+- **A finding from nmap's service list** says what answers on the port. Whether it
+  asks for a password is for you to try.
+
 ### Snapshots of any command
 
 ```markdown
@@ -2324,6 +2396,8 @@ what you expected, and what happened.
 | `cnotes baseline HOST` | a machine's state while it is good; `cnotes drift` says what changed since |
 | `cnotes harden HOST` | is it set up as it should be, and how to fix what is not |
 | `cnotes patches` | which security updates wait, per host and for all in one table; `cnotes patches CVE-2026-1234`: who waits for that one |
+| `cnotes finding collect` | a note for each thing the tools found; `cnotes findings` lists them, `cnotes finding report --html FILE` is the report |
+| `cnotes cvss VECTOR` | a CVSS vector's score, and what it says in words |
 | `cnotes engagement new NAME` | a vault for one job, with an activity log; `cnotes loot` keeps credentials encrypted |
 | `cnotes import nuclei FILE` | other tools' output (masscan, naabu, nuclei, httpx, ffuf, testssl, Nessus, Burp, nikto) into host notes |
 | `:nmap [PROFILE] TARGET` | nmap, its files kept in `evidence/nmap/`, each host into its note with what changed; `--bg`, `:jobs` |

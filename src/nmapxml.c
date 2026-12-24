@@ -1,12 +1,11 @@
 /*
- * nmap's XML, read with a small tag reader of our own (no libxml: cnotes
- * links nothing). nmap writes a narrow, regular XML: every fact we keep is
- * an attribute, apart from <cpe> text, so the reader only needs tags,
- * attributes, the five entities and numeric references, and to skip
- * comments, <?...?>, <!DOCTYPE> and <hosthint> blocks.
+ * nmap's XML, read with xml.h's small tag reader. nmap writes a narrow,
+ * regular XML: every fact we keep is an attribute, apart from <cpe> text.
+ * <hosthint> blocks are passed over.
  */
 #define _XOPEN_SOURCE 700
 #include "nmapxml.h"
+#include "xml.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,209 +15,6 @@
 static char *dup0(const char *s)
 {
     return xstrdup(s ? s : "");
-}
-
-/* --- text ----------------------------------------------------------- */
-
-static void put_utf8(Buf *b, unsigned cp)
-{
-    char u[4];
-    size_t n;
-    if (cp < 0x80) {
-        u[0] = (char)cp;
-        n = 1;
-    } else if (cp < 0x800) {
-        u[0] = (char)(0xC0 | cp >> 6);
-        u[1] = (char)(0x80 | (cp & 0x3F));
-        n = 2;
-    } else if (cp < 0x10000) {
-        u[0] = (char)(0xE0 | cp >> 12);
-        u[1] = (char)(0x80 | (cp >> 6 & 0x3F));
-        u[2] = (char)(0x80 | (cp & 0x3F));
-        n = 3;
-    } else {
-        u[0] = (char)(0xF0 | cp >> 18);
-        u[1] = (char)(0x80 | (cp >> 12 & 0x3F));
-        u[2] = (char)(0x80 | (cp >> 6 & 0x3F));
-        u[3] = (char)(0x80 | (cp & 0x3F));
-        n = 4;
-    }
-    buf_add(b, u, n);
-}
-
-/* XML text (s..e) with its entities decoded. Control characters other than
- * newline and tab are dropped: what a scanned host sent must not reach the
- * terminal as escape sequences. Caller frees. */
-static char *xml_text(const char *s, const char *e)
-{
-    Buf b = {0};
-    buf_add(&b, "", 0);
-    while (s < e) {
-        unsigned char c = (unsigned char)*s;
-        if (c == '&') {
-            const char *semi = memchr(s, ';', (size_t)(e - s) < 12 ? (size_t)(e - s) : 12);
-            if (semi) {
-                size_t n = (size_t)(semi - s - 1);
-                const char *name = s + 1;
-                unsigned cp = 0;
-                int ok = 1;
-                if (n == 2 && !memcmp(name, "lt", 2))
-                    cp = '<';
-                else if (n == 2 && !memcmp(name, "gt", 2))
-                    cp = '>';
-                else if (n == 3 && !memcmp(name, "amp", 3))
-                    cp = '&';
-                else if (n == 4 && !memcmp(name, "quot", 4))
-                    cp = '"';
-                else if (n == 4 && !memcmp(name, "apos", 4))
-                    cp = '\'';
-                else if (n >= 2 && name[0] == '#') {
-                    char num[12];
-                    snprintf(num, sizeof num, "%.*s", (int)n - 1, name + 1);
-                    char *end = NULL;
-                    unsigned long v = (num[0] == 'x' || num[0] == 'X') ? strtoul(num + 1, &end, 16)
-                                                                       : strtoul(num, &end, 10);
-                    ok = end && !*end && end != num && v > 0 && v <= 0x10FFFF &&
-                         !(v >= 0xD800 && v <= 0xDFFF);
-                    cp = (unsigned)v;
-                } else {
-                    ok = 0;
-                }
-                if (ok) {
-                    if (cp >= 0x20 || cp == '\n' || cp == '\t')
-                        if (cp != 0x7F)
-                            put_utf8(&b, cp);
-                    s = semi + 1;
-                    continue;
-                }
-            }
-        }
-        if (c >= 0x20 || c == '\n' || c == '\t' || c >= 0x80) {
-            if (c != 0x7F)
-                buf_add(&b, s, 1);
-        }
-        s++;
-    }
-    return buf_take(&b);
-}
-
-/* --- tags ------------------------------------------------------------ */
-
-typedef struct {
-    const char *name;       /* the tag's name, nlen bytes */
-    size_t nlen;
-    const char *attrs, *aend;
-    int close, self;        /* </x>, <x/> */
-    const char *after;      /* just past '>' */
-} Tag;
-
-/* The next tag at or after p, or 0 at the end. Comments, <?...?> and
- * <!...> are passed over. */
-static int next_tag(const char *p, const char *end, Tag *t)
-{
-    for (;;) {
-        const char *lt = memchr(p, '<', (size_t)(end - p));
-        if (!lt || lt + 1 >= end)
-            return 0;
-        if (lt + 3 < end && !memcmp(lt, "<!--", 4)) {
-            const char *c = NULL;
-            for (const char *q = lt + 4; q + 2 < end; q++)
-                if (q[0] == '-' && q[1] == '-' && q[2] == '>') {
-                    c = q + 3;
-                    break;
-                }
-            if (!c)
-                return 0;
-            p = c;
-            continue;
-        }
-        if (lt[1] == '?' || lt[1] == '!') {
-            const char *gt = memchr(lt, '>', (size_t)(end - lt));
-            if (!gt)
-                return 0;
-            p = gt + 1;
-            continue;
-        }
-        const char *q = lt + 1;
-        t->close = 0;
-        if (*q == '/') {
-            t->close = 1;
-            q++;
-        }
-        t->name = q;
-        while (q < end && *q != ' ' && *q != '\t' && *q != '\n' && *q != '\r' && *q != '>' &&
-               *q != '/')
-            q++;
-        t->nlen = (size_t)(q - t->name);
-        t->attrs = q;
-        char quote = 0;
-        while (q < end && (quote || *q != '>')) {
-            if (quote && *q == quote)
-                quote = 0;
-            else if (!quote && (*q == '"' || *q == '\''))
-                quote = *q;
-            q++;
-        }
-        if (q >= end)
-            return 0;               /* cut off mid-tag */
-        t->aend = q;
-        t->self = q > t->attrs && q[-1] == '/';
-        if (t->self)
-            t->aend = q - 1;
-        t->after = q + 1;
-        return 1;
-    }
-}
-
-static int is(const Tag *t, const char *name)
-{
-    return t->nlen == strlen(name) && !memcmp(t->name, name, t->nlen);
-}
-
-/* Attribute `key`'s decoded value, or NULL. Caller frees. */
-static char *attr(const Tag *t, const char *key)
-{
-    size_t kl = strlen(key);
-    for (const char *q = t->attrs; q + kl + 2 <= t->aend; q++) {
-        if (memcmp(q, key, kl) != 0)
-            continue;
-        if (q > t->attrs && q[-1] != ' ' && q[-1] != '\t' && q[-1] != '\n' && q[-1] != '\r')
-            continue;
-        const char *v = q + kl;
-        while (v < t->aend && (*v == ' ' || *v == '\t'))
-            v++;
-        if (v >= t->aend || *v != '=')
-            continue;
-        v++;
-        while (v < t->aend && (*v == ' ' || *v == '\t'))
-            v++;
-        if (v >= t->aend || (*v != '"' && *v != '\''))
-            continue;
-        char quote = *v++;
-        const char *ve = memchr(v, quote, (size_t)(t->aend - v));
-        if (!ve)
-            return NULL;
-        return xml_text(v, ve);
-    }
-    return NULL;
-}
-
-static void attr_into(const Tag *t, const char *key, char *out, size_t n)
-{
-    char *v = attr(t, key);
-    snprintf(out, n, "%s", v ? v : "");
-    free(v);
-}
-
-static long attr_long(const Tag *t, const char *key, long def)
-{
-    char *v = attr(t, key);
-    char *end = NULL;
-    long n = v && *v ? strtol(v, &end, 10) : def;
-    if (v && (!end || *end))
-        n = def;
-    free(v);
-    return n;
 }
 
 /* --- building --------------------------------------------------------- */
@@ -363,39 +159,39 @@ int nm_parse(const char *text, size_t n, NmRun *out, char *err, size_t en)
     memset(out, 0, sizeof *out);
     out->up = out->down = out->total = -1;
     const char *p = text, *end = text + n;
-    Tag t;
+    XmlTag t;
     int seen_run = 0;
     int in_hint = 0, in_host = 0, in_port = 0, in_hostscript = 0, in_pre = 0, in_post = 0,
         in_service = 0, in_os = 0;
     NmHost *h = NULL;
     size_t port_i = 0;
     char ex_count[24] = "", ex_state[40] = "", ex_reason[200] = "", ex_proto[12] = "";
-    while (next_tag(p, end, &t)) {
+    while (xml_next(p, end, &t)) {
         p = t.after;
         if (in_hint) {                      /* nmap 7.9x: a host before its scan */
-            if (t.close && is(&t, "hosthint"))
+            if (t.close && xml_is(&t, "hosthint"))
                 in_hint = 0;
             continue;
         }
         if (t.close) {
-            if (is(&t, "nmaprun"))
+            if (xml_is(&t, "nmaprun"))
                 out->complete = 1;
-            else if (is(&t, "host")) {
+            else if (xml_is(&t, "host")) {
                 in_host = in_port = in_hostscript = 0;
                 h = NULL;
-            } else if (is(&t, "port"))
+            } else if (xml_is(&t, "port"))
                 in_port = 0;
-            else if (is(&t, "hostscript"))
+            else if (xml_is(&t, "hostscript"))
                 in_hostscript = 0;
-            else if (is(&t, "prescript"))
+            else if (xml_is(&t, "prescript"))
                 in_pre = 0;
-            else if (is(&t, "postscript"))
+            else if (xml_is(&t, "postscript"))
                 in_post = 0;
-            else if (is(&t, "service"))
+            else if (xml_is(&t, "service"))
                 in_service = 0;
-            else if (is(&t, "os"))
+            else if (xml_is(&t, "os"))
                 in_os = 0;
-            else if (is(&t, "extraports") && h && ex_count[0]) {
+            else if (xml_is(&t, "extraports") && h && ex_count[0]) {
                 char line[400];
                 snprintf(line, sizeof line, "%s %s%s%s ports%s%s%s", ex_count, ex_state,
                          ex_proto[0] ? " " : "", ex_proto, ex_reason[0] ? " (" : "", ex_reason,
@@ -405,46 +201,46 @@ int nm_parse(const char *text, size_t n, NmRun *out, char *err, size_t en)
             }
             continue;
         }
-        if (is(&t, "nmaprun")) {
+        if (xml_is(&t, "nmaprun")) {
             if (seen_run)
                 continue;                   /* (a resumed run's second header) */
             seen_run = 1;
-            out->args = attr(&t, "args");
-            out->version = attr(&t, "version");
-            out->startstr = attr(&t, "startstr");
-            out->start = attr_long(&t, "start", 0);
+            out->args = xml_attr(&t, "args");
+            out->version = xml_attr(&t, "version");
+            out->startstr = xml_attr(&t, "startstr");
+            out->start = xml_attr_long(&t, "start", 0);
             continue;
         }
         if (!seen_run)
             continue;
-        if (is(&t, "hosthint")) {
+        if (xml_is(&t, "hosthint")) {
             in_hint = !t.self;
-        } else if (is(&t, "scaninfo")) {
+        } else if (xml_is(&t, "scaninfo")) {
             char proto[12];
-            attr_into(&t, "protocol", proto, sizeof proto);
+            xml_attr_into(&t, "protocol", proto, sizeof proto);
             int k = proto_index(proto);
             if (k >= 0)
-                replace(&out->scanned[k], attr(&t, "services"));
-        } else if (is(&t, "finished")) {
-            out->end = attr_long(&t, "time", 0);
-            out->summary = attr(&t, "summary");
-            out->exit = attr(&t, "exit");
-        } else if (is(&t, "hosts") && !in_host) {
-            out->up = (int)attr_long(&t, "up", -1);
-            out->down = (int)attr_long(&t, "down", -1);
-            out->total = (int)attr_long(&t, "total", -1);
-        } else if (is(&t, "prescript")) {
+                replace(&out->scanned[k], xml_attr(&t, "services"));
+        } else if (xml_is(&t, "finished")) {
+            out->end = xml_attr_long(&t, "time", 0);
+            out->summary = xml_attr(&t, "summary");
+            out->exit = xml_attr(&t, "exit");
+        } else if (xml_is(&t, "hosts") && !in_host) {
+            out->up = (int)xml_attr_long(&t, "up", -1);
+            out->down = (int)xml_attr_long(&t, "down", -1);
+            out->total = (int)xml_attr_long(&t, "total", -1);
+        } else if (xml_is(&t, "prescript")) {
             in_pre = !t.self;
-        } else if (is(&t, "postscript")) {
+        } else if (xml_is(&t, "postscript")) {
             in_post = !t.self;
-        } else if (is(&t, "host")) {
+        } else if (xml_is(&t, "host")) {
             h = host_new(out);
-            h->start = attr_long(&t, "starttime", 0);
-            h->end = attr_long(&t, "endtime", 0);
+            h->start = xml_attr_long(&t, "starttime", 0);
+            h->end = xml_attr_long(&t, "endtime", 0);
             in_host = !t.self;
             in_port = in_hostscript = in_os = 0;
-        } else if (is(&t, "script")) {
-            char *id = attr(&t, "id"), *o = attr(&t, "output");
+        } else if (xml_is(&t, "script")) {
+            char *id = xml_attr(&t, "id"), *o = xml_attr(&t, "output");
             if (in_host && h && in_port && port_i < h->nports)
                 scripts_add(&h->ports[port_i].scripts, id, o);
             else if (in_host && h && in_hostscript)
@@ -459,24 +255,24 @@ int nm_parse(const char *text, size_t n, NmRun *out, char *err, size_t en)
             }
         } else if (!in_host || !h) {
             continue;
-        } else if (is(&t, "status")) {
-            replace(&h->state, attr(&t, "state"));
-            replace(&h->reason, attr(&t, "reason"));
-        } else if (is(&t, "address")) {
+        } else if (xml_is(&t, "status")) {
+            replace(&h->state, xml_attr(&t, "state"));
+            replace(&h->reason, xml_attr(&t, "reason"));
+        } else if (xml_is(&t, "address")) {
             char type[12], a[64];
-            attr_into(&t, "addrtype", type, sizeof type);
-            attr_into(&t, "addr", a, sizeof a);
+            xml_attr_into(&t, "addrtype", type, sizeof type);
+            xml_attr_into(&t, "addr", a, sizeof a);
             if (!strcmp(type, "mac")) {
                 snprintf(h->mac, sizeof h->mac, "%.39s", a);
-                replace(&h->vendor, attr(&t, "vendor"));
+                replace(&h->vendor, xml_attr(&t, "vendor"));
             } else if (!strcmp(type, "ipv6")) {
                 if (!h->ipv6[0])
                     snprintf(h->ipv6, sizeof h->ipv6, "%s", a);
             } else if (!h->ipv4[0]) {
                 snprintf(h->ipv4, sizeof h->ipv4, "%s", a);
             }
-        } else if (is(&t, "hostname")) {
-            char *nm = attr(&t, "name"), *ty = attr(&t, "type");
+        } else if (xml_is(&t, "hostname")) {
+            char *nm = xml_attr(&t, "name"), *ty = xml_attr(&t, "type");
             if (nm && *nm && !sv_has_i(&h->names, nm)) {
                 sv_push(&h->names, nm);
                 sv_push(&h->name_types, ty ? ty : xstrdup(""));
@@ -484,9 +280,9 @@ int nm_parse(const char *text, size_t n, NmRun *out, char *err, size_t en)
                 free(nm);
                 free(ty);
             }
-        } else if (is(&t, "extraports")) {
-            attr_into(&t, "count", ex_count, sizeof ex_count);
-            attr_into(&t, "state", ex_state, sizeof ex_state);
+        } else if (xml_is(&t, "extraports")) {
+            xml_attr_into(&t, "count", ex_count, sizeof ex_count);
+            xml_attr_into(&t, "state", ex_state, sizeof ex_state);
             ex_reason[0] = ex_proto[0] = '\0';
             if (t.self && ex_count[0]) {
                 char line[200];
@@ -494,38 +290,38 @@ int nm_parse(const char *text, size_t n, NmRun *out, char *err, size_t en)
                 sv_push(&h->extraports, xstrdup(line));
                 ex_count[0] = '\0';
             }
-        } else if (is(&t, "extrareasons")) {
+        } else if (xml_is(&t, "extrareasons")) {
             char r[80], c[24];
-            attr_into(&t, "reason", r, sizeof r);
-            attr_into(&t, "count", c, sizeof c);
+            xml_attr_into(&t, "reason", r, sizeof r);
+            xml_attr_into(&t, "count", c, sizeof c);
             if (!ex_proto[0])
-                attr_into(&t, "proto", ex_proto, sizeof ex_proto);
+                xml_attr_into(&t, "proto", ex_proto, sizeof ex_proto);
             size_t l = strlen(ex_reason);
             if (r[0] && l + strlen(r) + 20 < sizeof ex_reason)
                 snprintf(ex_reason + l, sizeof ex_reason - l, "%s%s%s%s", l ? ", " : "", r,
                          strcmp(c, ex_count) && c[0] ? " " : "", strcmp(c, ex_count) ? c : "");
-        } else if (is(&t, "port")) {
+        } else if (xml_is(&t, "port")) {
             NmPort *pt = port_new(h);
             port_i = h->nports - 1;
-            attr_into(&t, "protocol", pt->proto, sizeof pt->proto);
-            pt->portid = (int)attr_long(&t, "portid", 0);
+            xml_attr_into(&t, "protocol", pt->proto, sizeof pt->proto);
+            pt->portid = (int)xml_attr_long(&t, "portid", 0);
             in_port = !t.self;
-        } else if (in_port && port_i < h->nports && is(&t, "state")) {
+        } else if (in_port && port_i < h->nports && xml_is(&t, "state")) {
             NmPort *pt = &h->ports[port_i];
-            replace(&pt->state, attr(&t, "state"));
-            replace(&pt->reason, attr(&t, "reason"));
-            pt->ttl = (int)attr_long(&t, "reason_ttl", -1);
-        } else if (in_port && port_i < h->nports && is(&t, "service")) {
+            replace(&pt->state, xml_attr(&t, "state"));
+            replace(&pt->reason, xml_attr(&t, "reason"));
+            pt->ttl = (int)xml_attr_long(&t, "reason_ttl", -1);
+        } else if (in_port && port_i < h->nports && xml_is(&t, "service")) {
             NmPort *pt = &h->ports[port_i];
-            replace(&pt->name, attr(&t, "name"));
-            replace(&pt->product, attr(&t, "product"));
-            replace(&pt->version, attr(&t, "version"));
-            replace(&pt->extrainfo, attr(&t, "extrainfo"));
-            replace(&pt->tunnel, attr(&t, "tunnel"));
-            replace(&pt->method, attr(&t, "method"));
-            pt->conf = (int)attr_long(&t, "conf", -1);
+            replace(&pt->name, xml_attr(&t, "name"));
+            replace(&pt->product, xml_attr(&t, "product"));
+            replace(&pt->version, xml_attr(&t, "version"));
+            replace(&pt->extrainfo, xml_attr(&t, "extrainfo"));
+            replace(&pt->tunnel, xml_attr(&t, "tunnel"));
+            replace(&pt->method, xml_attr(&t, "method"));
+            pt->conf = (int)xml_attr_long(&t, "conf", -1);
             in_service = !t.self;
-        } else if (is(&t, "cpe") && !t.self) {
+        } else if (xml_is(&t, "cpe") && !t.self) {
             const char *lt = memchr(p, '<', (size_t)(end - p));
             if (lt && in_service && in_port && port_i < h->nports) {
                 char *c = xml_text(p, lt);
@@ -534,13 +330,13 @@ int nm_parse(const char *text, size_t n, NmRun *out, char *err, size_t en)
                 else
                     free(c);
             }
-        } else if (is(&t, "hostscript")) {
+        } else if (xml_is(&t, "hostscript")) {
             in_hostscript = !t.self;
-        } else if (is(&t, "os")) {
+        } else if (xml_is(&t, "os")) {
             in_os = !t.self;
-        } else if (in_os && is(&t, "osmatch")) {
+        } else if (in_os && xml_is(&t, "osmatch")) {
             if (h->os.len < 5) {
-                char *nm = attr(&t, "name"), *acc = attr(&t, "accuracy");
+                char *nm = xml_attr(&t, "name"), *acc = xml_attr(&t, "accuracy");
                 char line[300];
                 snprintf(line, sizeof line, "%s%s%s%s", nm ? nm : "", acc && *acc ? " (" : "",
                          acc ? acc : "", acc && *acc ? "%)" : "");
@@ -548,17 +344,17 @@ int nm_parse(const char *text, size_t n, NmRun *out, char *err, size_t en)
                 free(nm);
                 free(acc);
             }
-        } else if (is(&t, "uptime")) {
-            h->uptime = attr_long(&t, "seconds", -1);
-            replace(&h->lastboot, attr(&t, "lastboot"));
-        } else if (is(&t, "distance")) {
-            h->distance = (int)attr_long(&t, "value", -1);
-        } else if (is(&t, "hop")) {
+        } else if (xml_is(&t, "uptime")) {
+            h->uptime = xml_attr_long(&t, "seconds", -1);
+            replace(&h->lastboot, xml_attr(&t, "lastboot"));
+        } else if (xml_is(&t, "distance")) {
+            h->distance = (int)xml_attr_long(&t, "value", -1);
+        } else if (xml_is(&t, "hop")) {
             char ttl[12], ip[64], rtt[24], hn[200], line[400];
-            attr_into(&t, "ttl", ttl, sizeof ttl);
-            attr_into(&t, "ipaddr", ip, sizeof ip);
-            attr_into(&t, "rtt", rtt, sizeof rtt);
-            attr_into(&t, "host", hn, sizeof hn);
+            xml_attr_into(&t, "ttl", ttl, sizeof ttl);
+            xml_attr_into(&t, "ipaddr", ip, sizeof ip);
+            xml_attr_into(&t, "rtt", rtt, sizeof rtt);
+            xml_attr_into(&t, "host", hn, sizeof hn);
             snprintf(line, sizeof line, "%s %s%s%s%s%s", ttl, ip, rtt[0] ? " " : "", rtt,
                      rtt[0] ? "ms" : "", "");
             if (hn[0]) {

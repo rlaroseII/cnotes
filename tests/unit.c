@@ -15,6 +15,11 @@
 #include "attach.h"
 #include "nettools.h"
 #include "nmapxml.h"
+#include "cvss.h"
+#include "findings.h"
+#include "findtools.h"
+#include "meta.h"
+#include "xml.h"
 #include "evidence.h"
 #include "ir.h"
 #include "baseline.h"
@@ -3248,6 +3253,9 @@ static void test_publish(void)
         { "```sh\nunclosed", "<pre><code class=\"language-sh\">unclosed\n</code></pre>" },
         { "``` x\" onmouseover=\"y\n```", "class=\"language-x&quot;\"" },
         { "a\x01" "b\rc", "<p>abc</p>" },
+        { "| a |\n|---|\n| [[Known\\|see]] |", "<td><a class=\"internal\" href=\"Known.html\">see</a></td>" },
+        { "a\n\n<!-- cnotes:x -->\n<!-- two\nlines -->\nb", "<p>a</p>\n<p>b</p>" },
+        { "<!-- no end", "&lt;!-- no end" },
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         char *h = pub_html(cases[i][0]);
@@ -5009,6 +5017,215 @@ static void test_patches(void)
     buf_free(&t);
 }
 
+/* ------------------------------------------------------- cvss, xml, findings */
+
+static void test_cvss(void)
+{
+    /* (scores by FIRST's own calculator and Red Hat's library) */
+    static const struct { const char *v; int base, score; } T[] = {
+        { "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H", 100, 100 },
+        { "CVSS:3.1/AV:L/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N", 18, 18 },
+        { "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N", 0, 0 },
+        { "CVSS:3.0/AV:N/AC:H/PR:L/UI:N/S:C/C:H/I:L/A:L/MS:U/MC:L", 77, 50 },
+        { "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:C/C:H/I:H/A:H/CR:H/IR:H/AR:H/MC:H/MI:H", 85, 86 },
+        { "CVSS:3.0/AV:A/AC:H/PR:L/UI:N/S:C/C:H/I:H/A:N/CR:H/IR:H/MAV:N/E:H/RL:U/RC:R", 77, 82 },
+        { "CVSS:3.1/AV:P/AC:H/PR:H/UI:R/S:C/C:L/I:L/A:L/E:U/RL:O/RC:U", 43, 35 },
+        { "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H", 100, 100 },
+        { "CVSS:4.0/AV:P/AC:H/AT:P/PR:H/UI:A/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N", 10, 10 },
+        { "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N", 0, 0 },
+        { "CVSS:4.0/AV:L/AC:L/AT:P/PR:L/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N/E:P", 64, 64 },
+        { "CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:P/VC:L/VI:H/VA:L/SC:L/SI:L/SA:N/MSI:S/CR:L/IR:M", 86, 86 },
+        { "CVSS:4.0/AV:A/AC:H/AT:N/PR:N/UI:P/VC:H/VI:L/VA:N/SC:H/SI:N/SA:N/E:U/U:Red", 37, 37 },
+    };
+    CvssScore s;
+    char err[200];
+    for (size_t i = 0; i < sizeof T / sizeof T[0]; i++) {
+        int rc = cvss_score(T[i].v, &s, err, sizeof err);
+        CHECK(rc == 0 && s.base == T[i].base && s.score == T[i].score, "%s: %d %d", T[i].v, s.base, s.score);
+    }
+    CHECK(cvss_score("av:n/ac:l/pr:n/ui:n/s:u/c:h/i:h/a:h", &s, err, sizeof err) == 0 && s.version == 31 && s.score == 98,
+          "a vector without its version, in small letters");
+    CHECK(cvss_score("AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N", &s, err, sizeof err) == 0 && s.version == 40,
+          "  4.0 by its own metrics");
+    static const char *const BAD[] = { "", "CVSS:3.1", "CVSS:3.1/", "CVSS:2.0/AV:N", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H",
+        "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/A:H", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:HH", "AV", "AV:", "/", ":",
+        "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:R/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:POC" };
+    for (size_t i = 0; i < sizeof BAD / sizeof BAD[0]; i++) {
+        err[0] = '\0';
+        CHECK(cvss_score(BAD[i], &s, err, sizeof err) == -1 && err[0], "not a vector: '%s'", BAD[i]);
+    }
+    CHECK(!strcmp(cvss_severity(90), "critical") && !strcmp(cvss_severity(89), "high") && !strcmp(cvss_severity(69), "medium") &&
+          !strcmp(cvss_severity(39), "low") && !strcmp(cvss_severity(0), "none"), "the severities' edges");
+    CHECK(cvss_value("AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "PR") == 'N' && !cvss_value("AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "MPR"),
+          "a metric's value");
+}
+
+static void test_xml(void)
+{
+    const char *x = "<?xml version='1.0'?><!-- <a> --><!DOCTYPE q [ <!ELEMENT a> ]><r><![CDATA[<b n=\"no\">]]>"
+                    "<a n=\"it's &lt;1&gt; &quot;x&quot;\" m='say \"y\"'/><p>one <b>two</b> &amp;<![CDATA[ <c> & \x1b[31m]]></p ><q>cut";
+    const char *end = x + strlen(x);
+    XmlTag t;
+    int n = 0;
+    for (const char *p = x; xml_next(p, end, &t); p = t.after)
+        if (xml_is(&t, "a")) {
+            char *v = xml_attr(&t, "n"), *m = xml_attr(&t, "m"), *no = xml_attr(&t, "o");
+            CHECK(v && !strcmp(v, "it's <1> \"x\"") && m && !strcmp(m, "say \"y\"") && !no && t.self, "attributes: %s", v ? v : "");
+            free(v);
+            free(m);
+            n++;
+        } else if (xml_is(&t, "p") && !t.close) {
+            const char *after;
+            char *b = xml_body(t.after, end, "p", &after);
+            CHECK(!strcmp(b, "one two & <c> & [31m") && !strncmp(after, "<q>", 3), "a body: '%s'", b);
+            free(b);
+        } else if (xml_is(&t, "b") && !t.close) {
+            n += 10;                        /* the one in <p>, not the one in CDATA */
+        } else if (xml_is(&t, "q")) {
+            char *b = xml_body(t.after, end, "q", NULL);
+            CHECK(!strcmp(b, "cut"), "a body cut short: '%s'", b);
+            free(b);
+        }
+    CHECK(n == 11, "the tags there are (%d)", n);
+}
+
+static void note_of(Note *n, const char *rel, const char *text)
+{
+    memset(n, 0, sizeof *n);
+    n->rel = xstrdup(rel);
+    const char *slash = strrchr(rel, '/');
+    n->title = xstrdup(slash ? slash + 1 : rel);
+    n->text = xstrdup(text);
+    meta_parse(n);
+}
+
+static void note_done(Note *n)
+{
+    free(n->rel);
+    free(n->title);
+    free(n->text);
+    sv_free(&n->tags);
+    sv_free(&n->aliases);
+    props_free(&n->props);
+}
+
+#define SAYS(call, want, what) do { char *got_ = call; \
+        CHECK(!strcmp(got_, want), "%s: '%s'", what, got_); free(got_); } while (0)
+
+static void test_findings(void)
+{
+    CHECK(fd_natural("10.0.0.9", "10.0.0.10") < 0 && fd_natural("web2", "Web10") < 0 && fd_natural("a", "A") == 0 &&
+          fd_natural("web01", "web1") == 0 && fd_natural("web1", "web1a") < 0, "natural order");
+    CHECK(fd_number("F-012") == 12 && fd_number("f-3") == 3 && fd_number("7") == 7 && fd_number("F-") == -1 && fd_number("F-1 x") == -1 &&
+          fd_number("web01") == -1, "a finding's number");
+    CHECK(fd_level_parse("HIGH") == FD_HIGH && fd_level_parse("important") == FD_HIGH && fd_level_parse("not rated") == FD_UNRATED &&
+          fd_level_parse("False positive") == -1 && fd_level_parse("") == -1, "severities");
+    SAYS(fd_file_name("F-001", "a/b: \"c\" <d> [[e]] #f | 100%"), "F-001 a b c d e f 100", "a file's name");
+    SAYS(fd_file_name("F-002", "../.."), "F-002", "  with nothing left but its number");
+    SAYS(fd_words("# a\n\n\n- [ ] b\n`c` **d** _e_ <f> < 3 #g\n  1. h\n> i\n<!-- cnotes:where -->\n[[j]] ![k](l)"),
+         "\\# a\n\n- \\[ ] b\n\\`c\\` \\**d\\** _e_ \\<f> < 3 \\#g\n1. h\n\\> i\n\\<! -- cnotes:where -->\n\\[\\[j]] !\\[k](l)", "words only");
+    SAYS(fd_words_line("  a\r\n\tb\x1b[1m  c ", 100), "a b \\[1m c", "one line");
+    SAYS(fd_words_line("caf\xc3\xa9s and more", 7), "caf...", "  cut between characters");
+    SAYS(fd_code("a`b", 10), "`a'b`", "code");
+    SAYS(fd_key("nuclei", "a b,c]:#/\xc3\xa9"), "nuclei/a-b-c----\xc3\xa9", "a key");
+
+    int words = 0;
+    for (int k = 0; HD_CHECKS[k].id; k++) {
+        const char *t = NULL, *a = NULL;
+        int has = fd_harden_words(HD_CHECKS[k].id, &t, &a);
+        CHECK(has && t[0] && a[0], "harden's %s has words for a report", HD_CHECKS[k].id);
+        words += has;
+    }
+    CHECK(words >= 20, "all of them (%d)", words);
+
+    /* a note made, read, and met by the next collection */
+    FdFounds fs = {0};
+    FdFound *f = fd_found(&fs, "t/x", "A <b> | title", FD_HIGH, "a tool");
+    CHECK(fd_found(&fs, "t/x", "again", FD_LOW, "b") == f && fs.len == 1, "one for each key");
+    f->about = xstrdup("Why.");
+    FdPlace *x = fd_place(&f->places, "web10", "443/tcp", FD_OPEN, "2026-01-02 03:04", "a | b");
+    x->fix = xstrdup("do `this`");
+    x = fd_place(&f->places, "web9", "", FD_OPEN, "2026-01-02 03:04", "c");
+    x->link = xstrdup("[[hosts/web9|web9]]");
+    x->fix = xstrdup("do `that`");
+    fd_place(&f->places, "gone", "", FD_FIXED, "2026-01-02 03:04", "");
+    sv_push(&f->refs, xstrdup("CVE-2026-1"));
+    sv_push(&f->files, xstrdup("`evidence/t/a`, SHA-256 `1`"));
+    char *text = fd_note("F-001", f, "2026-01-03 00:00");
+    Note n;
+    note_of(&n, "findings/F-001 A", text);
+    Finding g;
+    fd_read(&n, &g);
+    CHECK(fd_is(&n) && !strcmp(g.id, "F-001") && !strcmp(g.title, "A <b> | title") && g.level == FD_HIGH && g.tool_level == FD_HIGH &&
+          g.state == FD_OPEN && g.score == -1 && g.keys.len == 1 && !strcmp(g.keys.items[0], "t/x") && !strcmp(g.found, "2026-01-03"),
+          "read back: '%s' '%s'", g.title, g.found);
+    CHECK(g.places.len == 2 && !strcmp(g.places.items[0].host, "web9") && !strcmp(g.places.items[0].link, "[[hosts/web9|web9]]") &&
+          !strcmp(g.places.items[1].where, "443/tcp") && !strcmp(g.places.items[1].what, "a | b") &&
+          !strcmp(g.places.items[1].seen, "2026-01-02 03:04"), "  its places, in order (%zu)", g.places.len);
+    CHECK(strstr(text, "- On web9: do `that`\n- On web10: do `this`\n") || strstr(text, "- On web10: do `this`\n- On web9: do `that`\n"),
+          "  what to do on which: %s", text);
+    FdChange ch;
+    char *same = fd_merge(text, &g, f, &ch);
+    CHECK(!strcmp(same, text) && !ch.added && !ch.fixed && !ch.back, "the same again: nothing changes");
+    free(same);
+    f->places.items[1].state = FD_FIXED;    /* web9 */
+    snprintf(f->places.items[1].seen, 20, "2026-01-05 00:00");
+    f->level = FD_CRITICAL;
+    x = fd_place(&f->places, "new", "", FD_OPEN, "2026-01-05 00:00", "");
+    x->fix = xstrdup("do `this`");
+    char *next = fd_merge(text, &g, f, &ch);
+    CHECK(ch.added == 1 && ch.fixed == 1 && strstr(next, "| fixed 2026-01-05 00:00 |") && strstr(next, "| new |  | open |") &&
+          strstr(next, "\nseverity: critical\n") && !strstr(next, "- On new"), "one more, one fixed, rated anew: %s", next);
+    free(next);
+    g.tool_level = -1;                      /* somebody has rated it */
+    next = fd_merge(text, &g, f, &ch);
+    CHECK(strstr(next, "\nseverity: high\n") != NULL, "  not over somebody's own rating");
+    free(next);
+    char *none = fd_set_state(text, &g, "nobody", FD_FIXED, "", "2026-01-06 00:00");
+    CHECK(!none, "a host it is not on");
+    next = fd_set_state(text, &g, NULL, FD_ACCEPTED, "# why\nnot", "2026-01-06 00:00");
+    CHECK(strstr(next, "\nstatus: accepted\n") && strstr(next, "\n## Decided\n\n- 2026-01-06 00:00, accepted: \\# why not\n") &&
+          !strstr(next, "| open |"), "accepted, and why: %s", next);
+    free(next);
+    fd_free(&g);
+    note_done(&n);
+    free(text);
+    fd_founds_free(&fs);
+
+    /* places written by hand, or badly */
+    note_of(&n, "findings/x", "---\nstatus: nonsense\nseverity: CVSS\ncvss: AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H\n---\ntext\n"
+                              "<!-- cnotes:where -->\n| h |\n|---|\n| a\n| [[b/c]] | x | FIXED 2026-01-01 | |\n|\n||||||\n| d | `e` | weird | soon | f | g |\n");
+    fd_read(&n, &g);
+    CHECK(!g.id[0] && !strcmp(g.title, "x") && g.places.len == 3 && g.score == 98 && g.level == FD_CRITICAL && g.state == FD_OPEN,
+          "a note by hand: %zu places, %s", g.places.len, g.title);
+    CHECK(g.places.len == 3 && !strcmp(g.places.items[1].host, "c") && g.places.items[1].state == FD_FIXED &&
+          !strcmp(g.places.items[1].since, "2026-01-01") && !strcmp(g.places.items[2].where, "e") && !g.places.items[2].seen[0], "  each as far as it goes");
+    fd_free(&g);
+    note_done(&n);
+    note_of(&n, "findings/README", "# Findings\n");
+    CHECK(!fd_is(&n), "the folder's README is none");
+    note_done(&n);
+
+    SAYS(fd_section_add("# t\n\n## A\n\n```\n## B\n```\n\n## B\n\n- one\n\n## C\n", "B", "- two"),
+         "# t\n\n## A\n\n```\n## B\n```\n\n## B\n\n- one\n- two\n\n## C\n", "a line under its heading, not one in code");
+    SAYS(fd_section_add("# t\n\n## B\n\n## C\n", "B", "- two"), "# t\n\n## B\n\n- two\n\n## C\n", "  the first there");
+    SAYS(fd_section_add("# t\n", "B", "- two"), "# t\n\n## B\n\n- two\n", "  the heading made");
+
+    Buf b = {0};
+    fd_body("# T\n\n## Empty\n\n<!-- a hint -->\n\n## Full\n\ntext\n\n### Sub\n\n### Sub 2\n\n```\n# not a heading\n\n<!-- kept -->\n```\n\n## Last\n", 0, 2, &b);
+    CHECK(b.s && !strcmp(b.s, "#### Full\n\ntext\n\n##### Sub 2\n\n```\n# not a heading\n\n<!-- kept -->\n```\n"), "a body for the report: %s", b.s ? b.s : "");
+    buf_free(&b);
+
+    SAYS(fd_html_words("<p>a <b>b</b> &amp; c</p><ul><li>one<li>two</ul>x<br/>y &lt;script>"), "a b & c\n\n- one\n- two\n\nx\ny \\<script>", "HTML as words");
+    static const char *const NOT[] = { "nuclei", "nessus", "burp", "nikto", "testssl", "nmap" };
+    for (size_t k = 0; k < 6; k++) {
+        FdFounds none_ = {0};
+        CHECK(fd_scan_known(NOT[k]) && fd_from_scan(NOT[k], "my notes, not a scan\n", 21, "", "", &none_) == -1 && !none_.len, "not a file of %s's", NOT[k]);
+        fd_founds_free(&none_);
+    }
+    CHECK(!fd_scan_known("httpx"), "a tool that finds nothing wrong");
+}
+
 int main(void)
 {
     setenv("TZ", "UTC", 1);
@@ -5047,6 +5264,9 @@ int main(void)
     test_baseline();
     test_harden();
     test_patches();
+    test_cvss();
+    test_xml();
+    test_findings();
     test_certs();
     test_xlsx();
     test_dbs();

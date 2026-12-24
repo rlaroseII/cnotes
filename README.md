@@ -375,6 +375,10 @@ how, as tasks in its note. See
 `cnotes patches` says which security updates each host waits for, with severity
 and CVEs, and shows all hosts in one table. See
 [Security updates](docs/GUIDE.md#security-updates-what-waits-and-where).
+`cnotes finding collect` makes a note of each thing these tools and your
+scanners' files say is wrong, with severity, hosts and fix, and `cnotes finding
+report` one report of them, as a note, a page or a Word file. See
+[Findings](docs/GUIDE.md#findings-and-the-report).
 
 **Spreadsheets and reports:** `--xlsx FILE` writes any list as an Excel
 workbook, built in with no library (a frozen header with filters, dates as
@@ -510,4 +514,5 @@ what cnotes protects against, and how to report a vulnerability.
 
 ## License
 MIT, © 2026 Richard Joseph Larose Jr. You may use, change and share it freely,
-as long as the copyright notice and license stay with it. See `LICENSE`.
+as long as the copyright notice and license stay with it. See `LICENSE`. The CVSS 4.0 score table is FIRST's, under
+BSD-2-Clause: `LICENSE.cvss`.

@@ -134,12 +134,14 @@ static void wikilink(const Ctx *c, const char *in, size_t n, int embed, Buf *out
 {
     const char *bar = memchr(in, '|', n);
     size_t tl = bar ? (size_t)(bar - in) : n;
+    if (bar && tl && in[tl - 1] == '\\')     /* [[note\|words]], as it is in a table */
+        tl--;
     const char *hash = memchr(in, '#', tl);
     size_t nl = hash ? (size_t)(hash - in) : tl;
     char target[1024], href[2048];
     snprintf(target, sizeof target, "%.*s", (int)(nl < 1000 ? nl : 1000), in);
     const char *shown = bar ? bar + 1 : in;
-    size_t sl = bar ? n - tl - 1 : tl;
+    size_t sl = bar ? n - (size_t)(bar - in) - 1 : tl;
     if (!bar && hash && nl == 0) {          /* [[#Heading]]: the heading's words */
         shown = hash + 1;
         sl = tl - 1;
@@ -611,6 +613,15 @@ static void blocks(const Ctx *c, const Line *L, size_t n, Buf *out, int depth)
             continue;
         }
         const char *p = skip_ws(l->s, l->s + l->n), *e = l->s + l->n;
+        if (e - p >= 4 && !strncmp(p, "<!--", 4)) {     /* a comment is not for the reader */
+            size_t j = i;
+            while (j < n && !find_close(L[j].s, L[j].s + L[j].n, "-->", 3))
+                j++;
+            if (j < n) {
+                i = j + 1;
+                continue;
+            }
+        }
         if (p < e && *p == '#') {
             size_t lv = 0;
             while (p + lv < e && p[lv] == '#')

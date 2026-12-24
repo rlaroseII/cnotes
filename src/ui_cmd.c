@@ -13,6 +13,7 @@
  */
 #define _XOPEN_SOURCE 700
 #include "ui_app.h"
+#include "findings.h"
 #include "nettools.h"
 #include "hosts.h"
 
@@ -99,6 +100,9 @@ static const Cmd CMDS[] = {
     { "drift",           C_UI,     0, "what changed on a host since its baseline (on its note: it); --last, --accept" },
     { "harden",          C_UI,     0, "is a host set up as it should be (on its note: it), what to fix and how; --sudo" },
     { "patches",         C_UI,     0, "the security updates a host waits for (on its note: it), or all of them; --sudo" },
+    { "findings",        C_SHOW,   0, "what is wrong, the worst first ([HOST] --all --xlsx FILE)" },
+    { "finding",         C_CHANGE, 0, "collect; new TITLE; report; on a finding's note: fixed, rate high, accept --why TEXT, at HOST" },
+    { "cvss",            C_SHOW,   0, "VECTOR: its score, and what it says in words" },
     { "case",            C_CHANGE, 0, "add TEXT: a line in this incident case's timeline (--at WHEN, UTC)" },
     { "jobs",            C_SHOW,   0, "background scans: progress (log ID, stop ID, clear)" },
     { "ping",            C_UI,     0, "ping a host (on a host's note: it), the answer kept in this note" },
@@ -224,6 +228,29 @@ static void show_output(App *a, const char *title, const char *text)
     a->mode = MODE_HELP;
 }
 
+/* :finding fixed, rate high, at web09... on a finding's note, no finding
+ * named: this one. */
+static void this_finding(App *a, StrVec *w)
+{
+    static const char *const S[] = { "fixed", "open", "accept", "false", "rate", "at", "merge", NULL };
+    const Note *n = current(a);
+    int sub = 0;
+    if (!n || a->trashview || !fd_is(n) || w->len < 2)
+        return;
+    while (S[sub] && strcmp(S[sub], w->items[1]) != 0)
+        sub++;
+    if (!S[sub] || (!strcmp(S[sub], "merge") && w->len != 3))
+        return;
+    if (strcmp(S[sub], "merge") && w->len > 2) {
+        long named = fd_number(w->items[2]) >= 0 ? 0 : vault_resolve(&a->vault, w->items[2]);
+        if (fd_number(w->items[2]) >= 0 || (named >= 0 && fd_is(&a->vault.notes[named])))
+            return;
+    }
+    sv_push(w, NULL);
+    memmove(w->items + 3, w->items + 2, (w->len - 3) * sizeof *w->items);
+    w->items[2] = xstrdup(n->rel);
+}
+
 /* :help, :q, or a command's name followed by its words. Returns 0 to quit. */
 int run_colon(App *a, const char *line)
 {
@@ -274,7 +301,7 @@ int run_colon(App *a, const char *line)
         name = w.items[0];
     }
     for (size_t i = 1; i + 1 < w.len; i++) {    /* --xlsx book.xlsx: kept in the vault */
-        int file = !strcmp(w.items[i], "--xlsx") ||
+        int file = !strcmp(w.items[i], "--xlsx") || !strcmp(w.items[i], "--html") || !strcmp(w.items[i], "--docx") ||
                    (!strcmp(w.items[i], "--template") && !strcmp(name, "inventory")) ||
                    (!strcmp(w.items[i], "--to") && !strcmp(name, "publish"));
         if (!file || w.items[i + 1][0] == '/' || w.items[i + 1][0] == '~')
@@ -286,6 +313,8 @@ int run_colon(App *a, const char *line)
         free(w.items[i + 1]);
         w.items[i + 1] = buf_take(&p);
     }
+    if (c && !strcmp(c->name, "finding"))
+        this_finding(a, &w);
     if (!c && (!strcmp(name, "ssh") || !strcmp(name, "connect") || !strcmp(name, "sftp"))) {
         snprintf(a->msg, sizeof a->msg, "%s: in cnotes, S lists your sessions, C connects, "
                  "F opens sftp (:%s --dry-run HOST shows what it runs)", name, name);
