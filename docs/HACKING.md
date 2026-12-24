@@ -407,9 +407,11 @@ when you add fields on purpose, record them with
 
 The workflow sends COPR the source RPM it built from the tag
 (`copr-cli build`); COPR builds it for every chroot and signs the
-packages with its own key. To try COPR before a release, upload a source
-RPM by hand on the project's page (New build, Upload):
-`rpmbuild -bs packaging/rpm/cnotes.spec` after `make dist` makes one.
+packages with its own key. **To try COPR before a release:** on GitHub,
+Actions, COPR, Run workflow. It builds the branch as it is, as release
+`0.N`, which the release itself then replaces. When a target fails, both
+workflows print which one and the end of its log (`tools/copr_build.py`);
+COPR's own page keeps the whole of it.
 
 **Ubuntu: a Launchpad PPA** (`sudo add-apt-repository ppa:OWNER/cnotes`,
 then `sudo apt install cnotes`).

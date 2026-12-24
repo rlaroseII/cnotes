@@ -1,6 +1,6 @@
 # Maintainer: Richard Joseph Larose Jr. <rlaroseII@users.noreply.github.com>
 pkgname=cnotes
-pkgver=1.2.0
+pkgver=1.3.0
 pkgrel=1
 pkgdesc="Terminal notes for Markdown and Obsidian vaults"
 arch=('x86_64' 'aarch64')
@@ -20,7 +20,13 @@ optdepends=('tmux: saved sessions (ssh, telnet, serial) beside the notes'
             'tigervnc: VNC desktops'
             'sqlite: database notes on SQLite files'
             'pass: host passwords from the pass password manager'
-            'hunspell: cnotes spell')
+            'hunspell: cnotes spell'
+            'nmap: scans kept in the notes'
+            'tcpdump: packet captures'
+            'bind: cnotes net dns'
+            'mtr: cnotes net trace'
+            'age: the loot store of an engagement'
+            'chafa: pictures in the terminal')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
 # make dist prints this release's value; updpkgsums also fills it in
 sha256sums=('SKIP')

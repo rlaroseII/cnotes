@@ -27,7 +27,7 @@
 #include "ui.h"
 #include "vault.h"
 
-#define VERSION "1.2.0"
+#define VERSION "1.3.0"
 
 
 static void usage(FILE *f)

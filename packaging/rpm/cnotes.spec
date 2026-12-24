@@ -1,5 +1,5 @@
 Name:           cnotes
-Version:        1.2.0
+Version:        1.3.0
 Release:        1%{?dist}
 Summary:        Terminal notes for Markdown and Obsidian vaults
 
@@ -27,6 +27,12 @@ Suggests:       sqlite
 Suggests:       pass
 Suggests:       hunspell
 Suggests:       git
+Suggests:       nmap
+Suggests:       tcpdump
+Suggests:       bind-utils
+Suggests:       mtr
+Suggests:       age
+Suggests:       chafa
 
 %description
 cnotes is a terminal (ncurses) note-taking app for folders of Markdown
@@ -39,9 +45,13 @@ beside it in tmux: ssh, telnet, serial consoles, and RDP and VNC desktops,
 with each visit written into the note. For the help desk and the network:
 an inventory with backups and snapshots, a work log and tickets, the
 shift's handoff, change records, spreadsheets and reports, database notes,
-passwords from your password manager, and folders published as websites.
-First-time setup checks what the features need, cnotes tutorial teaches
-the rest in short lessons, and cnotes playground is a vault to try it in.
+passwords from your password manager, packet captures, network checks and
+nmap scans kept in the notes, and folders published as websites. For
+security work: hardening checks, baselines and drift, pending security
+updates, evidence from a host in an incident, and vaults for engagements
+and cases. First-time setup checks what the features need, cnotes tutorial
+teaches the rest in short lessons, and cnotes playground is a vault to try
+it in.
 
 %prep
 %autosetup
@@ -66,6 +76,9 @@ CNOTES_NO_BUILD=1 sh tests/test_core.sh
 %{_datadir}/zsh/site-functions/_%{name}
 
 %changelog
+* Thu Dec 24 2026 Richard Joseph Larose Jr. <rlaroseII@users.noreply.github.com> - 1.3.0-1
+- Release 1.3.0; see CHANGELOG.md
+
 * Thu Dec 10 2026 Richard Joseph Larose Jr. <rlaroseII@users.noreply.github.com> - 1.2.0-1
 - Release 1.2.0; see CHANGELOG.md
 

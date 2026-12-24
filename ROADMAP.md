@@ -12,7 +12,7 @@ and never touches the network on its own.
 
 ## 1.x: what's left
 
-1.0 shipped (v1.0.0 to v1.2.0 are tagged). What makes it something an IT
+1.0 shipped (v1.0.0 to v1.3.0 are tagged). What makes it something an IT
 department can approve, and what is still open:
 
 - [x] Packages (RPM, .deb, Arch, Homebrew), signed release builds,

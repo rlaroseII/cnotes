@@ -4,6 +4,18 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-24
+
+A security and network toolkit beside your notes. For the machines you look
+after: `cnotes harden`, `baseline` and `drift`, `patches`, and `ir` for a
+machine that may be compromised, each reading over ssh and writing what it
+found into the host's note as tasks. For a network: packet captures, ping,
+trace, DNS and port checks, and nmap with every scan kept. For a job:
+engagement and case vaults, an encrypted store for credentials, and
+importers for the usual scanners. Notes gained pictures and attachments, a
+Help window with examples for everything, tasks changed right in the list,
+printing, and `cnotes move`.
+
 ### Added
 - **Security updates that wait.** `cnotes patches HOST` (`:patches` on a
   host's note, `patches here`) asks dnf's advisories or apt's security
@@ -179,17 +191,6 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
 - `make check` runs every test suite, goes on when one fails, and says which
   failed or were skipped (`tests/all.sh`; CI uses it).
 
-### Fixed
-- cnotes compiles on macOS again (it did not since notes made and never saved
-  stopped being kept).
-- `Tab` after `:attach` no longer cuts a long path short, which made it
-  another file's name: it says that it does not fit.
-- `make test` passes for people whose umask is 002, as Ubuntu gives them.
-- A part of a note that cnotes writes again (`import nuclei` and the like)
-  no longer takes what follows it when its closing line was deleted.
-- The notes `cnotes engagement new` makes no longer name a `cnotes finding`
-  command, which does not exist; the man page has `engagement` and `loot`.
-
 ### Changed
 - `cnotes import nmap` counts a host with open ports and no `<status>`
   (masscan's XML) as up.
@@ -253,13 +254,10 @@ All notable changes to cnotes. Versions follow [semantic versioning](https://sem
   endpoint agent or WSL can filter instead of refusing (it failed with
   "probe: refused is closed (3)"); it now uses a port it holds, bound but
   not listening, which the kernel always refuses.
-- CI was red since 1.1.0's later changes: the tutorial's practice vault
-  (src/tutorial_data.c) had not been regenerated from the guide (sync's
-  section and the prompt keys were missing from it), and the tutorial's
-  test went the wrong way after lesson 26 on a computer without openssl.
 - sync on a computer whose host name could not be read called it "this
   computer", and the space cut the name short in the next merge's
   conflict copies; it is "this-computer" now.
+- `make test` passes for people whose umask is 002, as Ubuntu gives them.
 
 ### Documentation
 - The README puts notes first: what cnotes does with your notes, then a
@@ -1262,7 +1260,8 @@ First public release.
 - Case-insensitive matching is ASCII only.
 - Wide characters (CJK, emoji) can misalign wrapping in the preview.
 
-[Unreleased]: https://github.com/rlaroseII/cnotes/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/rlaroseII/cnotes/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/rlaroseII/cnotes/releases/tag/v1.3.0
 [1.2.0]: https://github.com/rlaroseII/cnotes/releases/tag/v1.2.0
 [1.1.0]: https://github.com/rlaroseII/cnotes/releases/tag/v1.1.0
 [1.0.0]: https://github.com/rlaroseII/cnotes/releases/tag/v1.0.0

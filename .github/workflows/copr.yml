@@ -1,0 +1,39 @@
+name: COPR
+
+# Tries the COPR build before a release: Actions, COPR, Run workflow. It
+# sends the source RPM of the chosen branch as release 0.N, so the release
+# itself (1) replaces it. When a target fails, the end of its log is in the
+# job's output. Needs the COPR_CONFIG secret (docs/HACKING.md, Releasing).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LANG: C.UTF-8
+
+jobs:
+  copr:
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    env:
+      COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+      COPR_PROJECT: ${{ vars.COPR_PROJECT || 'cnotes' }}
+    steps:
+      - name: Is COPR set up?
+        run: |
+          [ -n "$COPR_CONFIG" ] || { echo "::error::The COPR_CONFIG secret is not set (docs/HACKING.md, Releasing)"; exit 1; }
+      - run: dnf install -y git make rpm-build python3 copr-cli
+      - uses: actions/checkout@v5
+      - name: Source RPM
+        run: |
+          git config --global --add safe.directory "$PWD"
+          make dist
+          sed -i 's/^Release: .*/Release:        0.${{ github.run_number }}%{?dist}/' packaging/rpm/cnotes.spec
+          rpmbuild -bs --define "_sourcedir $PWD" --define "_srcrpmdir $PWD" packaging/rpm/cnotes.spec
+      - name: Build in COPR (when it fails, each failed target's log is below)
+        run: |
+          mkdir -p ~/.config
+          printf '%s\n' "$COPR_CONFIG" > ~/.config/copr
+          python3 tools/copr_build.py "$COPR_PROJECT" cnotes-*.src.rpm

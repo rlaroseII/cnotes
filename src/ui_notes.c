@@ -791,7 +791,7 @@ void agenda_mouse(App *a)
     if (i >= a->agenda.len)
         return;
     long long tnow = now_ms();              /* a second click within 400 ms */
-    size_t key = ((size_t)1 << 41) + i;
+    size_t key = SIZE_MAX / 4 + i;
     int dbl = tnow - a->mlast_ms < 400 && a->mlast_off == key;
     a->mlast_ms = dbl ? 0 : tnow;
     a->mlast_off = key;

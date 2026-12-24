@@ -308,7 +308,7 @@ static void one_mouse_event(App *a, MEVENT ev)
     if (!(b & (BUTTON1_RELEASED | BUTTON1_CLICKED)))
         return;
     long long tnow = now_ms();              /* a second click within 400 ms */
-    size_t key = s.in_pv ? s.off : ((size_t)1 << 40) + ((size_t)ev.y << 16) + (size_t)ev.x;
+    size_t key = s.in_pv ? s.off : SIZE_MAX / 2 + ((size_t)ev.y << 16) + (size_t)ev.x;
     int dbl = tnow - a->mlast_ms < 400 && a->mlast_off == key;
     a->mlast_ms = dbl ? 0 : tnow;
     a->mlast_off = key;

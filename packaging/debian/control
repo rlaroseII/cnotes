@@ -15,7 +15,7 @@ Depends: ${shlibs:Depends}, ${misc:Depends}
 Recommends: tmux, openssh-client
 Suggests: wl-clipboard | xclip, xdg-utils, libnotify-bin, picocom, telnet,
  freerdp3-x11 | freerdp2-x11 | remmina, tigervnc-viewer | remmina, sqlite3, pass,
- hunspell, git
+ hunspell, git, nmap, tcpdump, bind9-dnsutils, mtr-tiny, age, chafa
 Description: terminal notes for Markdown and Obsidian vaults
  cnotes is a terminal (ncurses) note-taking app for folders of Markdown
  files, compatible with Obsidian vaults: wiki and Markdown links,
@@ -23,11 +23,14 @@ Description: terminal notes for Markdown and Obsidian vaults
  due dates and reminders, and a trash.
  .
  It keeps a note for each computer you connect to and opens the session
- beside it in tmux: ssh, telnet, serial consoles, and RDP and VNC
- desktops, with each visit written into the note. For the help desk and
- the network: an inventory with backups and snapshots, a work log and
- tickets, the shift's handoff, change records, spreadsheets and reports,
- database notes, passwords from your password manager, and folders
- published as websites. First-time setup checks what the features need,
- cnotes tutorial teaches the rest in short lessons, and cnotes playground
- is a vault to try it in.
+ beside it in tmux: ssh, telnet, serial consoles, and RDP and VNC desktops,
+ with each visit written into the note. For the help desk and the network:
+ an inventory with backups and snapshots, a work log and tickets, the
+ shift's handoff, change records, spreadsheets and reports, database notes,
+ passwords from your password manager, packet captures, network checks and
+ nmap scans kept in the notes, and folders published as websites. For
+ security work: hardening checks, baselines and drift, pending security
+ updates, evidence from a host in an incident, and vaults for engagements
+ and cases. First-time setup checks what the features need, cnotes tutorial
+ teaches the rest in short lessons, and cnotes playground is a vault to try
+ it in.
